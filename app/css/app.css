@@ -867,6 +867,8 @@ html.no-glow .whos-user.focus .whos-pic { box-shadow: 0 0 0 6px var(--accent); }
 .setting.focus .swatch.on { box-shadow: 0 0 0 4px var(--cream), 0 0 0 7px var(--bg); }
 .setting.focus { background: var(--cream); color: var(--bg); }
 .setting.focus .setting-value { color: rgba(var(--bg-rgb), 0.65); }
+.settings-help { position: absolute; left: 596px; top: calc(var(--H) - 140px); width: 1128px; font: 500 23px/1.4 var(--body); color: var(--dim); }
+.subs.settings-sample { left: 560px; right: auto; width: 1200px; top: calc(var(--H) - 158px); bottom: auto; height: 120px; display: flex; align-items: center; justify-content: center; border-radius: 18px; background: linear-gradient(135deg, #3a4a5c, #6b5a48); overflow: hidden; }
 .settings-foot { position: absolute; left: 160px; bottom: 64px; font: 500 20px var(--body); color: var(--dim); }
 
 /* ---------- search ---------- */
