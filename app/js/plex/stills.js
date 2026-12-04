@@ -1,6 +1,6 @@
 // Episodes that all show the same picture (Black Doves Season 2: the agent
 // gave each of the six the Season 1 poster, under its own address) get the
-// episode's still from Plex's Discover, as on Velox for Apple TV. Compared by
+// episode's still from Plex's Discover. Compared by
 // what the pictures show: a small grey 8×8 of each, the same within a few of
 // its 64 bits. Checked once a season per run, after the page shows.
 import { session, onUserChange } from '../session.js';

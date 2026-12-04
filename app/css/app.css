@@ -254,7 +254,7 @@ html.fast .home .row, html.fast .rows-hero .row, html.no-anim .home .row, html.n
 }
 .row:not(.active) { opacity: 0.5; }
 .row.above { opacity: 0; }
-.home .row.above, .rows-hero .row.above { opacity: 0.5; } /* they slide on up and off the top, as on Apple TV */
+.home .row.above, .rows-hero .row.above { opacity: 0.5; } /* they slide on up and off the top */
 .row-title {
   height: 52px; margin-left: 96px;
   font: 600 30px/52px var(--display); color: var(--cream);
@@ -846,7 +846,7 @@ html.no-glow .whos-user.focus .whos-pic { box-shadow: 0 0 0 6px var(--accent); }
 
 .picker-title { position: absolute; left: 160px; top: 110px; font: 700 62px/1 var(--display); }
 .picker-list, .settings-list { position: absolute; left: 160px; top: 260px; width: 1100px; }
-/* Settings, as on Apple TV (screens/settings.js): the title across the top,
+/* Settings (screens/settings.js): the title across the top,
    the focused one's icon and help on the left, the list on the right. */
 .settings-titlebar { position: absolute; left: 0; top: 70px; width: var(--W); text-align: center; }
 .settings-eyebrow { height: 26px; font: 700 20px/26px var(--body); letter-spacing: 0.09em; text-transform: uppercase; color: var(--dim); }
@@ -1252,7 +1252,7 @@ html.no-anim .tile-frame, html.no-anim .tile-frame::after, html.no-anim .tile-ca
 .word-chip.focus { background: var(--cream); color: var(--bg); transform: scale(1.06); }
 html.no-anim .word-track, html.no-anim .word-chip { transition: none; }
 
-/* A title from Seerr (screens/requesttitle.js): the poster at the left, as on Apple TV. */
+/* A title from Seerr (screens/requesttitle.js): the poster at the left. */
 .request-poster {
   position: absolute; left: 96px; top: 140px; width: 300px; height: 450px; border-radius: 14px; overflow: hidden;
   background: rgba(var(--cream-rgb), 0.08); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);

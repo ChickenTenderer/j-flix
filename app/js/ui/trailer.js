@@ -1,4 +1,4 @@
-// Settings → Home → Trailers on Home, as on Velox for Apple TV: once the
+// Settings → Home → Trailers on Home: once the
 // focus has rested on a film or show for a couple of seconds, its trailer
 // plays muted in place of the backdrop (Home and a library's Recommended),
 // fading in once it's going and out a moment before its end. It stops for

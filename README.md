@@ -263,7 +263,7 @@ are the app's own code, rendered in headless Chrome.</sub>
 - **Non-admin users** can't sign out, change server or fix matches.
 - **Reset:** put every setting back to its default, or one user's top bar and Home rows
   (Settings → Account); sign-in, what you pinned, playlists and collections stay.
-- **Settings** laid out as on Apple TV: categories (Playback, Home, Library, Title pages,
+- **Settings** laid out in three levels: categories (Playback, Home, Library, Title pages,
   Look, Screensaver, Account), then each one's sections with their values in short, then
   the settings. The focused one's icon stands large on the left with a line saying what
   it does; under Subtitles, a preview of your subtitle look on a random backdrop instead.
@@ -411,7 +411,7 @@ app/            the whole TV app; deploy.sh copies it to build/app and packages 
   js/util/      preferences, interface size, formatting, streaming quality, storage
   service/      background service that hands the home-bar tiles to the TV
 scripts/        setup.sh (Tizen Studio, optional) and deploy.sh (build, bundle, install)
-tools/          dev server, TV eval, network remote; browser/ drives a desktop Chrome (docs/CONTINUING.md)
+tools/          dev server, TV eval, network remote; browser/ drives a desktop Chrome
 ```
 
 Plain JavaScript, no framework. Without `--bundle`, newer TVs (Chromium 85+) run the ES

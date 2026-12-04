@@ -1,5 +1,4 @@
-// Which audio and subtitle tracks a title starts with, as on Velox for
-// Apple TV:
+// Which audio and subtitle tracks a title starts with:
 // - your choice for the show or movie: pick English subtitles (or none, or
 //   the Japanese audio) once and the next episodes play the same, instead of
 //   each going back to what the server had for it;

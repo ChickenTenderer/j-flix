@@ -1,6 +1,6 @@
 // The way back to Home from deep in the app (two pages in or more; one page
-// in, Back is the way): ▲ from the top of a page shows Home and Settings (as
-// on Velox for Apple TV; ◀▶ between them). OK on Home goes Home; on Settings, it opens over the page, so Back comes back to it.
+// in, Back is the way): ▲ from the top of a page shows Home and Settings
+// (◀▶ between them). OK on Home goes Home; on Settings, it opens over the page, so Back comes back to it.
 // ▼ or Back returns to the page. Settings itself offers only Home.
 import { h, toggleClass } from '../util/dom.js';
 import * as router from '../router.js';

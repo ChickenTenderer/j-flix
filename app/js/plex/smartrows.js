@@ -1,5 +1,5 @@
-// Rows Velox makes for Home from the library and its watch history, as on
-// Velox for Apple TV: Top 10 on your server this week (each person counted
+// Rows Velox makes for Home from the library and its watch history:
+// Top 10 on your server this week (each person counted
 // once a day, so one binge doesn't top it), Because you watched…, two mood
 // rows that change from visit to visit, Waiting on Your Shelf, and Film
 // series. Built in the background and kept four hours (across restarts

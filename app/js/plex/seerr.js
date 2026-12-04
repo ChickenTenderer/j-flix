@@ -1,4 +1,4 @@
-// Requests through Seerr (Overseerr / Jellyseerr), as on Apple TV: ask for a
+// Requests through Seerr (Overseerr / Jellyseerr): ask for a
 // movie, a show or some of its seasons, see where a request has got to, and a
 // Requests row on Home. Settings → Library → Requests. Signing in is the Plex
 // account's own: its token goes to Seerr's /auth/plex, so each person

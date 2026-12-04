@@ -21,7 +21,7 @@ const HERO_TOP = 600; // as Home's rows
 // tabs: a library (section) whose tabs go across the top instead of the
 // title, tab the one this page is (ui/libtabs.js).
 // hero: laid out as Home, the focused title's details and backdrop above the
-// rows (a library's Recommended, as on Apple TV).
+// rows (a library's Recommended).
 export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, hero: withHero = false } = {}) {
   const el = h('div', 'screen rows-page' + (withHero ? ' rows-hero' : ''));
   const ambience = useAmbience();

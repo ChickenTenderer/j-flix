@@ -1,4 +1,4 @@
-// Insights (as on Velox for Apple TV; ideas from StreamPilot and Tautulli):
+// Insights (ideas from StreamPilot and Tautulli):
 // what's been watched, from the server's own watch history, in four sections
 // stepped through with ▲▼. Overview: the totals, plays over the period
 // (films and episodes), and who watched most (Everyone). Top: the shows and

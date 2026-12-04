@@ -1,5 +1,5 @@
-// A movie or show that isn't in the library, as Seerr (TMDB) has it, as on
-// Apple TV: the backdrop, poster, title, tagline, year, runtime, genres,
+// A movie or show that isn't in the library, as Seerr (TMDB) has it:
+// the backdrop, poster, title, tagline, year, runtime, genres,
 // ratings and story, where it stands in Seerr (each season of a show), and
 // Request. Opened from Search's "Not in your library", Home's Requests row,
 // and the Watchlist's and Explore's titles that aren't here.

@@ -1,4 +1,4 @@
-// Minimal Chrome DevTools driver for testing the app in a desktop Chrome (see docs/CONTINUING.md).
+// Minimal Chrome DevTools driver for testing the app in a desktop Chrome.
 // Under WSL run it with Windows node.exe: Chrome's debugging port is only reachable from Windows.
 // CDP_PORT picks the port (default 9222).
 // Usage: node cdp.mjs <cmd> [arg]

@@ -615,7 +615,7 @@ export function openRequestTitle(it) {
 export function itemMenu(item, { continueWatching = false, onPage = false, onChange, playlist = null, collection = null, extra = [] } = {}) {
   if (item && (item.type === 'collection' || item.type === 'playlist')) { shelfMenu(item, { onChange }); return; }
   if (item && item.seerr) { openRequest(item); return; }
-  // A missing season or episode: its page, and Request… (as on Apple TV, never
+  // A missing season or episode: its page, and Request… (never
   // straight into Seerr: a long press mustn't ask for anything by itself).
   if (item && item.missing && seerrEnabled() && (item.type === 'episode' || item.type === 'season')) {
     const sub = item.type === 'episode' ? episodeLabel(item) + '  ' + (item.title || '') : item.title || '';

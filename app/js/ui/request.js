@@ -1,4 +1,4 @@
-// The Request menu (Seerr), as on Apple TV: where a title stands, and Request
+// The Request menu (Seerr): where a title stands, and Request
 // for what can still be asked for. A movie: Request. A show: the season in
 // question (a missing season's or episode's), all its missing seasons, or
 // one of them. A missing episode: Sonarr can fetch it alone (Seerr's admins).

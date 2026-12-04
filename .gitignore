@@ -44,3 +44,6 @@ marketing/
 
 # Local screenshot tooling (mock Plex server); only the images in docs/media are published.
 tools/screenshots/
+
+# Internal notes (handover, TV checklists): kept locally, never committed. Images in docs/media stay.
+docs/*.md

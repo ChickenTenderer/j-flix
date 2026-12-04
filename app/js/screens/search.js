@@ -137,7 +137,7 @@ export function SearchScreen() {
   // (in the shape the cast row uses, so the actor page opens as from a title).
   function withPeople(hubs) {
     const titles = hubs.filter(hb => hb.type !== 'actor' && hb.type !== 'director' && !hb.outside);
-    const outside = hubs.filter(hb => hb.outside); // Seerr's, after the titles and before People (as on Apple TV)
+    const outside = hubs.filter(hb => hb.outside); // Seerr's, after the titles and before People
     const seen = new Set();
     const people = [];
     hubs.filter(hb => hb.type === 'actor' || hb.type === 'director').forEach(hb => {

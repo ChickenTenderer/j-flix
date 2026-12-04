@@ -64,7 +64,7 @@ function previewBackdrop() {
 export function SettingsScreen() {
   const el = h('div', 'screen settings');
   const ambience = useAmbience();
-  // As on Velox for Apple TV: three levels of short lists on the right (the
+  // Three levels of short lists on the right (the
   // categories, a category's sections with their values in short, then a
   // section's settings), and on the left the focused one's icon, large, with
   // what it's about under it (on a setting, its help line). Subtitles shows a
@@ -96,7 +96,7 @@ export function SettingsScreen() {
   let seerrCheck = ''; // Library → Requests: who Seerr knows us as, or why not
   let sonarrCheck = '';
 
-  // As on Apple TV: Playback, Home, Library, Title pages, Look, Screensaver
+  // Playback, Home, Library, Title pages, Look, Screensaver
   // and Account. A category's headings are its sections (sub headings stay
   // inside one); single: one section, its settings straight away.
   const tip = (row, help) => Object.assign(row, { help });
@@ -848,7 +848,7 @@ export function SettingsScreen() {
     return { label: 'Autoplay next episode', value: s ? 'After ' + s + ' seconds' : 'Off', run: () => move(1), adjust: move };
   }
 
-  // Library → Requests (Seerr): as on Apple TV, plus Seerr's API key (the
+  // Library → Requests (Seerr), with Seerr's API key (the
   // TV can't keep Seerr's sign-in cookie; plex/seerr.js).
   function requestRows() {
     const rows = [{ heading: 'Requests (Seerr)' },

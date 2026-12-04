@@ -99,7 +99,7 @@ export function PersonScreen(person) {
     if (!items.length) return;
     const row = new Row({
       title, kind: 'poster', caption: true, items,
-      // Not in the library: its Seerr page, to request it (as on Apple TV).
+      // Not in the library: its Seerr page, to request it.
       onSelect: it => { if (!it.remote) openItem(it); else if (seerrEnabled()) openRequestTitle(it); },
     });
     // Rows are absolutely positioned: stack them by hand.

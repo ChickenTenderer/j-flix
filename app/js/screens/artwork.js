@@ -1,4 +1,4 @@
-// Change poster / Change background (the admin's), as on Velox for Apple TV:
+// Change poster / Change background (the admin's):
 // the posters or backgrounds Plex has for a title, from its agents and your
 // own files, as a row with the one in use first. OK uses the focused one,
 // for everyone on the server; Back leaves it as it was.

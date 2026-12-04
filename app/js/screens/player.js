@@ -140,7 +140,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   const osdSub = h('div', 'osd-sub', osdText);
   const osdSummary = h('div', 'osd-summary', osdText);
   // Settings → Playback → Cast when paused: who's starring, under the title
-  // while paused (as on Apple TV); ▲ from the seek bar focuses a face, OK
+  // while paused; ▲ from the seek bar focuses a face, OK
   // opens their page.
   const osdCast = h('div', 'osd-cast', osdText);
   const osdBottom = h('div', 'osd-bottom', osd);

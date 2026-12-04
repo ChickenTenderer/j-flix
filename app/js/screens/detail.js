@@ -656,7 +656,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
           if (!ep || ep.ratingKey === item.ratingKey) return;
           stripTimer = setTimeout(() => switchEpisode(ep), 350);
         },
-        // OK on a missing one asks Seerr for it, as on Apple TV.
+        // OK on a missing one asks Seerr for it.
         onSelect: ep => { if (!ep.missing) playItem(ep, { offset: ep.viewOffset || 0 }); else if (seerrEnabled()) openRequest(ep, refreshRequest); },
       });
       episodesWrap.appendChild(row.el);

@@ -1,4 +1,4 @@
-// Home's rows step as Plex's app and Velox for Apple TV: the focused title's
+// Home's rows step as in Plex's app: the focused title's
 // details belong to its row and move with it. Down a row, the old details
 // go up with their row and the new ones rise from behind the row coming up;
 // up a row, the old ones tuck down behind their row and the new ones come

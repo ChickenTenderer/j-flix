@@ -41,7 +41,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   const el = h('div', 'screen library');
   const ambience = useAmbience();
   const head = h('header', 'lib-head', el);
-  // The tabs and the toolbar are one row, as on Apple TV: ◀▶ along both.
+  // The tabs and the toolbar are one row: ◀▶ along both.
   const libTabs = withTabs && !collection ? LibTabs(head, section, collections ? 'collections' : 'library', {
     onRight: () => { if (tools.length) { zone = 'tools'; toolIndex = 0; renderZone(); } },
   }) : null;
@@ -103,7 +103,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
 
   hint.innerHTML = whole ? '<i class="key-yellow"></i> Sort &nbsp;&nbsp; CH ▲▼ Jump' : 'CH ▲▼ Jump';
   // With the tabs there's no room in the header: the count goes on the line
-  // under the tools, as on Apple TV.
+  // under the tools.
   if (libTabs) hint.insertBefore(count, hint.firstChild);
 
   // Still too wide (a long count, Filters (3)…): the tabs and tools tighten.
