@@ -71,7 +71,12 @@ export function LibraryScreen(section, { collection = null, collections = false,
   const collectionList = collections || !!group;
   const movies = section.type !== 'show';
   const noun = collectionList ? 'collections' : movies ? 'movies' : 'shows';
-  let sortIndex = 0;
+  // The sort as Plex takes it ("titleSort", "audienceRating:desc", "random")
+  // and its name; a whole library remembers it.
+  const savedSort = whole && !startFilter ? store.get('sort:' + section.key, null) : null;
+  let sort = savedSort ? savedSort.key : 'titleSort';
+  let sortLabel = savedSort ? savedSort.label : 'A–Z';
+  let serverSorts = null;
   // Settings → Hide watched → Everywhere: a library opens on Unwatched (it can still be turned off).
   let unwatched = whole && (hidesWatched() || !!store.get('unwatched:' + section.key, false));
   // Active filters, by Plex filter key: { value, label, neg }. A screen opened
@@ -165,7 +170,12 @@ export function LibraryScreen(section, { collection = null, collections = false,
   // Filters as Plex query parameters ("key!" negates).
   function filterQuery() {
     const q = {};
-    for (const k in filters) q[k + (filters[k].neg ? '!' : '')] = filters[k].value;
+    for (const k in filters) {
+      const v = String(filters[k].value);
+      // A comparison in the value ("<<5400000"): Plex has it in the key (duration<<=5400000).
+      if (/^(<<|>>)/.test(v)) q[k + v.slice(0, 2)] = v.slice(2);
+      else q[k + (filters[k].neg ? '!' : '')] = filters[k].value;
+    }
     return q;
   }
   const filterLabels = () => Object.keys(filters).map(k => filters[k].label).join(', ');
@@ -222,7 +232,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       });
     }
     if (collections) return server.collections(section.key, start, size).then(r => Object.assign(r, { items: r.items.map(c => Object.assign({ librarySectionID: section.key }, c)) }));
-    return server.items(section.key, start, size, { sort: SORTS[sortIndex].id, type, unwatched, query: filterQuery(), summary: listView() });
+    return server.items(section.key, start, size, { sort, type, unwatched, query: filterQuery(), summary: listView() });
   }
 
   async function loadPage(p) {
@@ -252,7 +262,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
 
   async function loadLetters() {
     letters = [];
-    if (!whole || SORTS[sortIndex].id !== 'titleSort') return;
+    if (!whole || sort !== 'titleSort') return;
     const gen = generation;
     try {
       const mc = await session.server.get('/library/sections/' + section.key + '/firstCharacter', Object.assign({ type, unwatched: unwatched ? 1 : undefined }, filterQuery()));
@@ -406,7 +416,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
         store.set('unwatched:' + section.key, unwatched);
         reload();
       });
-      add(icons.sort, SORTS[sortIndex].label, cycleSort);
+      add(icons.sort, sortLabel, openSorts);
       const n = Object.keys(filters).length;
       add(icons.filter, n ? 'Filters (' + n + ')' : 'Filter', openFilters);
       add(listView() ? icons.gridView : icons.list, listView() ? 'Grid' : 'List', () => {
@@ -482,6 +492,12 @@ export function LibraryScreen(section, { collection = null, collections = false,
         });
       }
     });
+    // Ratings, runtime and (TV) episode resolution, which the server's own
+    // list leaves out: Plex's >>= and <<= comparisons.
+    extraFilters().forEach(x => {
+      const cur = filters[x.key];
+      items.push({ label: x.title + (cur ? '  ·  ' + cur.label.replace(x.title + ': ', '') : ''), on: !!cur, run: () => pickExtra(x) });
+    });
     // Clear all at the top, where it's quick to reach; the menu still opens on
     // Title (or the first filter in use), so OK on opening can't clear them.
     const clearable = Object.keys(filters).length > 0;
@@ -490,6 +506,27 @@ export function LibraryScreen(section, { collection = null, collections = false,
     }
     showMenu({ title: 'Filter ' + section.title, subtitle: 'Applied when you close this', items, start: clearable ? 1 : 0,
       onClose: () => { if (dirty) { dirty = false; applyFilters(); } } });
+  }
+
+  function extraFilters() {
+    const out = [
+      { key: 'rating>>', title: 'Critic rating', values: [['6', '60% and up'], ['7', '70% and up'], ['8', '80% and up'], ['9', '90% and up']] },
+      { key: 'audienceRating>>', title: 'Audience rating', values: [['6', '6 and up'], ['7', '7 and up'], ['8', '8 and up'], ['9', '9 and up']] },
+    ];
+    if (movies) out.push({ key: 'duration', title: 'Runtime', values: [['<<5400000', 'Under 1½ hours'], ['<<7200000', 'Under 2 hours'], ['>>7200000', 'Over 2 hours'], ['>>9000000', 'Over 2½ hours']] });
+    else out.push({ key: 'episode.resolution', title: 'Episode resolution', values: [['4k', '4K'], ['1080', '1080p'], ['720', '720p'], ['sd', 'SD']] });
+    return out;
+  }
+
+  function pickExtra(x) {
+    const cur = filters[x.key];
+    const values = x.values.map(v => ({ label: v[1], on: !!cur && cur.value === v[0], run: () => {
+      filters[x.key] = { value: v[0], label: x.title + ': ' + v[1] };
+      applyFilters();
+      openFilters();
+    } }));
+    if (cur) values.unshift({ icon: icons.close, label: 'Any ' + x.title.toLowerCase(), run: () => { delete filters[x.key]; applyFilters(); openFilters(); } }, null);
+    showMenu({ title: x.title, items: values });
   }
 
   function applyFilters() {
@@ -517,9 +554,43 @@ export function LibraryScreen(section, { collection = null, collections = false,
     }
   }
 
-  function cycleSort() {
-    sortIndex = (sortIndex + 1) % SORTS.length;
-    reload();
+  // Sort: the server's sorts for this library, a few more Plex has but
+  // doesn't list (offered when its first title differs each way round), and
+  // Random last; the one in use again turns it around.
+  async function openSorts() {
+    const server = session.server;
+    if (!serverSorts) {
+      let list = [];
+      try {
+        const mc = await server.get('/library/sections/' + section.key + '/sorts', { type }, { maxAge: 600000 });
+        list = (mc.Directory || []).filter(d => d.key && d.title)
+          .map(d => ({ key: d.key, descKey: d.descKey || d.key + ':desc', title: d.title, desc: d.defaultDirection === 'desc' }));
+      } catch (e) { error('sorts failed', e); }
+      if (!list.length) list = SORTS.map(o => ({ key: o.id.replace(':desc', ''), descKey: o.id.replace(':desc', '') + ':desc', title: o.label, desc: /:desc$/.test(o.id) }));
+      const extra = [['viewCount', 'Plays'], ['mediaSize', 'File size'], ['mediaBitrate', 'Bitrate'], ['updatedAt', 'Last updated'], ['year', 'Year'], ['userRating', 'Your rating']]
+        .filter(e => !list.some(c => c.key === e[0]));
+      const first = o => server.get('/library/sections/' + section.key + '/all', { type, sort: o, 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 1, excludeFields: 'summary,tagline' })
+        .then(mc => ((mc.Metadata || [])[0] || {}).ratingKey, () => null);
+      const works = await Promise.all(extra.map(e => Promise.all([first(e[0]), first(e[0] + ':desc')]).then(([a, b]) => !!a && !!b && a !== b)));
+      list = list.concat(extra.filter((e, i) => works[i]).map(e => ({ key: e[0], descKey: e[0] + ':desc', title: e[1], desc: true })));
+      const r = list.findIndex(c => c.key === 'random');
+      const random = r >= 0 ? list.splice(r, 1)[0] : { key: 'random', descKey: 'random', title: 'Random', desc: false };
+      serverSorts = list.concat([random]);
+    }
+    const items = serverSorts.map(c => {
+      const inUse = c.key === sort || c.descKey === sort;
+      const isDesc = sort === c.descKey && c.key !== c.descKey;
+      const arrow = c.key === 'random' || !inUse ? '' : isDesc ? '  ↓' : '  ↑';
+      return { label: c.title + arrow, on: inUse, run: () => {
+        const desc = inUse ? !isDesc : c.desc; // the one in use: the other way; another: its own way first
+        sort = desc ? c.descKey : c.key;
+        sortLabel = c.key === 'random' ? 'Random' : c.title + (desc ? ' ↓' : ' ↑');
+        if (whole && !startFilter) store.set('sort:' + section.key, { key: sort, label: sortLabel });
+        renderTools();
+        reload();
+      } };
+    });
+    showMenu({ title: 'Sort ' + section.title, subtitle: 'The one in use again turns it around', items });
   }
 
   function doShuffle() {
@@ -602,7 +673,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
         case 'pagedown': jump(1); return true;
         case 'enter': grid.select(); return true;
         case 'play': case 'playpause': if (grid.current() && grid.current().type !== 'collection') playItem(grid.current()); return true;
-        case 'yellow': if (whole) cycleSort(); return true;
+        case 'yellow': if (whole) openSorts(); return true;
         case 'menu': {
           // Refetch just the focused page afterwards: watched badges change.
           const page = Math.floor(grid.index / PAGE);

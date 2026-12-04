@@ -104,8 +104,11 @@ are the app's own code, rendered in headless Chrome.</sub>
 - **Grid or list view**, with adjustable columns and spacing.
 - **A–Z rail:** sorted by title, the letters run down the right edge; ▶ from the last
   column reaches them and ▲▼ jump straight to each letter.
-- **Filters:** unwatched, in progress, title, studio, year, genre and more, saved per
-  library.
+- **Filters:** unwatched, in progress, title, studio, year, genre, critic and audience
+  rating, runtime (or episode resolution) and more, saved per library.
+- **Sorts:** every sort the server has for the library, plus plays, file size, bitrate,
+  last updated, year and your rating where they work, and Random; the one in use again
+  turns it around, and each library remembers its sort.
 - **Collection groups:** collections that share a label show as one tile in Collections
   (their posters 2×2); the owner puts one in a group with Group… in its menu.
 - **Genres**, **collections** and **Shuffle**. The server's owner can make collections,
