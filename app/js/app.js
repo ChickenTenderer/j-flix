@@ -144,9 +144,10 @@ export function boot() {
     fitWindow();
     if (!isTizen) window.addEventListener('resize', fitWindow);
   }
-  // ▲ that a page didn't use (it's already at its top) offers the way Home.
+  // ▲ that a page didn't use (it's already at its top) offers the way Home,
+  // from two pages in or deeper (one page in, Back is the way Home).
   router.init(document.getElementById('app'), action => {
-    if (action !== 'up' || !router.below()) return false;
+    if (action !== 'up' || router.depth() < 3) return false;
     showHomeButton();
     return true;
   });

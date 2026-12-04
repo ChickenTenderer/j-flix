@@ -97,6 +97,11 @@ export function pushCount(name) {
   return pushes[name] || 0;
 }
 
+// How many screens are open (Home is 1).
+export function depth() {
+  return stack.length;
+}
+
 export function top() {
   return stack[stack.length - 1];
 }
