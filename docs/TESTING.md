@@ -250,6 +250,55 @@ From before this round (see `docs/CONTINUING.md`):
 
 ---
 
+## 7. Built on 4 December 2026 (works on a Tizen 10 TV, not yet tried on Tizen 6)
+
+Everything here was checked on a 2025 S85F (Tizen 10, Chrome 130). The bundle still
+targets Chrome 76 and uses nothing newer, but none of it has run on Tizen 6. On the
+Frame, watch the frame rate first (a dev build: `__bench([...])`, see
+`docs/CONTINUING.md`), then whether it works.
+
+### Speed on Tizen 6
+- [ ] Home: moving along a row and between rows (rows step as Plex's app; the focused
+      tile follows to the middle by default). Smooth, no stutter at the row's ends.
+- [ ] Focus style **Pop** (the default now): only the focused poster grows; grids stay
+      near 40 fps.
+- [ ] A library's Recommended, Insights (its pages slide and fade) and Settings (the
+      list keeps the focus a third down, with fades top and bottom).
+- [ ] Holding ◀▶ in a row: after about a second it jumps five tiles at a time; holding
+      ▲▼ in a library grid jumps three rows. Letting go stops at once.
+- [ ] **Trailers on Home** (Settings → Home, off by default): turn it on, rest on a
+      film: its trailer plays muted behind Home. Check the frame rate while it plays,
+      and that playing a title afterwards still works (two video players at once).
+
+### Requests (Seerr)
+- [ ] Settings → Library → Requests (Seerr): the address, the API key (Seerr →
+      Settings → General) and **Signed in** shows your name. Seerr sends no
+      cross-origin headers; the S85F didn't mind, the Frame might.
+- [ ] Search "dune": a **Not in your library** row after the titles, before People.
+- [ ] OK on one: its title page (poster, backdrop, ratings, each season's state),
+      **Request…** lists the seasons. Back without requesting.
+- [ ] Holding OK on a missing season (greyed): **Go to season** and **Request…**, nothing
+      sent until Request is picked. A movie's Request menu ends in **Cancel**.
+- [ ] A person's page: OK on a film not in the library opens its Seerr page.
+- [ ] Home's **Requests** row (once something is requested and not here yet).
+
+### Search, player, library
+- [ ] Search: submit a search, leave and come back: it's under **Recent searches**; OK
+      runs it again; **Clear history** empties it.
+- [ ] Settings → Playback → **Cast when paused** on: paused, *Starring* under the title;
+      ▲ from the seek bar onto the faces, OK opens that person. With the poster and
+      summary on too, nothing overlaps the controls.
+- [ ] TV Shows (no collections) → Collections: "No collections in TV Shows yet", the
+      focus on **New smart collection**, no flash of an empty grid.
+
+### The TV's home bar
+- [ ] Settings → Home → **Rows in the home bar**: tick up to five of Home's rows; the
+      home bar shows them, wide or poster.
+- [ ] With Velox closed for a while, rest on it in the home bar: do the tiles update?
+      (Tizen 6's service probably can't fetch: then they update when Velox opens.)
+
+---
+
 ## Afterwards
 
 Write down what failed in `docs/CONTINUING.md` under "Checked on the TV", fix it, then

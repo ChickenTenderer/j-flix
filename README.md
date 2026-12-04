@@ -218,13 +218,13 @@ are the app's own code, rendered in headless Chrome.</sub>
 
 - **Themes:** Velox, Dark, OLED, Ember, Glacier, Forest and Plum, or your own colours.
 - **Interface size:** from Large (across the room) down to Smallest (up close).
-- **Row focus:** the focused tile stays in the first place and the row slides under it,
-  as Plex's own apps (or follows to the middle, Settings → Look).
+- **Row focus:** the focus follows along a row to the middle and the row slides under
+  it there, or stays in the first place as in Plex's own apps (Settings → Look).
 - **Focus style:**
   - Border: a border that glides between posters
   - Spotlight: the rest of the row dims
   - Magnify: the focused poster grows, like the macOS Dock
-  - Pop: only the focused poster grows, in a blink
+  - Pop (the default): only the focused poster grows, in a blink
 - **Screensaver:** the bouncing Velox or DVD logo, a slideshow of your artwork, 3D Pipes,
   Starfield, Bezier curves, or ambient scenes (northern lights, nebula, plasma,
   fireflies).
