@@ -170,6 +170,18 @@ export class Server {
     return request(this.uri + '/library/sections/' + sectionId + '/all', { method: 'PUT', token: this.token, params, raw: true });
   }
 
+  // What Plex plays before a movie (Cinema Trailers, then the server's
+  // pre-roll video): a play queue asked for `count` trailers, up to the movie.
+  async prerolls(ratingKey, count) {
+    const json = await request(this.uri + '/playQueues', { method: 'POST', token: this.token, params: {
+      type: 'video', uri: 'server://' + this.id + '/com.plexapp.plugins.library/library/metadata/' + ratingKey,
+      extrasPrefixCount: count, continuous: 0,
+    } });
+    const items = (json && json.MediaContainer && json.MediaContainer.Metadata) || [];
+    const at = items.findIndex(m => String(m.ratingKey) === String(ratingKey));
+    return at > 0 ? items.slice(0, at) : [];
+  }
+
   renameCollection(sectionId, id, title) {
     return request(this.uri + '/library/sections/' + sectionId + '/all', {
       method: 'PUT', token: this.token, params: { type: 18, id, 'title.value': title, 'title.locked': 1 },

@@ -38,6 +38,7 @@ const DEFAULTS = {
   episodeArt: 'series',  // episodes in poster rows: 'series' poster, 'season' poster or 'thumb' (wide rows with the episode's own picture)
   showEpisodeNumber: true, // "S1 · E2" chip on episode tiles
   preferredLanguage: 'eng', // Settings → Playback → Audio and subtitles: the language the library rules mean (player/tracks.js)
+  cinemaTrailers: 0,    // trailers before a movie played from the start (Plex's Cinema Trailers, with the server's pre-roll video): 0–5
   rewindSubs: true,     // player: with subtitles off, a rewind shows them until it's back where it was
   allowDelete: false,   // the admin's item menu: Delete…, files and all (nav.js)
   smartRows: true,      // Home: Velox's own rows (plex/smartrows.js)

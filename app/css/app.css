@@ -1199,3 +1199,6 @@ html.no-anim .tile-frame, html.no-anim .tile-frame::after, html.no-anim .tile-ca
 .tile-mosaic img { display: inline-block; width: 50%; height: 50%; object-fit: cover; vertical-align: top; }
 .tile-folder { position: absolute; left: 10px; bottom: 10px; width: 40px; height: 40px; border-radius: 50%; background: rgba(var(--bg-rgb), 0.78); color: var(--cream); display: flex; align-items: center; justify-content: center; }
 .tile-folder svg { width: 22px; height: 22px; }
+
+/* Before a movie: which trailer, and how to skip them (player.js). */
+.preroll-badge { position: absolute; top: 64px; right: 96px; z-index: 6; padding: 14px 28px; border-radius: 30px; background: rgba(var(--bg-rgb), 0.75); font: 600 24px var(--body); color: var(--cream); }

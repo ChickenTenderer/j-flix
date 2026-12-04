@@ -172,6 +172,8 @@ are the app's own code, rendered in headless Chrome.</sub>
 
 - **Hardware decoding** whenever the TV can play the file; otherwise Plex converts only
   what it must (usually just DTS audio).
+- **Cinema trailers:** 1–5 trailers (and the server's pre-roll video) before a movie
+  played from the start, as Plex's own apps; Back skips to the movie.
 - **Skip intro and credits:** a button, automatic, or off. Uses Plex's markers, or chapter
   names like "Intro" and "Credits". Recaps and ads in recordings can be skipped the same way.
   For episodes Plex hasn't analysed, the times can come from

@@ -109,7 +109,10 @@ function cleanSubtitle(text) {
 
 // queue: what plays after this (shuffle), instead of the next episode.
 // mediaIndex: which version of the first item to play (Play version…).
-export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 0 } = {}) {
+// preroll: { list, index, feature, mediaIndex }: a trailer (or the server's
+// pre-roll video) before the movie (Settings → Playback → Cinema trailers).
+// afterTrailers: the movie after its trailers (they're not fetched again).
+export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 0, preroll = null, afterTrailers = false } = {}) {
   // Dev builds: tests set the sleep timer as the options panel does (a step of SLEEP_STEPS).
   if (DEV && window.__ss) window.__ss.setSleep = setSleep;
   const el = h('div', 'screen player');
@@ -119,6 +122,10 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // Lines the file places itself (ASS \an / \pos, an SRT {\an8}, WebVTT line/position).
   const subsPlaced = h('div', 'subs-placed', el);
   const spinner = h('div', 'spinner', el);
+  if (preroll) {
+    const n = preroll.list.length > 1 ? ' ' + (preroll.index + 1) + ' of ' + preroll.list.length : '';
+    h('div', 'preroll-badge', el).textContent = (initial.subtype === 'trailer' || initial.extraType === 1 ? 'Trailer' : 'Before the movie') + n + '   ·   Back skips to the movie';
+  }
   const pauseBig = h('div', 'pause-big', el);
   pauseBig.innerHTML = icons.pause;
 
@@ -404,7 +411,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // --- Timeline ---------------------------------------------------------
 
   function report(state) {
-    if (!item.ratingKey) return;
+    if (!item.ratingKey || preroll) return; // trailers before a movie aren't reported
     if (DEV && window.__ss && window.__ss.muteTimeline) return;
     session.server.timeline({
       ratingKey: item.ratingKey,
@@ -735,8 +742,28 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     }, 120);
   }
 
+  // The next trailer, or the movie after the last (or now: all).
+  function nextPreroll(all) {
+    const i = all ? preroll.list.length : preroll.index + 1;
+    const next = preroll.list[i];
+    router.replace(next ? PlayerScreen(next, { offset: 0, preroll: Object.assign({}, preroll, { index: i }) })
+      : PlayerScreen(preroll.feature, { offset: 0, mediaIndex: preroll.mediaIndex, afterTrailers: true }));
+  }
+
   async function start() {
     try {
+      // A movie from the start: Plex's Cinema Trailers (and the server's
+      // pre-roll video) first.
+      const count = pref('cinemaTrailers');
+      if (!preroll && !afterTrailers && count > 0 && initial.type === 'movie' && offset === 0 && !queue.length) {
+        const before = await session.server.prerolls(initial.ratingKey, count).catch(e => { warn('prerolls failed', e); return []; });
+        if (!alive) return;
+        if (before.length) {
+          log('player: ' + before.length + ' before the movie');
+          router.replace(PlayerScreen(before[0], { offset: 0, preroll: { list: before, index: 0, feature: initial, mediaIndex } }));
+          return;
+        }
+      }
       const full = await session.server.metadata(item.ratingKey, { markers: true, chapters: true });
       if (!alive) return;
       item = full;
@@ -1730,6 +1757,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     clearSubs();
     player.close();
     hideUpnext();
+    if (preroll) { nextPreroll(false); return; }
     if (!queue.length && item.type !== 'episode') { exit(); return; }
     if (sleepEnd()) { exit(); return; } // Sleep timer: at the end of this video
     showUpnext(true);
@@ -1895,6 +1923,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         case 'back':
           if (seekTarget != null) { seekTarget = null; toggleClass(el, 'seeking', false); renderProgress(position); showOsd(); return true; }
           if (el.classList.contains('osd-on') && !paused) { hideOsd(); return true; }
+          if (preroll) { nextPreroll(true); return true; } // a trailer: Back goes on to the movie
           exit();
           return true;
       }

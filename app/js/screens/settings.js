@@ -131,6 +131,7 @@ export function SettingsScreen() {
       tip(autoplayRow(), 'At the end of an episode, the next one starts after this countdown.'),
       tip(stillWatchingRow(), 'Pause autoplay to ask after this long without a key press.'),
       tip(stillWatchingEpisodesRow(), 'Or ask after this many episodes autoplayed in a row.'),
+      tip(trailersRow(), 'Trailers before a movie played from the start, with the server\'s pre-roll video, as Plex\'s Cinema Trailers.'),
       { heading: 'When paused' },
       tip(cycleRow('Summary with the controls', 'osdSummary', { off: 'Off', paused: 'When paused', always: 'Whenever the controls show' }), 'The story under the title in the player\'s controls.'),
       tip(toggleRow('Poster with the controls', 'osdPoster'), 'The poster beside the title in the player\'s controls.'),
@@ -711,6 +712,12 @@ export function SettingsScreen() {
     };
     const n = pref('stillWatchingEpisodes');
     return { label: 'Still watching? by episodes', value: n ? 'Ask after ' + n + ' episodes' : 'No limit', run: () => move(1), adjust: move };
+  }
+
+  function trailersRow() {
+    const move = dir => { setPref('cinemaTrailers', (pref('cinemaTrailers') + dir + 6) % 6); build(); };
+    const n = pref('cinemaTrailers');
+    return { label: 'Cinema trailers', value: n ? n + (n === 1 ? ' trailer' : ' trailers') + ' and the server\'s pre-roll' : 'Off', run: () => move(1), adjust: move };
   }
 
   function autoplayRow() {
