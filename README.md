@@ -124,12 +124,17 @@ are the app's own code, rendered in headless Chrome.</sub>
   ⋯ changes them (saved on your Plex server). ⋯ also has everything else, like
   holding OK.
 - **Resume** says how much is left ("Resume · 49m left").
+- **Clear progress** in the item menu: a title you only started plays from the start and
+  leaves Continue Watching, and stays watched or unwatched as it was.
 - **Season pages** like the official app, with Play all and Shuffle.
 - **Missing seasons and episodes:** aired ones that aren't in your library show greyed in
   their places (from Plex Discover), with their air dates and summaries. Turn it off in
   Settings → Appearance.
 - **Actor pages** with photo, bio and filmography.
-- **Versions:** pick which file to play when there are several.
+- **Versions:** pick which file to play when there are several, each with its HDR or
+  Dolby Vision and file size.
+- **Editions:** a film's edition (Director's Cut, Extended, IMAX…, from Plex or the file
+  name) as a chip on its page and next to its year.
 - **File info:** streams, bitrates and the file's path.
 - **Hide spoilers:** unwatched episodes' summaries stay hidden until you reveal them.
 - **Fix match:** find the right movie or show by comparing posters, years and summaries.

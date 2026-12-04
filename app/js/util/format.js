@@ -40,9 +40,32 @@ export function episodeLabel(item) {
   return 'S' + (item.parentIndex || 0) + ' · E' + (item.index || 0);
 }
 
+// A film's edition: Plex's own (from {edition-…} in the file name), else one
+// a release names in its file name (Director's Cut, Extended, IMAX…).
+// media: a particular version's, ignoring Plex's title-wide one.
+const EDITIONS = [
+  ["director'?s[ ._-]?cut", "Director's Cut"], ['extended[ ._-]?(cut|edition)?', 'Extended'],
+  ['ultimate[ ._-]?(cut|edition)', 'Ultimate Edition'], ['final[ ._-]?cut', 'Final Cut'],
+  ['theatrical[ ._-]?(cut|edition)?', 'Theatrical'], ['unrated', 'Unrated'], ['uncut', 'Uncut'],
+  ['imax', 'IMAX'], ['criterion', 'Criterion'], ['special[ ._-]?edition', 'Special Edition'],
+  ['remastered', 'Remastered'], ['open[ ._-]?matte', 'Open Matte'], ['redux', 'Redux'],
+].map(([p, label]) => [new RegExp('(^|[ ._\\-\\[(])' + p + '($|[ ._\\-\\])])', 'i'), label]);
+
+export function edition(item, media) {
+  if (!media && item.editionTitle) return item.editionTitle;
+  const m = media || (item.Media || [])[0];
+  const file = item.type === 'movie' && m && (m.Part || [])[0] && m.Part[0].file;
+  if (!file) return '';
+  const name = file.split(/[\\/]/).pop();
+  const own = /\{edition-([^}]+)\}/.exec(name);
+  if (own) return own[1];
+  const known = EDITIONS.find(([re]) => re.test(name));
+  return known ? known[1] : '';
+}
+
 // The line under a title: "2019 · PG-13 · 2h 4m" style. Pass score: false
-// where ratings() is drawn next to it.
-export function metaLine(item, { score = true } = {}) {
+// where ratings() is drawn next to it, edition: false where it's a chip.
+export function metaLine(item, { score = true, edition: withEdition = true } = {}) {
   const parts = [];
   if (item.type === 'episode') {
     parts.push(episodeLabel(item));
@@ -50,6 +73,8 @@ export function metaLine(item, { score = true } = {}) {
   } else if (item.year) {
     parts.push(item.year);
   }
+  const ed = withEdition && item.type === 'movie' ? edition(item) : '';
+  if (ed) parts.push(ed);
   if (item.contentRating) parts.push(item.contentRating);
   if (item.type === 'show' && item.childCount) parts.push(item.childCount + (item.childCount === 1 ? ' season' : ' seasons'));
   else if (item.duration) parts.push(duration(item.duration));

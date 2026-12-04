@@ -5,7 +5,7 @@ import { h, setText, setTransform, toggleClass, fitText } from '../util/dom.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { Row } from '../ui/row.js';
 import { session } from '../session.js';
-import { metaLine, clock, episodeLabel, mediaFlags, duration } from '../util/format.js';
+import { metaLine, clock, episodeLabel, mediaFlags, duration, edition } from '../util/format.js';
 import { clearLogo } from './home.js';
 import { renderRatings } from '../ui/ratings.js';
 import * as icons from '../ui/icons.js';
@@ -84,9 +84,16 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const showTitle = item.type === 'episode' ? item.grandparentTitle : item.title;
     showLogo(logo, title, logoPath ? server.image(logoPath, 720, 240, { format: 'png' }) : '', showTitle, () => fitText(title, 70, 42));
     setText(sub, item.type === 'episode' ? episodeLabel(item) + '   ' + item.title + (item.missing ? '   ·   Not in your library' : '') : (item.tagline || ''));
-    setText(meta, metaLine(item, { score: false }));
+    setText(meta, metaLine(item, { score: false, edition: false }));
     renderRatings(ratingsEl, item);
     flagsEl.innerHTML = '';
+    // The edition (Director's Cut, IMAX…) first, as a chip of its own.
+    const ed = item.type === 'movie' ? edition(item) : '';
+    if (ed) {
+      const f = h('span', 'flag flag-stream flag-edition', flagsEl);
+      f.innerHTML = icons.film;
+      h('span', '', f).textContent = ed;
+    }
     const chips = streamChips();
     mediaFlags(item).filter(f => !(chips.length && f === 'Subtitles')).forEach(f => { h('span', 'flag', flagsEl).textContent = f; });
     chips.forEach(c => {
@@ -317,15 +324,19 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     toggleClass(el, 'shifted', zone !== 'buttons' && zone !== 'summary' && !(zone === 'episodes' && item.type === 'episode'));
   }
 
-  // "1080p · HEVC · MKV · 8.4 Mbps · 5.1", plus the edition, or the file
-  // name when the versions' names differ.
+  // "4K · Dolby Vision · HEVC · MKV · 58.1 Mbps · 7.1 · 61.2 GB", plus the
+  // edition, or the file name when the versions' names differ.
   const fileName = m => ((m.Part || [])[0] && (m.Part[0].file || '').split(/[\\/]/).pop()) || '';
   function versionLabel(m, all) {
     const res = m.videoResolution ? (/^\d+$/.test(m.videoResolution) ? m.videoResolution + 'p' : m.videoResolution.toUpperCase()) : '';
     const ch = { 1: 'Mono', 2: 'Stereo', 6: '5.1', 8: '7.1' }[m.audioChannels] || (m.audioChannels ? m.audioChannels + 'ch' : '');
-    const parts = [res, (m.videoCodec || '').toUpperCase(), (m.container || '').toUpperCase(), m.bitrate ? (m.bitrate / 1000).toFixed(1) + ' Mbps' : '', ch];
+    const video = (((m.Part || [])[0] || {}).Stream || []).find(s => s.streamType === 1) || {};
+    const range = video.DOVIPresent ? 'Dolby Vision' : /smpte2084|arib-std-b67/i.test(video.colorTrc || '') ? 'HDR' : '';
+    const bytes = (m.Part || []).reduce((n, p) => n + (p.size || 0), 0);
+    const size = bytes ? (bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.round(bytes / 1e6) + ' MB') : '';
+    const parts = [res, range, (m.videoCodec || '').toUpperCase(), (m.container || '').toUpperCase(), m.bitrate ? (m.bitrate / 1000).toFixed(1) + ' Mbps' : '', ch, size];
     const names = all.map(fileName);
-    const extra = m.editionTitle || (names.some(n => n !== names[0]) ? fileName(m) : '');
+    const extra = edition(item, m) || m.editionTitle || (names.some(n => n !== names[0]) ? fileName(m) : '');
     return parts.filter(Boolean).join('  ·  ') + (extra ? '  —  ' + extra : '');
   }
 
