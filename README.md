@@ -330,7 +330,7 @@ go.
 | Play/Pause | Play whatever is focused, or pause and resume |
 | Hold OK on a tile | Item menu: resume or restart, mark watched or unwatched (also whole seasons and shows), rate, fix match, file info, add to Watchlist, remove from Continue Watching |
 | Back | Go back (while watching, the first press hides the controls) |
-| ▲ at the top of a page | A Home button: OK jumps straight to Home from however deep you are, ▼ or Back dismisses it |
+| ▲ at the top of a page | Home and Settings buttons (◀▶ between them): Home jumps straight there from however deep you are, Settings opens over the page; ▼ or Back dismisses them |
 | ◀ ▶ while watching | Seek; hold to go faster |
 | ▼ while watching | The control row: Stop, jump back, play/pause, jump forward, Chapters, Audio & Subtitles (including search), and Options (quality, playback info, subtitle look and sync) |
 | CH ▲ / CH ▼ while watching | Next chapter / start of this chapter (press again for the one before) |

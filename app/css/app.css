@@ -465,6 +465,7 @@ html.mono-ratings .rating-oscar svg { -webkit-filter: grayscale(1) brightness(1.
 /* ▲ from the top of a page: the way back to Home (ui/homeButton.js). */
 .home-jump { position: absolute; left: 0; top: 0; width: var(--W); height: var(--H); overflow: hidden; text-align: center; z-index: 50; background: rgba(var(--bg-rgb), 0.45); }
 .home-jump .btn { margin: 36px 0 0; }
+.home-jump .btn + .btn { margin-left: 16px; }
 
 .detail-seasons { position: relative; margin: 60px 0 0 -96px; width: var(--W); } /* rows bring their own 96px inset */
 .detail-episodes { position: relative; margin: 24px 0 0 -96px; width: var(--W); height: 330px; }
