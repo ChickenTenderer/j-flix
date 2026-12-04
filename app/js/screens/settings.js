@@ -183,6 +183,7 @@ export function SettingsScreen() {
       tip(cycleRow('Ratings & Reviews row', 'reviews', { both: 'Plex users and critics', users: 'Plex users', critics: 'Rotten Tomatoes critics', off: 'Off' }),
         'Reviews on a title\'s page: from Plex users, Rotten Tomatoes critics, both, or none.'),
       { heading: 'Story' },
+      tip(toggleRow('Original title', 'originalTitle'), 'A movie\'s or show\'s name in its own language under its title, when the server has one that differs.'),
       tip(toggleRow('Hide unwatched summaries', 'hideSpoilers'), 'Hide the story of episodes you haven\'t seen, against spoilers.'),
       tip(toggleRow('Missing seasons and episodes', 'showMissing'), 'Seasons and episodes that have aired but aren\'t in your library, greyed in their places.'),
       { heading: 'People and sound' },

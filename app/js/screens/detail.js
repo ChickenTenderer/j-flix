@@ -34,6 +34,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   const pageClock = addClock(el, { page: true }); // Settings → Appearance → Clock on detail pages
   const logo = h('img', 'detail-logo', body);
   const title = h('h1', 'detail-title', body);
+  const original = h('div', 'detail-original', body); // its name in its own language
   const sub = h('div', 'detail-sub', body);
   const metaRow = h('div', 'detail-meta', body);
   const meta = h('span', '', metaRow);
@@ -90,6 +91,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const showTitle = item.type === 'episode' ? item.grandparentTitle : item.title;
     showLogo(logo, title, logoPath ? server.image(logoPath, 720, 240, { format: 'png' }) : '', showTitle, () => fitText(title, 70, 42));
     setText(sub, item.type === 'episode' ? episodeLabel(item) + '   ' + item.title + (item.missing ? '   ·   Not in your library' : '') : (item.tagline || ''));
+    // Settings → Title pages → Original title: as IMDb has it, under the title
+    // (often a logo with the title drawn in), when the server's differs.
+    const o = (item.originalTitle || '').trim();
+    setText(original, pref('originalTitle') && item.type !== 'episode' && o && o.toLowerCase() !== (item.title || '').toLowerCase() ? 'Original title: ' + o : '');
     setText(meta, metaLine(item, { score: false, edition: false }));
     renderRatings(ratingsEl, item);
     flagsEl.innerHTML = '';

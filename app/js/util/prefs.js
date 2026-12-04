@@ -43,6 +43,7 @@ const DEFAULTS = {
   smartRows: true,      // Home: Velox's own rows (plex/smartrows.js)
   libraryTabMovies: 'recommended', // the tab a movie library opens on (ui/libtabs.js): 'recommended', 'library', 'collections' or 'genres'
   libraryTabShows: 'recommended',  // ...and a TV library
+  originalTitle: true,   // title pages: a movie's or show's name in its own language, when it differs ("Original title: …")
   showActivity: true,   // title pages: you and your friends who watched it or put it on their Watchlist (Plex's activity feed)
   showMissing: true,    // title pages: aired seasons and episodes the library hasn't, greyed in their places (from plex.tv)
   hideSpoilers: false,   // unwatched episodes: summaries hidden until revealed
