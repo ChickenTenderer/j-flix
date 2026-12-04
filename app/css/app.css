@@ -1147,3 +1147,16 @@ html.no-anim .tile-frame, html.no-anim .tile-frame::after, html.no-anim .tile-ca
 .ins-list-row > * + * { margin-left: 14px; }
 .ins-user > * + * { margin-left: 16px; }
 .ins-choices > .ins-who { margin-left: 44px; }
+
+/* ---------- change poster / background (screens/artwork.js) ---------- */
+
+.artwork { background: var(--bg); }
+.art-head { position: absolute; top: 60px; left: 96px; right: 96px; }
+.art-title { margin: 0 0 10px; font: 700 58px/1.1 var(--display); color: var(--cream); }
+.art-sub { font: 500 24px var(--body); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.art-row { position: absolute; top: 230px; left: 0; width: var(--W); }
+.art-status { position: absolute; top: 260px; left: 96px; font: 500 28px var(--body); color: var(--dim); }
+.art-info { position: absolute; left: 96px; }
+.art-source { font: 600 26px var(--body); color: var(--cream); }
+.art-hint { margin-top: 10px; font: 600 22px var(--body); color: var(--dim); }
+.art-hint.art-act { color: var(--accent); }

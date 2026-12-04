@@ -141,6 +141,9 @@ are the app's own code, rendered in headless Chrome.</sub>
 - **File info:** streams, bitrates and the file's path.
 - **Hide spoilers:** unwatched episodes' summaries stay hidden until you reveal them.
 - **Fix match:** find the right movie or show by comparing posters, years and summaries.
+- **For the server's owner:** change a title's poster or background (from what Plex has,
+  and your own files), a show's episode order (aired, DVD, absolute…), and, when turned on
+  in Settings → Account, delete a title and its files.
 - **Theme music** plays quietly on a show's pages.
 
 ### Playback

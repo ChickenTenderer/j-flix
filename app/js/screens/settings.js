@@ -69,6 +69,11 @@ export function SettingsScreen() {
       ] : []),
       isAdmin() ? { label: 'Signed in as', value: session.user ? session.user.title : '—', run: doSignOut, action: 'Sign out' }
         : { label: 'Signed in as', value: session.user ? session.user.title : '—', run: () => {} },
+      ...(isAdmin() ? [
+        { heading: 'Library' },
+        { label: 'Delete in the item menu', value: pref('allowDelete') ? 'Movies and episodes, their files too' : 'Off',
+          run: () => { setPref('allowDelete', !pref('allowDelete')); build(); } },
+      ] : []),
       { heading: 'Reset' },
       { label: 'Reset all settings', value: 'Back to the defaults', run: confirmResetSettings },
       { label: 'Reset top bar and Home rows', value: 'For ' + (session.user ? session.user.title : 'this user'), run: confirmResetLayout },

@@ -369,6 +369,44 @@ export class Server {
     }).catch(() => {});
   }
 
+  // --- The admin's edits to a title, for everyone ---------------------------
+
+  // The posters ('posters') or backgrounds ('arts') Plex has for a title,
+  // from its agents and your own files; the one in use has selected.
+  async artwork(ratingKey, list) {
+    const mc = await this.get('/library/metadata/' + ratingKey + '/' + list);
+    return mc.Metadata || [];
+  }
+
+  // Use that poster ('poster') or background ('art'); Plex keeps it.
+  setArtwork(ratingKey, which, art) {
+    return request(this.uri + '/library/metadata/' + ratingKey + '/' + which, {
+      method: 'PUT', token: this.token, params: { url: art.ratingKey || art.key }, raw: true, // answers with the path as text
+    });
+  }
+
+  // A title's own settings (a show's episode order and the like), read from
+  // its details with includePreferences; /prefs is only for setting them.
+  async titlePrefs(ratingKey) {
+    const mc = await this.get('/library/metadata/' + ratingKey, { includePreferences: 1 });
+    const m = (mc.Metadata || [])[0];
+    return (m && m.Preferences && m.Preferences.Setting) || [];
+  }
+
+  setTitlePref(ratingKey, id, value) {
+    return request(this.uri + '/library/metadata/' + ratingKey + '/prefs', { method: 'PUT', token: this.token, params: { [id]: value }, raw: true });
+  }
+
+  // Plex fetches the title's details again (after its episode order changed).
+  refreshTitle(ratingKey) {
+    return request(this.uri + '/library/metadata/' + ratingKey + '/refresh', { method: 'PUT', token: this.token, raw: true });
+  }
+
+  // Deletes the title and its files (the server must allow media deletion).
+  deleteTitle(ratingKey) {
+    return request(this.uri + '/library/metadata/' + ratingKey, { method: 'DELETE', token: this.token, raw: true });
+  }
+
   stopTranscode(session) {
     return request(this.uri + '/video/:/transcode/universal/stop', {
       token: this.token, params: { session }, timeout: 5000,

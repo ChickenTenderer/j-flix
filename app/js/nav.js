@@ -11,6 +11,7 @@ import { PersonScreen } from './screens/person.js';
 import { RowsScreen } from './screens/rows.js';
 import { HubScreen } from './screens/hub.js';
 import { InsightsScreen } from './screens/insights.js';
+import { ArtworkScreen } from './screens/artwork.js';
 import { isAdmin } from './homeUsers.js';
 import { session } from './session.js';
 import { error } from './util/log.js';
@@ -239,6 +240,53 @@ export async function playSaga(collection) {
   let at = films.findIndex(m => m.viewOffset);
   if (at < 0) at = Math.max(0, films.findIndex(m => !m.viewCount));
   playItem(films[at], { offset: films[at].viewOffset || 0, queue: films.slice(at + 1) });
+}
+
+// The show's episode order, as the server offers it (its showOrdering
+// setting); a new one has Plex refresh the show into its new seasons.
+async function episodeOrderMenu(item, changed) {
+  const server = session.server;
+  const s = (await server.titlePrefs(item.ratingKey).catch(() => [])).find(x => x.id === 'showOrdering');
+  const choices = String((s && s.enumValues) || '').split('|').filter(Boolean).map(pair => {
+    const i = pair.indexOf(':');
+    return i < 0 ? [pair, pair] : [pair.slice(0, i), pair.slice(i + 1)];
+  });
+  if (!choices.length) {
+    showMenu({ title: 'Episode order', subtitle: 'The server has no episode order for this show (its agent may be an older one).', items: [{ label: 'OK', run: () => {} }] });
+    return;
+  }
+  const current = String(s.value != null && s.value !== '' ? s.value : s.default || '');
+  showMenu({ title: 'Episode order', subtitle: item.title, items: choices.map(([value, label]) => ({
+    label, on: value === current,
+    run: () => {
+      if (value === current) return;
+      server.setTitlePref(item.ratingKey, 'showOrdering', value).then(() => server.refreshTitle(item.ratingKey)).then(() => {
+        changed();
+        showMenu({ title: 'Episode order: ' + label, subtitle: 'Plex is refreshing “' + item.title + '”: its seasons and episodes change once that\'s done.', items: [{ label: 'OK', run: () => {} }] });
+      }, e => showMenu({ title: 'Couldn\'t change the episode order', subtitle: e.message, items: [{ label: 'OK', run: () => {} }] }));
+    },
+  })) });
+}
+
+// Delete a title and its files, after asking.
+function deleteMenu(item, { onPage, changed }) {
+  const name = item.type === 'episode' ? item.grandparentTitle + ' ' + episodeLabel(item) : item.title;
+  showMenu({
+    title: 'Delete “' + name + '”?', subtitle: 'Its files are deleted from the server, for everyone. This can\'t be undone.',
+    items: [
+      { icon: icons.restart, label: 'Keep it', run: () => {} },
+      { icon: icons.close, label: 'Delete ' + item.type, run: () => {
+        session.server.deleteTitle(item.ratingKey).then(() => {
+          // Its own page goes; the screen under it loads afresh when shown.
+          if (onPage) { session.server.invalidate(); router.back(); } else changed();
+        }, e => {
+          const refused = e && (e.status === 401 || e.status === 403);
+          showMenu({ title: 'Couldn\'t delete “' + name + '”', items: [{ label: 'OK', run: () => {} }],
+            subtitle: refused ? 'The server doesn\'t allow it: Plex settings → Library → Allow media deletion.' : e.message });
+        });
+      } },
+    ],
+  });
 }
 
 // A show's or season's episodes, in order or shuffled, played back to back.
@@ -578,6 +626,18 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   }
   if ((item.type === 'movie' || item.type === 'show') && isAdmin()) { // changes the library for everyone
     state.push({ icon: icons.search, label: 'Fix match…', run: () => fixMatch(item, changed) });
+  }
+  // Its poster and background, for everyone: the admin only.
+  if ((item.type === 'movie' || item.type === 'show' || item.type === 'season') && isAdmin()) {
+    state.push({ icon: icons.film, label: 'Change poster…', run: () => router.push(ArtworkScreen(item, 'poster', { onDone: changed })) });
+    if (item.type !== 'season') state.push({ icon: icons.film, label: 'Change background…', run: () => router.push(ArtworkScreen(item, 'background', { onDone: changed })) });
+  }
+  // A show's episode order (aired, DVD, absolute…), for everyone: the admin only.
+  if (item.type === 'show' && isAdmin()) state.push({ icon: icons.list, label: 'Episode order…', run: () => episodeOrderMenu(item, changed) });
+  // Deleting the files: the admin, with Settings → Account → Delete in the
+  // item menu on (off by default), and only if the server allows it.
+  if (isAdmin() && pref('allowDelete') && ['movie', 'episode', 'season', 'show'].indexOf(item.type) >= 0) {
+    state.push({ icon: icons.close, label: 'Delete ' + item.type + '…', run: () => deleteMenu(item, { onPage, changed }) });
   }
   // Open at once; the watchlist row says Add until plex.tv answers (Add is
   // idempotent, so acting on it early is harmless).
