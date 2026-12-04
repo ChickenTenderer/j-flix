@@ -1285,3 +1285,8 @@ html.cast-squares .osd-face { border-radius: 22px; }
 .osd-person-name { margin-top: 10px; font: 600 19px var(--body); color: var(--cream); overflow: hidden; text-overflow: ellipsis; }
 .osd-person-role { margin-top: 2px; font: 500 17px var(--body); color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
 html.no-anim .osd-face, html.no-anim .osd-person { transition: none; }
+
+/* A library list with nothing in it (no collections yet): a line instead of the grid. */
+.lib-empty-msg { display: none; position: absolute; top: 300px; left: 96px; right: 96px; font: 500 30px/1.5 var(--body); color: var(--dim); }
+.lib-empty .lib-empty-msg { display: block; }
+.lib-empty .grid .ring, .lib-empty .grid .ring-pos { display: none; }

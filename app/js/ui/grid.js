@@ -154,5 +154,9 @@ export class Grid {
     // Scrolled, the row above would show in the top margin; hide that strip.
     toggleClass(this.el, 'scrolled', this.scrollRow > 0);
     setTransform(this.ringPos, 'translate(' + (col * this.stepX - 8) + 'px,' + (focusRow * this.stepY - 8) + 'px)');
+    // No ring on nothing: before the first page answers, and when it's empty
+    // (a library's Collections tab with none flashed one).
+    const ring = this.total ? '' : 'hidden';
+    if (this.ringPos.style.visibility !== ring) this.ringPos.style.visibility = ring;
   }
 }

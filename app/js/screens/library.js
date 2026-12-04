@@ -59,6 +59,9 @@ export function LibraryScreen(section, { collection = null, collections = false,
   }
   const count = h('div', 'lib-count', head);
   const toolsEl = h('div', 'lib-tools', head);
+  // Nothing to show (no collections yet, or a filter that matches nothing):
+  // a line in place of the grid, and the focus on the toolbar.
+  const emptyEl = h('div', 'lib-empty-msg', el);
   const focusInfo = h('div', 'lib-focus', el);
   const hint = h('div', 'lib-hint', el);
   // A–Z on the right for a long list sorted by title: ▶ from the last column
@@ -254,10 +257,31 @@ export function LibraryScreen(section, { collection = null, collections = false,
         grid.refresh();
       }
       if (p === 0 && res.items[0]) grid.onFocus(grid.current());
-      if (p === 0 && !res.total) setText(count, countText(0));
+      if (p === 0) showEmpty(!res.total);
     } catch (e) {
       pages.delete(p);
       error('library page failed', section.title, p, e);
+    }
+  }
+
+  let guessedEmpty = false;
+  function showEmpty(on) {
+    toggleClass(el, 'lib-empty', on);
+    if (!on) {
+      setText(emptyEl, '');
+      // Guessed empty, but it isn't: back to the grid.
+      if (guessedEmpty && zone === 'tools') { zone = 'grid'; renderZone(); }
+      guessedEmpty = false;
+      return;
+    }
+    setText(count, countText(0));
+    const make = tools.findIndex(t => t.make);
+    setText(emptyEl, collections ? 'No collections in ' + section.title + ' yet.' + (make >= 0 ? ' Make one with New smart collection.' : '')
+      : group ? 'No collections here.' : 'No ' + noun + (filterLabels() || unwatched ? ' match.' : ' here yet.'));
+    if (tools.length && zone === 'grid') {
+      zone = 'tools';
+      toolIndex = make >= 0 ? make : 0;
+      renderZone();
     }
   }
 
@@ -410,7 +434,10 @@ export function LibraryScreen(section, { collection = null, collections = false,
     };
     if (movies && !collections) add(icons.shuffle, 'Shuffle', doShuffle);
     // A library's collections: admins can make a smart one (rules, like Plex Web's).
-    if (collections && isAdmin()) add(icons.filter, 'New smart collection', () => editSmartCollection({ section, onDone: reload }));
+    if (collections && isAdmin()) {
+      add(icons.filter, 'New smart collection', () => editSmartCollection({ section, onDone: reload }));
+      tools[tools.length - 1].make = true;
+    }
     if (whole) {
       add(unwatched ? icons.check : icons.uncheck, 'Unwatched', () => {
         unwatched = !unwatched;
@@ -600,6 +627,10 @@ export function LibraryScreen(section, { collection = null, collections = false,
   }
 
   reload();
+  // A Collections tab Home already knows is empty: the message and the
+  // toolbar from the first frame, not after the server answers.
+  const me = (session.user && session.user.uuid) || '';
+  if (collections && !(store.get('collectionSections:' + me, []) || []).some(x => String(x.key) === String(section.key))) { guessedEmpty = true; showEmpty(true); }
 
   function jump(dir) {
     if (letters.length) {
@@ -635,6 +666,11 @@ export function LibraryScreen(section, { collection = null, collections = false,
     },
     onKey(action) {
       if (zone === 'tabs') {
+        if ((action === 'down' || action === 'back') && !grid.total) {
+          if (action === 'back') return false;
+          if (tools.length) { zone = 'tools'; toolIndex = Math.max(0, tools.findIndex(t => t.make)); renderZone(); }
+          return true;
+        }
         if (action === 'down' || action === 'back') { zone = 'grid'; renderZone(); return true; }
         return libTabs.onKey(action);
       }
@@ -644,7 +680,9 @@ export function LibraryScreen(section, { collection = null, collections = false,
             if (toolIndex === 0 && libTabs) { zone = 'tabs'; tabsFromTools = true; renderZone(); return true; }
             toolIndex = Math.max(0, toolIndex - 1); renderZone(); return true;
           case 'right': toolIndex = Math.min(tools.length - 1, toolIndex + 1); renderZone(); return true;
-          case 'down': case 'back': zone = 'grid'; renderZone(); return true;
+          case 'down': case 'back':
+            if (!grid.total) return action === 'back' ? false : true; // nothing below: Back leaves
+            zone = 'grid'; renderZone(); return true;
           case 'enter': if (tools[toolIndex]) tools[toolIndex].run(); return true;
           case 'up': return false; // the Home button
         }
