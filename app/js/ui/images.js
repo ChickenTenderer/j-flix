@@ -2,10 +2,13 @@
 //  - a few downloads at a time, newest request first (what's on screen now
 //    matters more than what scrolled past),
 //  - requests for nodes that were recycled before loading are dropped,
+//  - one that fails is tried twice more,
 //  - decode() runs off the main thread before the image is attached, so
 //    attaching never stalls a frame.
 const MAX_ACTIVE = 6;
 const LOADED_MAX = 800;
+const RETRIES = 2;     // a failed image is tried this many more times
+const RETRY_MS = 1500; // ...after this long (twice as long the second time)
 
 const queue = [];
 let active = 0;
@@ -39,6 +42,14 @@ function pump() {
       if (ok) {
         remember(job.url);
         if (job.img._want === job.url) attach(job.img, job.url, false);
+      } else if ((job.tries || 0) < RETRIES) {
+        // A poster that failed (the server busy making it) is tried again
+        // rather than staying blank, as long as it's still wanted.
+        setTimeout(() => {
+          if (job.img._want !== job.url) return;
+          queue.push({ img: job.img, url: job.url, tries: (job.tries || 0) + 1 });
+          pump();
+        }, RETRY_MS * ((job.tries || 0) + 1));
       }
       pump();
     };
