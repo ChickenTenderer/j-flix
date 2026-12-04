@@ -17,7 +17,7 @@ import { session, onUserChange } from './session.js';
 import { error } from './util/log.js';
 import { clock, episodeLabel, duration } from './util/format.js';
 import { showMenu, relabel } from './ui/menu.js';
-import { pref, shuffleShows } from './util/prefs.js';
+import { pref, shuffleShows, hidesWatched, isWatched } from './util/prefs.js';
 import * as icons from './ui/icons.js';
 import { showFileInfo } from './ui/fileinfo.js';
 import { showFixMatch } from './ui/fixmatch.js';
@@ -82,7 +82,9 @@ export function openHub(hub, actions) {
 function recommendedScreen(section) {
   return RowsScreen(section.title + ' · Recommended', async () => {
     const hubs = await session.server.sectionHubs(section.key);
-    return hubs.map(hb => ({ title: hb.title, items: hb.Metadata }));
+    // Settings → Hide watched → Everywhere: left out here too (not Continue Watching).
+    const hide = hidesWatched();
+    return hubs.map(hb => ({ title: hb.title, items: hide && !/continue|ondeck/i.test(hb.hubIdentifier) ? hb.Metadata.filter(m => !isWatched(m)) : hb.Metadata }));
   }, { tabs: section, tab: 'recommended', hero: true });
 }
 

@@ -284,7 +284,7 @@ export function HomeScreen() {
     setTransform(track, 'translateY(' + (-(offsets[rowIndex] || 0)) + 'px)');
   }
 
-  let hideWatched = pref('homeHideWatched');
+  let hideWatched = pref('hideWatched') !== 'off';
   const watched = m => (m.type === 'show' || m.type === 'season' ? m.leafCount && m.viewedLeafCount >= m.leafCount : m.viewCount && !m.viewOffset);
 
   function setHubs(all) {
@@ -464,7 +464,7 @@ export function HomeScreen() {
     onShow() {
       visible = true;
       ambience.restore();
-      if (hideWatched !== pref('homeHideWatched')) { hideWatched = pref('homeHideWatched'); load(); }
+      if (hideWatched !== (pref('hideWatched') !== 'off')) { hideWatched = pref('hideWatched') !== 'off'; load(); }
       toggleClass(top, 'no-brand', !pref('homeLogo'));
       if (!navFitted || builtShelves !== shelvesVersion() || builtTopBar !== topBarVersion()) refitNav();
       renderNav(); // widths can't be measured while the screen was hidden

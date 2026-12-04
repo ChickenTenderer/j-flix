@@ -19,7 +19,7 @@ import { isAdmin } from '../homeUsers.js';
 import { error } from '../util/log.js';
 import { metaLine } from '../util/format.js';
 import * as store from '../util/store.js';
-import { pref, prefsVersion, SPACING } from '../util/prefs.js';
+import { pref, prefsVersion, SPACING, hidesWatched, isWatched } from '../util/prefs.js';
 import { onLibraryChange, onTitleChange } from '../plex/events.js';
 
 const PAGE = 140;
@@ -70,7 +70,8 @@ export function LibraryScreen(section, { collection = null, collections = false,
   const movies = section.type !== 'show';
   const noun = collections ? 'collections' : movies ? 'movies' : 'shows';
   let sortIndex = 0;
-  let unwatched = whole && !!store.get('unwatched:' + section.key, false);
+  // Settings → Hide watched → Everywhere: a library opens on Unwatched (it can still be turned off).
+  let unwatched = whole && (hidesWatched() || !!store.get('unwatched:' + section.key, false));
   // Active filters, by Plex filter key: { value, label, neg }. A screen opened
   // on a filter (a genre from Genres) starts with just that one and doesn't
   // remember changes; a whole library remembers its filters.
@@ -172,6 +173,14 @@ export function LibraryScreen(section, { collection = null, collections = false,
 
   function fetchPage(start, size) {
     const server = session.server;
+    // Hiding watched ones in a collection: all of it at once, without them (no pages).
+    if (collection && hidesWatched()) {
+      if (start > 0) return Promise.resolve({ total: items.length, items: [] });
+      return server.collectionItems(collection.ratingKey, 0, 2000).then(r => {
+        const left = r.items.filter(m => !isWatched(m));
+        return { total: left.length, items: left };
+      });
+    }
     if (collection) return server.collectionItems(collection.ratingKey, start, size);
     // Collections don't say which library they're in; shelves need it.
     if (collections) return server.collections(section.key, start, size).then(r => Object.assign(r, { items: r.items.map(c => Object.assign({ librarySectionID: section.key }, c)) }));

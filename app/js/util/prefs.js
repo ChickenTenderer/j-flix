@@ -22,7 +22,7 @@ const DEFAULTS = {
   stillWatchingEpisodes: 0, // or after this many episodes autoplayed in a row with no key press; 0 = no limit
   shelvesInBar: 'fit',   // pinned collections and playlists in Home's top bar: 'fit' (as many as fit, the rest in the Pinned list) or 'list' (all in the list)
   homeRefresh: 2,        // minutes between automatic refreshes of Home while it's showing; 0 = off
-  homeHideWatched: false, // Home rows (except Continue Watching) leave out what you've watched
+  hideWatched: 'off',    // watched titles left out: 'off', 'home' (Home's rows but Continue Watching) or 'all' (also libraries, Recommended, collections, a show's episodes)
   tileCorners: 'rounded', // posters and thumbnails: 'rounded' or 'square'
   autoplay: 10,          // up-next countdown in seconds; 0 = don't play the next one by itself
   continueWatching: 'page', // OK on a Continue Watching tile: 'page' opens it, 'play' resumes
@@ -76,6 +76,13 @@ if (store.get('pref:focusStyle') === undefined && store.get('pref:focusAnim') !=
 }
 for (const k of ['focusAnim', 'dimOthers', 'focusRing']) store.set('pref:' + k, undefined);
 if (store.get('pref:focusStyle') === 'instant') { store.set('pref:focusStyle', 'slide'); store.set('pref:focusAnimation', false); }
+// Hide watched on Home (on/off) became Hide watched: off, on Home or everywhere.
+if (store.get('pref:hideWatched') === undefined && store.get('pref:homeHideWatched') === true) store.set('pref:hideWatched', 'home');
+store.set('pref:homeHideWatched', undefined);
+// Settings → Library → Hide watched → Everywhere, and what counts as watched
+// (seen and not being watched again).
+export const hidesWatched = () => pref('hideWatched') === 'all';
+export const isWatched = m => m.type === 'show' || m.type === 'season' ? !!m.leafCount && m.viewedLeafCount >= m.leafCount : !!m.viewCount && !m.viewOffset;
 // Before introSkip there was an on/off autoSkipIntro.
 if (store.get('pref:introSkip') === undefined && store.get('pref:autoSkipIntro') === true) store.set('pref:introSkip', 'auto');
 

@@ -98,6 +98,9 @@ are the app's own code, rendered in headless Chrome.</sub>
   (Recommended unless changed).
 - **Recommended** laid out as Home: the focused title's logo, details, ratings and
   summary over its backdrop, the library's own rows under them.
+- **Hide watched:** off, on Home, or everywhere (Settings → Library): also libraries
+  (they open on Unwatched), Recommended, what's in a collection, season pages and a
+  show's episodes; the episode you opened always stays.
 - **Grid or list view**, with adjustable columns and spacing.
 - **A–Z rail:** sorted by title, the letters run down the right edge; ▶ from the last
   column reaches them and ▲▼ jump straight to each letter.

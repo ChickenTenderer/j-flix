@@ -18,7 +18,7 @@ import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
 import { spoiler, ago } from '../ui/tile.js';
 import { showMenu } from '../ui/menu.js';
-import { pref } from '../util/prefs.js';
+import { pref, hidesWatched, isWatched } from '../util/prefs.js';
 import { H } from '../util/screen.js';
 import { recordChoice } from '../player/tracks.js';
 import { onTitleChange } from '../plex/events.js';
@@ -526,30 +526,37 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   // The episodes row (single-season shows). With several seasons only the
   // list is kept, for what Play starts.
+  // Settings → Hide watched → Everywhere: a show's episode row without the
+  // watched ones (episodes.all keeps them, for what's missing).
+  const unseen = eps => (hidesWatched() ? eps.filter(e => !isWatched(e)) : eps);
+
   async function loadEpisodes(season) {
     const kids = await session.server.children(season.ratingKey);
     if (!alive) return;
-    if (seasonRow) { episodes = { row: null, items: kids }; return; }
+    if (seasonRow) { episodes = { row: null, items: kids, all: kids }; return; }
+    const shownKids = unseen(kids);
     if (!episodes) {
       const row = new Row({
-        kind: 'episode', caption: true, items: kids,
+        kind: 'episode', caption: true, items: shownKids,
         onSelect: selectEpisode, // Settings → Home → Episode action
       });
       episodesWrap.appendChild(row.el);
-      episodes = { row, items: kids };
+      episodes = { row, items: shownKids, all: kids };
     } else {
-      episodes.items = kids;
-      episodes.row.setItems(kids);
+      episodes.items = shownKids;
+      episodes.all = kids;
+      episodes.row.setItems(shownKids);
     }
     // Land on the first unwatched episode.
-    const next = kids.findIndex(k => !k.viewCount || k.viewOffset);
+    const next = shownKids.findIndex(k => !k.viewCount || k.viewOffset);
     episodes.row.focusIndex(next >= 0 ? next : 0);
     renderFocus();
     // Episodes all showing the same picture get Discover's stills.
     fixStills(kids, season).then(fixed => {
       if (!fixed || !alive || !episodes || !episodes.row) return;
       const cur = episodes.row.current();
-      episodes.items = merged(fixed, episodes.items.filter(e => e.missing));
+      episodes.all = fixed;
+      episodes.items = merged(unseen(fixed), episodes.items.filter(e => e.missing));
       episodes.row.setItems(episodes.items, cur && cur.ratingKey);
     }, () => {});
   }
@@ -562,7 +569,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const real = seasons.filter(s => !s.missing);
     const ms = await missingIn(show, real).catch(() => []);
     let me = [];
-    if (!ms.length && real.length === 1 && episodes) me = await missingIn(real[0], episodes.items.filter(e => !e.missing)).catch(() => []);
+    if (!ms.length && real.length === 1 && episodes) me = await missingIn(real[0], (episodes.all || episodes.items).filter(e => !e.missing)).catch(() => []);
     if (!alive || item !== show) return;
     if (ms.length) {
       const at = seasons[seasonIndex] && seasons[seasonIndex].ratingKey;
@@ -577,7 +584,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       renderSeasons();
     } else if (me.length && episodes && episodes.row) {
       const cur = episodes.row.current();
-      episodes.items = merged(episodes.items.filter(e => !e.missing), me);
+      episodes.items = merged(unseen((episodes.all || episodes.items).filter(e => !e.missing)), me);
       episodes.row.setItems(episodes.items, cur && cur.ratingKey);
     }
   }
@@ -609,7 +616,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (alive && (gaps.length || fixed) && item.type === 'episode') showSiblings(merged(fixed || kids, gaps));
   }
 
-  function showSiblings(kids) {
+  function showSiblings(all) {
+    // Settings → Hide watched → Everywhere: without the watched ones, but
+    // always the one opened (from Continue Watching, say).
+    const kids = hidesWatched() ? all.filter(k => !isWatched(k) || k.ratingKey === item.ratingKey) : all;
     const at = Math.max(0, kids.findIndex(k => k.ratingKey === item.ratingKey));
     if (!episodes) {
       const row = new Row({

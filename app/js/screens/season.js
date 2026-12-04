@@ -16,6 +16,7 @@ import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
 import { missing as missingIn, merged } from '../plex/discover.js';
 import { onTitleChange } from '../plex/events.js';
+import { hidesWatched, isWatched } from '../util/prefs.js';
 import { fixStills } from '../plex/stills.js';
 
 const GRID_TOP = 680;   // where the grid starts below the header
@@ -40,7 +41,8 @@ export function SeasonScreen(initial) {
   let season = initial;
   let episodes = [];   // the grid: the library's episodes with missing ones in their places
   let gaps = [];       // the missing ones (Settings → Appearance → Missing seasons and episodes)
-  const have = () => episodes.filter(e => !e.missing);
+  let mine = [];       // the library's episodes, watched ones too
+  const have = () => mine;
   let buttons = [];
   let buttonIndex = 0;
   let zone = 'buttons';
@@ -62,10 +64,14 @@ export function SeasonScreen(initial) {
     return eps.find(e => e.viewOffset) || eps.find(e => !e.viewCount) || eps[0] || null;
   }
 
+  // Settings → Hide watched → Everywhere: the episodes without the watched ones.
+  const shownEps = () => (hidesWatched() ? have().filter(e => !isWatched(e)) : have());
+
   function countText() {
     const n = have().length;
     if (season.missing) return gaps.length + (gaps.length === 1 ? ' Episode' : ' Episodes') + '  ·  none in your library';
-    return n + (n === 1 ? ' Episode' : ' Episodes') + (gaps.length ? '  ·  ' + gaps.length + ' missing' : '');
+    const hidden = n - shownEps().length;
+    return n + (n === 1 ? ' Episode' : ' Episodes') + (hidden ? '  ·  ' + hidden + ' watched hidden' : '') + (gaps.length ? '  ·  ' + gaps.length + ' missing' : '');
   }
 
   function renderHeader() {
@@ -124,7 +130,7 @@ export function SeasonScreen(initial) {
   }
 
   function showEpisodes() {
-    episodes = merged(have(), gaps);
+    episodes = merged(shownEps(), gaps);
     setText(count, countText());
     grid.setTotal(episodes.length);
     grid.refresh();
@@ -155,13 +161,13 @@ export function SeasonScreen(initial) {
       if (!alive) return;
       season = full || season;
       if (visible) playTheme(season);
-      episodes = kids.filter(k => k.type === 'episode');
+      mine = kids.filter(k => k.type === 'episode');
       showEpisodes();
       renderHeader();
       renderButtons();
       loadGaps();
       // Episodes all showing the same picture get Discover's stills.
-      fixStills(have(), season).then(fixed => { if (fixed && alive) { episodes = merged(fixed, gaps); grid.refresh(); } }, () => {});
+      fixStills(have(), season).then(fixed => { if (fixed && alive) { mine = fixed; episodes = merged(shownEps(), gaps); grid.refresh(); } }, () => {});
     } catch (e) {
       error('season load failed', e);
       setText(summary, 'Couldn\'t load this season.');
