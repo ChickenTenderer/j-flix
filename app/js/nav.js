@@ -703,8 +703,10 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   if (isAdmin() && pref('allowDelete') && ['movie', 'episode', 'season', 'show'].indexOf(item.type) >= 0) {
     state.push({ icon: icons.close, label: 'Delete ' + item.type + '…', run: () => deleteMenu(item, { onPage, changed }) });
   }
-  // Seerr: where it stands, and Request for what isn't here (a season or episode: its season).
-  if (seerrEnabled() && ['movie', 'show', 'season', 'episode'].indexOf(item.type) >= 0) {
+  // Seerr: a show in the library can still be missing seasons, so it offers
+  // Request…; a movie, season or episode that's here has nothing to ask for
+  // (missing ones have their own menu, above).
+  if (seerrEnabled() && item.type === 'show') {
     state.push({ icon: icons.plusCircle, label: 'Request…', run: () => openRequest(item, onChange) });
   }
   // Open at once; the watchlist row says Add until plex.tv answers (Add is
