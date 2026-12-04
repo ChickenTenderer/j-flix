@@ -1,56 +1,82 @@
-# Continuing work on Velox 1.3.0
+# Continuing work on Velox
 
-A note for picking this up on another computer. The code is in git, so the history
-is in `git log`. This file covers the setup, what's done, and what still needs a TV.
+A note for picking this up in a new session or on another computer. The code is in
+git, so the history is in `git log`. This file covers where things stand, the setup,
+and what still needs a TV.
 
-## Where things stand
+## Where things stand (4 December 2026)
 
-- **Version:** 1.3.0 in `app/js/config.js` and `app/config.xml`. GitHub's latest
-  release is 1.2.0, and 1.3.0 isn't released yet.
-- **Git:** `main` is pushed to github.com/SuperDOS/velox (`origin`), on top of the
-  1.2.0 release. The 1.3.0 work was done on another computer as a plain copy, then
-  replayed onto GitHub's history.
-- **Checked on the TV:** everything in the list that used to be here, on a 2021 Frame
-  (Tizen 6.0) with a dev build. See "Checked on the TV" below for what was found.
+- **Version:** 1.4.0 in `app/config.xml` and `app/js/config.js`, released on GitHub
+  on 24 November. Everything since (about 35 commits, most of them "as on Apple TV"
+  ports from the Apple TV app in `~/Dev/velox-tvos`) is on `main`, pushed, and not
+  released yet: the next release would be 1.5.0.
+- **The TV:** the user moved. The TV in use now is a 2025 Samsung S85F with Tizen 10
+  (Chrome 130) at 192.168.1.188; this Mac is 192.168.1.99. The 2021 Frame (Tizen 6,
+  Chrome 76) is at the old site: nothing from 4 December has run on it.
+  `docs/TESTING.md` section 7 is the list to run there, speed first.
+- **On the S85F now:** a dev build with everything up to `5944be4`, and Seerr's API
+  key set in Settings (for testing; see Requests below).
 
-## What 1.3.0 adds
+## What was built on 4 December
 
-The README's "What it does" section covers all of it.
+The README's "Everything it does" covers each in full.
 
-- **Home:**
-  - featured carousel, with a choice of what it shows (random, top rated, theme of the
-    day, Surprise me and more)
-  - rows keep focus in the middle; View all at the end of long rows
-  - Explore (Plex Discover), and a choice of where the app starts
-- **Search:** actors and directors.
-- **Libraries:**
-  - filters (unwatched, in progress, title, studio, and the others Plex offers)
-  - list view
-  - columns and spacing
-- **Detail pages:**
-  - versions (pick which file to play)
-  - File info
-  - hidden spoilers
-  - Fix match with posters, summaries and Search again, laid out like Home
-  - a film's Oscars, and rating logos in colour or grey
-- **Playback:**
-  - Fit or Stretch
-  - audio channel limit (Original, 5.1 or Stereo)
-  - sleep timer
-  - skip intro and credits: button, automatic or off
-  - intro and credits found from chapter names, with editable patterns
-- **Look:**
-  - themes, plus a custom theme with a colour picker made for the remote
-  - Interface size
-  - Focus style (Border, Spotlight, Magnify or Pop), Focus animation and Border glow on
-    or off; list view follows the style
-  - clock on Home only, or on detail pages too
-  - episode artwork, episode numbers, cast photo shape, watched badges and unwatched
-    counts
-- **Settings:** grouped by section, with headings.
-- **Plex Home:** switch user, with a PIN when the user has one (number keyboard);
-  optional Who's watching? at start; non-admin users can't sign out, change server or
-  fix matches.
+- **Ported from Apple TV:** missing seasons and episodes, audio and subtitles by
+  library, editions, A–Z rail, Velox rows, Insights, owner tools (poster, background,
+  episode order, delete), live updates, activity and review comments, library tabs and
+  Recommended, Settings as on Apple TV (with the subtitle preview), hide watched,
+  collection groups, library sorts, the way Home, original title, cinema trailers,
+  rows stepping as Plex's app, trailers on Home, posters retried.
+- **Requests through Seerr** (`js/plex/seerr.js`, `js/ui/request.js`,
+  `js/screens/requesttitle.js`): Settings → Library → Requests (Seerr). Seerr is at
+  `http://seerr.bigband`, Sonarr at `http://sonarr.bigband` (Nginx at 10.13.37.20 over
+  the VPN; this site's UniFi gateway has A records for the .bigband names). The TV
+  never sends Seerr's cookie back (file:// is cross-site to it), so after `/auth/plex`
+  calls go with the API key and `X-API-User: <the person's Seerr id>`; Seerr accepts
+  that (checked). The key was read with the user's say-so for testing; don't print it.
+- **Search:** Recent searches with Clear history; Seerr's "Not in your library" row.
+- **Player:** Cast when paused (off by default).
+- **Remote:** a held arrow moves five tiles in rows and three rows in grids after 1.2 s
+  (`input.js` `holdJump`).
+- **Home bar (Smart Hub Preview):** pick up to five of Home's rows; the service
+  (`app/service/service.js`) keeps a recipe and refreshes Plex's rows itself when the
+  TV starts it. Checked by starting the service by hand. **Open:** whether the S85F
+  starts it by itself when Velox is focused in the home bar; on 4 December it seemed
+  to launch Velox instead (the user wasn't sure). If it never does, the refresh code is
+  unused there.
+- **Fixes:** an empty Collections tab (message, focus on New smart collection, no
+  flash); grids no longer throw "Cannot access 'grid' before initialization".
+- **Defaults:** focus style Pop, row focus follows to the middle.
+
+## Installing on the S85F (Tizen 10)
+
+macOS blocks `apps2samsung-cli` and Homebrew node from the LAN, so installs go through
+a Python relay (Python is allowed):
+
+```sh
+python3 -u relay.py 192.168.1.188 8001 8002 26101 &   # 127.0.0.1:<port> → the TV
+./scripts/deploy.sh --dev --bundle --build-only
+# .env's DEV_HOST is the old site's (10.13.37.35:8790): point the build at this Mac
+grep -rl "10.13.37.35:8790" build/app | xargs sed -i '' 's/10\.13\.37\.35:8790/192.168.1.99:8790/g'
+(cd build/app && rm -f ../velox.wgt && zip -qr -X ../velox.wgt . -x '.*')
+~/Downloads/apps2samsung-cli install build/velox.wgt --tv 127.0.0.1 --local-ip 192.168.1.99 --launch --yes --no-browser
+node tools/devserver.mjs   # logs in build/tv.log; tools/tveval.sh runs JS on the TV
+```
+
+`relay.py` is a small TCP relay (one listener per port, piping both ways); recreate
+it if the scratchpad was cleared. Dev builds expose `__ss` (router, session, nav,
+seerr, setPref). Setting `__ss.muteTimeline = true` skips Plex progress and Seerr and
+Sonarr requests; it lasts until the app restarts.
+
+## Next, for the user to choose
+
+- Try section 7 of `docs/TESTING.md` on the Frame, then release 1.5.0.
+- Not ported from Apple TV yet: TMDB actor photos, the Falling sand and Waves
+  screensavers, original titles in Latin letters, find subtitles from the player.
+  Similar stories, Who's on screen, Song playing and the HEVC bridge need Apple's
+  frameworks.
+- Not on either app yet: Approve and Decline for others' requests, a Coming soon row
+  from Sonarr and Radarr, Tautulli in Insights, season recap.
 
 ## Set up the new computer
 
@@ -156,9 +182,8 @@ All checked on the TV in November 2026, with fixes where something was wrong:
 
 ## To check on the TV
 
-Everything built after 1.3.1 (pinned collections and playlists, smart collections,
-reviews, the player's new options and the rest) has a checklist to run on the TV:
-**`docs/TESTING.md`**.
+Everything built after 1.3.1 has a checklist to run on the TV: **`docs/TESTING.md`**.
+Section 7 is the 4 December work, checked on the S85F and still to try on the Frame.
 
 ## Testing on the TV without seeing it
 
@@ -170,10 +195,10 @@ playback in a test so it doesn't touch watch history.
 
 ## Open ideas
 
-- Screenshots of the new features for the README and the 1.3.0 release notes:
-  carousel, Explore, themes, focus styles, Fix match, Who's watching?.
+- Screenshots of the new features for the README and the release notes: Requests and
+  the Seerr title page, Insights, Settings, library tabs, cast when paused.
 - BAFTAs and Golden Globes: plex.tv only lists Oscars, and Wikidata misses most of
   them (it files acting awards under the actors).
-- Next release, once `docs/TESTING.md` has been run on the TV:
+- Next release (1.5.0), once `docs/TESTING.md` has been run on the TV:
   1. Build `velox.wgt` (README → Install, step 3).
   2. Tag it and publish a GitHub release.

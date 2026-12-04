@@ -85,7 +85,9 @@ are the app's own code, rendered in headless Chrome.</sub>
   show, its trailer plays without sound in place of the backdrop, on Home and Recommended.
   It loads out of sight, then the picture fades away to show it.
 - **Explore:** what's popular and trending on Plex Discover, with what you own marked.
-- **Search** finds titles, actors and directors, and keeps what you opened from it.
+- **Search** finds titles, actors and directors. It keeps what you searched for and what
+  you opened from it (OK runs a search again; Clear history empties both). With Seerr
+  set up, a **Not in your library** row shows what you could request.
 - **Start in** Home, Explore or any library.
 - **Stays fresh:** new media appears without restarting the app, and a title changed on
   the server (new artwork, a fixed match, edited details) updates within seconds.
@@ -133,6 +135,22 @@ are the app's own code, rendered in headless Chrome.</sub>
   collection.
 - A **Shuffle button on Home** that plays unwatched movies back to back, or episodes
   mixed from shows you pick.
+
+### Requests (Seerr)
+
+- **Request through Seerr** (Overseerr, Jellyseerr or Seerr; Settings → Library →
+  Requests): each person signs in with their own Plex account and requests under
+  Seerr's rules for them. Velox needs Seerr's API key too: the TV can't keep Seerr's
+  sign-in cookie.
+- **Request** on a missing season's page, a season with missing episodes, a show with
+  missing seasons and a missing episode's page: that season, all the missing ones, or
+  one by one, each with where it stands (waiting for approval, downloading 45%…), and
+  Try again on a failed request.
+- **Just this episode:** Seerr only asks for whole seasons, so for Seerr's admins a
+  missing episode can go straight to Sonarr (its address is read from Seerr).
+- **Titles not in your library** (Search, Home's **Requests** row of what's been asked
+  for, the Watchlist, Explore, a person's filmography) open a page as Seerr has them:
+  poster, backdrop, tagline, ratings, each season's state, and Request.
 
 ### Detail pages
 
@@ -213,6 +231,8 @@ are the app's own code, rendered in headless Chrome.</sub>
 - **Playback info:** direct play or converted, codecs, resolution and bitrate.
 - **With the controls up:** the poster and the summary next to the title, if you want
   them (always, or only while paused).
+- **Cast when paused** (Settings → Playback, off by default): who's starring under the
+  title; ▲ from the seek bar onto the faces, OK opens that person's page.
 
 ### Look and feel
 
@@ -252,8 +272,10 @@ are the app's own code, rendered in headless Chrome.</sub>
 
 ### On the TV
 
-- **Home-bar tiles:** Continue Watching and Recently Added in the Smart Hub bar, above
-  the app.
+- **Home-bar tiles:** rows of tiles in the TV's home bar, above or beside Velox: Continue
+  Watching and Recently Added, or up to five of Home's rows you pick (Settings → Home),
+  wide or poster. Where the TV's background service can reach the network (Tizen 10),
+  Plex's rows there update with Velox closed.
 - **Opens in about a second**, against a minute for the official app on these TVs.
 
 </details>
@@ -341,7 +363,8 @@ go.
 | Arrows / OK | Move around / select |
 | ▲ from the top row of a library | The tabs, then Shuffle, Unwatched, Sort, Filter, List |
 | Play/Pause | Play whatever is focused, or pause and resume |
-| Hold OK on a tile | Item menu: resume or restart, mark watched or unwatched (also whole seasons and shows), rate, fix match, file info, add to Watchlist, remove from Continue Watching |
+| Hold OK on a tile | Item menu: resume or restart, mark watched or unwatched (also whole seasons and shows), rate, fix match, file info, add to Watchlist, remove from Continue Watching, Request… (Seerr) |
+| Hold an arrow | After a second, rows move five tiles at a time and library grids three rows |
 | Back | Go back (while watching, the first press hides the controls) |
 | ▲ at the top of a page two or more pages in | Home and Settings buttons (◀▶ between them): Home jumps straight there from however deep you are, Settings opens over the page; ▼ or Back dismisses them |
 | ◀ ▶ while watching | Seek; hold to go faster |
@@ -383,7 +406,7 @@ watch history.
 app/            the whole TV app; deploy.sh copies it to build/app and packages it
   js/screens/   home, library, detail, season, person, player, search, settings, login
   js/ui/        rows, grids, tiles, focus styles, menus, file info, ratings, theme, image loader, backdrop, perf overlay
-  js/plex/      plex.tv sign-in and Home users, Plex Media Server API, Plex Discover (people, Explore)
+  js/plex/      plex.tv sign-in and Home users, Plex Media Server API, Plex Discover (people, Explore), Seerr and Sonarr
   js/platform/  Tizen keys and device info, AVPlay / <video> player, home-bar tiles
   js/util/      preferences, interface size, formatting, streaming quality, storage
   service/      background service that hands the home-bar tiles to the TV
@@ -418,6 +441,13 @@ modules directly with `<link rel="modulepreload">`.
 - Smart Hub Preview (the home-bar tiles) works for a sideloaded app. The background
   service in `app/service/` gets `webapis` as a global on Tizen 6.0; the
   `require('$WEBAPIS/webapis/webapis.js')` in Samsung's guide fails there.
+- Seerr keeps its sign-in in a SameSite=Lax cookie, which the TV never sends back: the
+  app runs from `file://`, so every call to Seerr is cross-site. After `/auth/plex` says
+  who's asking, calls carry Seerr's API key and `X-API-User` with that person's id.
+  The TV's web runtime lets the app call Seerr and Sonarr without CORS headers.
+- The home-bar service on Tizen 10 has `fetch` and Node's `fs`, so it keeps a recipe
+  (server, token, each row's Plex key) and refreshes the tiles by itself; on Tizen 6
+  it most likely has neither and only passes on what the app sends.
 - Samsung TVs from 2018 on can't decode DTS. Plex copies the video and converts only
   the audio, to AC3 5.1.
 - The full-screen CSS gradient behind the UI took almost two seconds per repaint on the
