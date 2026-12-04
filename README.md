@@ -191,6 +191,13 @@ are the app's own code, rendered in headless Chrome.</sub>
   Starfield, Bezier curves, or ambient scenes (northern lights, nebula, plasma,
   fireflies).
 
+### Insights
+
+- **What's been watched**, from the server's watch history (the owner's to read): hours,
+  films, episodes and days with something on, plays over the period, top shows and films,
+  when in the day and week, the last twelve months, genres, decades and studios; for 7,
+  30 or 90 days, this year or all time, just you or everyone (with who watched most).
+
 ### Users and settings
 
 - **Plex Home:** switch user, with a PIN on the TV's number keyboard.

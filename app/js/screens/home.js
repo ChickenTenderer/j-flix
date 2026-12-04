@@ -14,12 +14,13 @@ import { isFast } from '../input.js';
 import * as store from '../util/store.js';
 import { pref, shuffleShows, prefsVersion } from '../util/prefs.js';
 import * as icons from '../ui/icons.js';
-import { openItem, playItem, selectEpisode, openLibrary, openSearch, openSettings, openWatchlist, openExplore, openHub, homeShuffle, itemMenu, removedFromContinueWatching, openShelf, openPlaylists, openAllCollections } from '../nav.js';
+import { openItem, playItem, selectEpisode, openLibrary, openSearch, openSettings, openWatchlist, openExplore, openInsights, openHub, homeShuffle, itemMenu, removedFromContinueWatching, openShelf, openPlaylists, openAllCollections } from '../nav.js';
 import { shelves, barShelves, arrangeHubs, withShelfRows, shelvesVersion, slimHub } from '../util/shelves.js';
 import { smartRows, EARLY } from '../plex/smartrows.js';
 import { arrangeNav, topBarVersion } from '../util/topbar.js';
 import { error, log } from '../util/log.js';
 import { onLibraryChange } from '../plex/events.js';
+import { isAdmin } from '../homeUsers.js';
 import { publishPreview } from '../platform/preview.js';
 import { showMenu } from '../ui/menu.js';
 
@@ -121,6 +122,8 @@ export function HomeScreen() {
       .concat(collectionSections.length ? [{ navId: 'collections', items: [{ label: 'Collections', id: 'collections', icon: icons.collection }] }] : [])
       .concat(hasPlaylists ? [{ navId: 'playlists', items: [{ label: 'Playlists', id: 'playlists', icon: icons.list }] }] : [])
       .concat(sections.some(s => s.type === 'movie') || shuffleShows().length ? [{ navId: 'shuffle', items: [{ label: 'Shuffle', id: 'shuffle', icon: icons.shuffle }] }] : [])
+      // The watch history is the server owner's to read.
+      .concat(isAdmin() ? [{ navId: 'insights', items: [{ label: 'Insights', id: 'insights', icon: icons.chart }] }] : [])
       .concat([{ navId: 'search', items: [{ label: 'Search', id: 'search', icon: icons.search }] },
         { navId: 'settings', items: [{ label: 'Settings', id: 'settings', icon: icons.gear }] }]);
     navItems = [{ label: 'Home', id: 'home' }].concat([].concat.apply([], arrangeNav(entries).map(e => e.items)));
@@ -442,6 +445,7 @@ export function HomeScreen() {
     else if (n.id === 'shuffle') homeShuffle(navItems.filter(x => x.section && x.section.type === 'movie').map(x => x.section));
     else if (n.id === 'watchlist') openWatchlist();
     else if (n.id === 'explore') openExplore();
+    else if (n.id === 'insights') openInsights();
     else if (n.id === 'search') openSearch();
     else if (n.id === 'settings') openSettings();
   }

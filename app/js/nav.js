@@ -10,6 +10,7 @@ import { SettingsScreen } from './screens/settings.js';
 import { PersonScreen } from './screens/person.js';
 import { RowsScreen } from './screens/rows.js';
 import { HubScreen } from './screens/hub.js';
+import { InsightsScreen } from './screens/insights.js';
 import { isAdmin } from './homeUsers.js';
 import { session } from './session.js';
 import { error } from './util/log.js';
@@ -462,6 +463,10 @@ export function openPerson(person) {
 
 export function openSearch() {
   router.push(SearchScreen());
+}
+
+export function openInsights() {
+  router.push(InsightsScreen());
 }
 
 export function openSettings() {
