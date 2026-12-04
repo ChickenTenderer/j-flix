@@ -89,6 +89,8 @@ are the app's own code, rendered in headless Chrome.</sub>
 ### Libraries
 
 - **Grid or list view**, with adjustable columns and spacing.
+- **A–Z rail:** sorted by title, the letters run down the right edge; ▶ from the last
+  column reaches them and ▲▼ jump straight to each letter.
 - **Filters:** unwatched, in progress, title, studio, year, genre and more, saved per
   library.
 - **Genres**, **collections** and **Shuffle**. The server's owner can make collections,

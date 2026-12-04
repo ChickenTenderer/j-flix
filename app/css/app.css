@@ -351,6 +351,16 @@ html.fast .row-track, html.fast .rows-track, html.fast .grid-track, html.fast .r
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .lib-hint { position: absolute; top: 150px; right: 96px; font: 500 22px var(--body); color: var(--dim); }
+/* A–Z rail (library.js): in the margin right of the grid; a panel when focused. */
+.lib-rail { position: absolute; top: 206px; right: 4px; width: 44px; padding: 10px 0; box-sizing: border-box; border-radius: 18px; display: none; }
+.lib-rail.on { display: block; }
+.in-letters .lib-rail { background: rgba(var(--bg-rgb), 0.92); }
+.lib-letter { width: 44px; text-align: center; font: 500 18px var(--body); color: var(--dim); opacity: 0.7; }
+.lib-letter.lit { color: var(--cream); font-weight: 700; opacity: 1; }
+.in-letters .lib-letter { color: var(--cream); opacity: 0.8; }
+.in-letters .lib-letter.lit { opacity: 1; color: var(--bg); font-size: 22px; position: relative; z-index: 0; }
+.in-letters .lib-letter.lit::before { content: ''; position: absolute; z-index: -1; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: var(--cream); }
+.in-letters .grid .ring { opacity: 0.4; }
 .key-yellow { display: inline-block; width: 18px; height: 18px; border-radius: 4px; background: #F5C518; vertical-align: -2px; }
 
 .grid { position: absolute; left: 48px; width: calc(var(--W) - 64px); overflow: hidden; } /* 40px of room for the ring's glow (grid.js PAD) */

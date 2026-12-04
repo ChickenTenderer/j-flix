@@ -52,6 +52,11 @@ export function LibraryScreen(section, { collection = null, collections = false,
   const toolsEl = h('div', 'lib-tools', head);
   const focusInfo = h('div', 'lib-focus', el);
   const hint = h('div', 'lib-hint', el);
+  // A–Z on the right for a long list sorted by title: ▶ from the last column
+  // reaches it, ▲▼ jump to the first title under each letter.
+  const rail = h('div', 'lib-rail', el);
+  let railSpans = [];
+  let letterIndex = 0;
 
   const whole = !collection && !collections;
   const movies = section.type !== 'show';
@@ -103,6 +108,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
           if (items[i]) prefetch(session.server.image(items[i].thumb, grid.size.w, grid.size.h));
         }
       }
+      lightRail();
       if (!item) { setText(focusInfo, ''); return; }
       setText(focusInfo, item.title + '   ' + (item.type === 'collection' ? (item.childCount || 0) + ' ' + (item.subtype === 'show' ? 'shows' : 'movies') : metaLine(item)));
       ambience.set(item.UltraBlurColors);
@@ -166,6 +172,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       if (grid.total !== res.total) {
         grid.setTotal(res.total);
         setText(count, countText(res.total));
+        if (letters.length) buildRail(); // the rail waits for a long enough list
       } else {
         grid.refresh();
       }
@@ -191,12 +198,60 @@ export function LibraryScreen(section, { collection = null, collections = false,
         return l;
       });
     } catch (e) { /* letter jump just won't work */ }
+    buildRail();
+  }
+
+  // Only worth it for a long list (Plex's firstCharacter: '#', 'A'…).
+  const railOn = () => letters.length > 1 && grid.total > grid.cols * 4;
+
+  function buildRail() {
+    rail.innerHTML = '';
+    railSpans = [];
+    if (zone === 'letters' && !railOn()) zone = 'grid';
+    toggleClass(rail, 'on', railOn());
+    if (!railOn()) { renderZone(); return; }
+    const step = Math.min(32, Math.floor(820 / letters.length));
+    rail.style.height = (step * letters.length + 20) + 'px';
+    railSpans = letters.map(l => {
+      const s = h('div', 'lib-letter', rail);
+      s.style.height = s.style.lineHeight = step + 'px';
+      s.textContent = l.title;
+      return s;
+    });
+    lightRail();
+  }
+
+  // The letter the focused title is under.
+  function currentLetter() {
+    let li = 0;
+    letters.forEach((l, k) => { if (grid.index >= l.start) li = k; });
+    return li;
+  }
+
+  let litSpan = null;
+  function lightRail() {
+    if (!railSpans.length) return;
+    const s = railSpans[zone === 'letters' ? letterIndex : currentLetter()];
+    if (s === litSpan) return;
+    if (litSpan) litSpan.classList.remove('lit');
+    if (s) s.classList.add('lit');
+    litSpan = s;
+  }
+
+  function toRail() {
+    if (!railOn()) return false;
+    zone = 'letters';
+    letterIndex = currentLetter();
+    renderZone();
+    return true;
   }
 
   function reload() {
     generation++;
     pages = new Map();
     items = [];
+    letters = [];
+    buildRail();
     grid.total = 0;
     grid.index = 0;
     grid.refresh();
@@ -233,7 +288,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       if (total !== grid.total) {
         grid.setTotal(total);
         setText(count, countText(total));
-        loadLetters();
+        loadLetters(); // and the rail
       } else {
         grid.refresh();
       }
@@ -297,6 +352,8 @@ export function LibraryScreen(section, { collection = null, collections = false,
 
   function renderZone() {
     toggleClass(el, 'in-tools', zone === 'tools');
+    toggleClass(el, 'in-letters', zone === 'letters');
+    lightRail();
     tools.forEach((t, i) => toggleClass(t.el, 'focus', zone === 'tools' && i === toolIndex));
   }
 
@@ -441,9 +498,20 @@ export function LibraryScreen(section, { collection = null, collections = false,
         }
         return true;
       }
+      if (zone === 'letters') {
+        switch (action) {
+          case 'up': case 'down':
+            letterIndex = Math.max(0, Math.min(letters.length - 1, letterIndex + (action === 'up' ? -1 : 1)));
+            grid.focusIndex(letters[letterIndex].start); // its page loads as the grid gets there
+            lightRail();
+            return true;
+          case 'left': case 'enter': case 'back': zone = 'grid'; renderZone(); return true;
+        }
+        return true;
+      }
       switch (action) {
         case 'left': grid.move(-1, 0); return true;
-        case 'right': grid.move(1, 0); return true;
+        case 'right': if (!grid.move(1, 0)) toRail(); return true;
         case 'up':
           if (grid.index < grid.cols && tools.length) { zone = 'tools'; renderZone(); return true; }
           if (grid.index < grid.cols) return false;
