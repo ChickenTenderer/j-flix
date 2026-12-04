@@ -14,6 +14,10 @@ let fastTimer = 0;
 let lastNavAt = 0;
 let enterTimer = 0;
 let enterDown = false;
+// An arrow held down: since when (holdJump()).
+let holdAction = null;
+let holdStart = 0;
+const JUMP_AFTER_MS = 1200;
 const root = document.documentElement;
 
 export const stats = { keyAt: 0, latency: 0 };
@@ -50,6 +54,7 @@ document.addEventListener('keydown', e => {
     const now = performance.now();
     const held = e.repeat || now - lastNavAt < 140;
     lastNavAt = now;
+    if (!held || action !== holdAction) { holdAction = action; holdStart = now; }
     if (held) {
       setFast(true);
       clearTimeout(fastTimer);
@@ -92,7 +97,14 @@ export function inject(action) {
   if (handler) handler(action);
 }
 
+// How many items a held arrow moves at a time: 1, then JUMP once it has
+// been held a while (rows and grids go faster through long lists).
+export function holdJump(jump) {
+  return holdAction && performance.now() - holdStart > JUMP_AFTER_MS ? jump : 1;
+}
+
 document.addEventListener('keyup', e => {
+  holdAction = null;
   if (enterDown && actionFor(e) === 'enter') {
     enterDown = false;
     if (enterTimer) {

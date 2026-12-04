@@ -146,6 +146,7 @@ export function SettingsScreen() {
       { heading: 'When paused' },
       tip(cycleRow('Summary with the controls', 'osdSummary', { off: 'Off', paused: 'When paused', always: 'Whenever the controls show' }), 'The story under the title in the player\'s controls.'),
       tip(toggleRow('Poster with the controls', 'osdPoster'), 'The poster beside the title in the player\'s controls.'),
+      tip(toggleRow('Cast when paused', 'castOnPause'), 'Paused, who\'s starring shows under the title. ▲ from the seek bar picks a face, OK opens their page.'),
     ] },
     { name: 'Home', icon: icons.home, blurb: 'What Velox opens on, the top bar, Home\'s rows and carousel.', rows: () => [
       { heading: 'Start and top bar' },

@@ -67,6 +67,7 @@ export function HubScreen(hub, { select, menu, play, tools = [] }) {
   el.insertBefore(grid.el, focusInfo);
 
   async function loadPage(p) {
+    await 0; // asked for while the grid is being made (its first range): let it exist first
     if (loading.has(p) || (grid.total && p * PAGE >= grid.total)) return;
     loading.add(p);
     try {

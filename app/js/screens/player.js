@@ -20,6 +20,7 @@ import { showFileInfo } from '../ui/fileinfo.js';
 import { W } from '../util/screen.js';
 import { stopTheme } from '../ui/themeMusic.js';
 import { lastKeyAt } from '../ui/screensaver.js';
+import { PersonScreen } from './person.js';
 import { showMenu } from '../ui/menu.js';
 import { introDbMarkers } from '../plex/introdb.js';
 import { applyTrackChoice, recordChoice, sameLang, isForced } from '../player/tracks.js';
@@ -138,6 +139,10 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   const osdTitle = h('div', 'osd-title', osdText);
   const osdSub = h('div', 'osd-sub', osdText);
   const osdSummary = h('div', 'osd-summary', osdText);
+  // Settings → Playback → Cast when paused: who's starring, under the title
+  // while paused (as on Apple TV); ▲ from the seek bar focuses a face, OK
+  // opens their page.
+  const osdCast = h('div', 'osd-cast', osdText);
   const osdBottom = h('div', 'osd-bottom', osd);
   const bar = h('div', 'osd-bar', osdBottom);
   const barFill = h('div', 'osd-fill', bar);
@@ -387,7 +392,41 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     applySync();
   }
 
+  let cast = [];
+  let castIndex = -1;
+  function renderCast() {
+    cast = pref('castOnPause') ? (item.Role || []).slice(0, 10) : [];
+    osdCast.innerHTML = '';
+    if (!cast.length) return;
+    h('div', 'osd-cast-head', osdCast).textContent = 'Starring';
+    const list = h('div', 'osd-cast-list', osdCast);
+    cast.forEach((r, i) => {
+      const p = h('div', 'osd-person', list);
+      const face = h('div', 'osd-face', p);
+      if (r.thumb) h('img', '', face).src = session.server.image(r.thumb, 220, 220);
+      else face.textContent = (r.tag || '?').charAt(0);
+      h('div', 'osd-person-name', p).textContent = r.tag || '';
+      h('div', 'osd-person-role', p).textContent = r.role || '';
+      r._el = p;
+      r._i = i;
+    });
+    focusCast(castIndex);
+  }
+  function focusCast(i) {
+    castIndex = cast.length ? Math.max(-1, Math.min(cast.length - 1, i)) : -1;
+    cast.forEach((r, j) => toggleClass(r._el, 'focus', j === castIndex));
+    toggleClass(osdCast, 'picking', castIndex >= 0);
+  }
+  function pickCast() {
+    const r = cast[castIndex];
+    if (!r) return;
+    const person = { type: 'person', title: r.tag, sub: r.role || '', thumb: r.thumb, tagKey: r.tagKey, filter: r.filter, ratingKey: 'person:' + r.id + ':actor' };
+    exit();
+    setTimeout(() => router.push(PersonScreen(person)), 0);
+  }
+
   function renderTitles() {
+    renderCast();
     if (item.type === 'episode') {
       setText(osdTitle, item.grandparentTitle);
       setText(osdSub, episodeLabel(item) + '   ' + item.title);
@@ -834,6 +873,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     if (paused) {
       player.play();
       paused = false;
+      focusCast(-1);
       showOsd();
     } else {
       player.pause();
@@ -1875,6 +1915,15 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       if (!panel.classList.contains('hidden')) return panelKey(action);
       if (!chapterStrip.classList.contains('hidden')) return chapterKey(action);
       if (!queueStrip.classList.contains('hidden')) return queueKey(action);
+      // In the cast (paused): ◀▶ along it, OK opens the person, ▼ or Back leaves it.
+      if (castIndex >= 0 && paused && el.classList.contains('osd-on')) {
+        if (action === 'left' || action === 'right') focusCast(Math.max(0, castIndex + (action === 'left' ? -1 : 1)));
+        else if (action === 'enter') pickCast();
+        else if (action === 'down' || action === 'back') focusCast(-1);
+        else if (action === 'playpause' || action === 'play') { focusCast(-1); togglePause(); }
+        showOsd(paused);
+        return true;
+      }
       if (ctlIndex >= 0 && el.classList.contains('osd-on')) {
         if (action === 'left' || action === 'right') {
           const dir = action === 'left' ? -1 : 1;
@@ -1911,7 +1960,12 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         case 'pause': if (!paused) togglePause(); return true;
         case 'left': case 'rw': seekBy(-1); return true;
         case 'right': case 'ff': seekBy(1); return true;
-        case 'up': case 'info': showOsd(); return true;
+        case 'up':
+          // Paused, with the controls up: ▲ goes into the cast.
+          if (paused && seekTarget == null && cast.length && el.classList.contains('osd-on')) { focusCast(0); showOsd(true); return true; }
+          showOsd(paused);
+          return true;
+        case 'info': showOsd(); return true;
         case 'down':
           // ▼ goes to the control row (showing the OSD first if needed).
           if (seekTarget == null) ctlIndex = PLAY_CTL;

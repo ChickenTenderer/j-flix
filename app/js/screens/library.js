@@ -236,6 +236,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   }
 
   async function loadPage(p) {
+    await 0; // asked for while the grid is being made (its first range): let it exist first
     if (pages.has(p)) return;
     if (grid.total && p * PAGE >= grid.total) return;
     pages.set(p, 'loading');

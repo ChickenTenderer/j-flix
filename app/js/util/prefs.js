@@ -72,6 +72,7 @@ const DEFAULTS = {
   audioChannels: 'original', // most audio channels sent to the TV: 'original', '6' (5.1) or '2' (stereo); more is converted
   osdSummary: 'off',     // the player's controls: the summary under the title: 'off', 'paused' (only while paused) or 'always'
   osdPoster: false,      // ...and the poster next to it
+  castOnPause: false,    // ...and while paused, who's starring (▲ focuses a face, OK opens their page)
   displayMode: 'fit',    // video: 'fit' (whole picture, black bars) or 'stretch' (fills the screen)
   introDb: false,         // fill in missing intro/recap/credits markers from IntroDB (sends the show's IMDb id there)
   chapterMarkers: 'missing', // intro/credits from chapter names: 'missing' (when Plex has none), 'always' or 'off'

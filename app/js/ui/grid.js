@@ -5,6 +5,7 @@
 import { h, setTransform, toggleClass } from '../util/dom.js';
 import { createTile, fillTile, KINDS } from './tile.js';
 import { magnify } from './focusfx.js';
+import { holdJump } from '../input.js';
 
 const PAD = 40;
 
@@ -82,7 +83,13 @@ export class Grid {
       if (col + dx < 0 || col + dx >= this.cols) return false;
       next += dx;
     }
-    if (dy) next += dy * this.cols;
+    // ▲▼ held a while: three rows at a time, stopping at the first or last row.
+    if (dy) {
+      const k = holdJump(3);
+      next += dy * this.cols * k;
+      if (k > 1 && next < 0) next = col;
+      if (k > 1 && next >= this.total) next = Math.min(this.total - 1, (this.rowCount - 1) * this.cols + col);
+    }
     if (next < 0) return false;
     if (next >= this.total) {
       // Moving down into a short last row lands on its last item.

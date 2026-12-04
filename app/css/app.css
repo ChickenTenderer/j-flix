@@ -1265,3 +1265,23 @@ html.no-anim .word-track, html.no-anim .word-chip { transition: none; }
 .request-page .detail-summary { max-width: 900px; height: calc(180px * var(--ts, 1)); -webkit-line-clamp: 5; }
 .request-seasons { margin-top: 10px; max-width: 1100px; font: 500 22px/1.5 var(--body); color: var(--dim); max-height: 66px; overflow: hidden; }
 .request-seasons:empty { display: none; }
+
+/* The player, paused: who's starring under the title (Settings → Playback → Cast when paused). */
+.osd-cast { display: none; margin-top: 26px; }
+.player.paused .osd-cast { display: block; }
+.osd-cast:empty { display: none !important; }
+.osd-cast-head { font: 700 20px var(--body); letter-spacing: 1.6px; text-transform: uppercase; color: var(--dim); margin-bottom: 14px; }
+.osd-cast-list { white-space: nowrap; }
+.osd-person { display: inline-block; vertical-align: top; width: 124px; margin-right: 26px; text-align: center; transition: opacity 150ms; }
+.osd-cast.picking .osd-person { opacity: 0.6; }
+.osd-cast.picking .osd-person.focus { opacity: 1; }
+.osd-face {
+  width: 104px; height: 104px; margin: 0 auto; border-radius: 52px; overflow: hidden; background: rgba(var(--cream-rgb), 0.12);
+  font: 600 40px/104px var(--display); color: var(--dim); box-shadow: 0 0 0 0 var(--cream); transition: transform 150ms var(--ease), box-shadow 150ms;
+}
+.osd-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+html.cast-squares .osd-face { border-radius: 22px; }
+.osd-person.focus .osd-face { transform: scale(1.12); box-shadow: 0 0 0 4px var(--cream); }
+.osd-person-name { margin-top: 10px; font: 600 19px var(--body); color: var(--cream); overflow: hidden; text-overflow: ellipsis; }
+.osd-person-role { margin-top: 2px; font: 500 17px var(--body); color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+html.no-anim .osd-face, html.no-anim .osd-person { transition: none; }

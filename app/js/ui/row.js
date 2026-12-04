@@ -9,6 +9,7 @@ import { createTile, fillTile, KINDS } from './tile.js';
 import { W } from '../util/screen.js';
 import { magnify, magnifySpread } from './focusfx.js';
 import { pref } from '../util/prefs.js';
+import { holdJump } from '../input.js';
 
 const GAP = 28;
 const LEFT = 96;
@@ -115,8 +116,11 @@ export class Row {
 
   // Returns false at the edges so the parent can decide what to do.
   move(dx) {
-    const next = this.index + dx;
-    if (next < 0 || next >= this.count()) return false;
+    // Held a while: five at a time, stopping at either end.
+    const k = holdJump(5);
+    let next = this.index + dx * k;
+    if (k > 1) next = Math.max(0, Math.min(this.count() - 1, next));
+    if (next < 0 || next >= this.count() || next === this.index) return false;
     this.index = next;
     this.render();
     if (this.onFocus) this.onFocus(this.shown(), this);
