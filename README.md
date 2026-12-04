@@ -167,6 +167,8 @@ are the app's own code, rendered in headless Chrome.</sub>
   from OpenSubtitles), and size, colour, font, position, style and sync. Text subtitles
   inside the file stay text even when Plex converts the audio, so the picture isn't
   re-encoded for them.
+- **Subtitles after rewinding:** with subtitles off, a rewind shows them in the language
+  being spoken until the video is back where it was.
 - **Picture:** Fit or Stretch, with anamorphic video at its real shape.
 - **Sound:** limit to 5.1 or Stereo for soundbars and TV speakers.
 - **Audio and subtitles by library:** a preferred language, and for each library its

@@ -22,7 +22,7 @@ import { stopTheme } from '../ui/themeMusic.js';
 import { lastKeyAt } from '../ui/screensaver.js';
 import { showMenu } from '../ui/menu.js';
 import { introDbMarkers } from '../plex/introdb.js';
-import { applyTrackChoice, recordChoice } from '../player/tracks.js';
+import { applyTrackChoice, recordChoice, sameLang, isForced } from '../player/tracks.js';
 
 // What Samsung TVs (Tizen 6.0+) decode natively. No DTS on 2018+ models.
 const DIRECT = {
@@ -244,6 +244,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     onTime(ms) {
       if (!started) return;
       position = base + ms;
+      if (rewind && position >= rewind.until) endRewindSubs();
       if (sleep.at && Date.now() >= sleep.at && !sleepTimer) sleepCountdown();
       if (seekTarget == null) {
         renderProgress(position);
@@ -751,6 +752,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       part = media && media.Part && media.Part[0];
       if (!part) throw new Error('No playable media');
       partStart = 0;
+      rewind = null;
       // Your audio and subtitles for the show or movie, else its library's rule.
       await applyTrackChoice(item, part).catch(e => warn('track choice failed', e));
       if (!alive) return;
@@ -861,11 +863,41 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     seekTimer = setTimeout(commitSeek, SEEK_COMMIT_MS);
   }
 
+  // --- Subtitles after rewinding (Settings → Playback → Subtitles) --------
+  // With subtitles off, a rewind shows them in the language being heard (else
+  // the preferred one) until the video is back where it was, as in Apple's
+  // player: a text file beside the video, or a text track inside a file
+  // playing directly (a converted stream would have to restart for it).
+  let rewind = null; // { until }
+  function rewindSubs(until) {
+    if (rewind) { rewind.until = Math.max(rewind.until, until); return; }
+    if (!pref('rewindSubs') || subStream || !part) return;
+    const audio = playedAudio() || audioStream;
+    const lang = (audio && audio.languageCode) || pref('preferredLanguage');
+    const subs = streamsOf(part, 3).filter(s => sameLang(s.languageCode, lang) && !isForced(s));
+    const pick = subs.find(isSidecarText) || (mode === 'direct' ? subs.find(isEmbeddedText) : null);
+    if (!pick) return;
+    rewind = { until };
+    subStream = pick;
+    if (isSidecarText(pick)) syncSidecar(); else applyTracks();
+    log('subtitles after rewinding', pick.displayTitle, 'until', until);
+  }
+  // Back where the rewind started (or a track picked meanwhile): off again.
+  function endRewindSubs(keep) {
+    if (!rewind) return;
+    rewind = null;
+    if (keep) return;
+    subStream = null;
+    syncSidecar();
+    if (mode === 'direct') applyTracks();
+  }
+
   async function commitSeek() {
     clearTimeout(seekTimer);
     if (seekTarget == null) return;
     const target = seekTarget;
     seekTarget = null;
+    if (target < position - 1000) rewindSubs(position);
     toggleClass(el, 'seeking', false);
     showOsd();
     position = target;
@@ -1521,6 +1553,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   async function choose(col, opt) {
     const server = session.server;
+    if (col === 1) endRewindSubs(true); // your pick stands
     if (col === 0) audioStream = opt.stream;
     else subStream = opt.stream;
     recordChoice(item, col === 0 ? { audio: opt.stream } : { subtitle: opt.stream || null });

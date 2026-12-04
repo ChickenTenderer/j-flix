@@ -160,6 +160,8 @@ export function SettingsScreen() {
       subRow('Weight', 'weight', SUB_WEIGHTS.map(x => x[0])),
       subRow('Position', 'position', SUB_POSITIONS.map(x => x[0])),
       subRow('Style', 'back', SUB_BACKS),
+      { label: 'After rewinding', value: pref('rewindSubs') ? 'Show them until it\'s back where it was' : 'Off',
+        run: () => { setPref('rewindSubs', !pref('rewindSubs')); build(); } },
       ...libraryTrackRows(),
       { heading: 'While watching' },
       { label: 'Playback info', value: store.get('playbackInfo', false) ? 'On' : 'Off', run: () => { store.set('playbackInfo', !store.get('playbackInfo', false)); build(); } },
