@@ -52,6 +52,7 @@ const DEFAULTS = {
   showUnwatchedCount: true, // unwatched-episode count on shows and seasons
   uiSize: 100,           // interface size in percent (util/screen.js): 100 for across the room, down to 70 up close
   focusStyle: 'slide',   // how focus shows on tiles: 'slide' (border), 'spotlight' or 'magnify' (ui/focusfx.js)
+  rowFocus: 'left',      // a row's focused tile: 'left' (fixed in the first place, the row slides, as Plex) or 'middle'
   focusAnimation: true,  // off: focus and rows jump instead of sliding or fading
   focusGlow: true,       // the soft glow around the focus border
   ratingLogos: 'colour', // rating source logos: 'colour' or 'mono' (one colour)

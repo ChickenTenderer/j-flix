@@ -205,6 +205,8 @@ export function SettingsScreen() {
         'The clock in the corner: 24-hour, 12-hour or none.'),
       ...(clockMode() !== 'off' ? [tip(toggleRow('Clock on title pages', 'clockOnDetails'), 'The clock on movie, show and episode pages too.')] : []),
       { heading: 'Focus' },
+      tip(cycleRow('Row focus', 'rowFocus', { left: 'Fixed on the left', middle: 'Follows to the middle' }),
+        'Where the focused tile sits in a row: fixed on the left while the row slides (as Plex), or moving to the middle.'),
       tip(cycleRow('Focus style', 'focusStyle', FOCUS_STYLES), 'How the focused tile stands out.'),
       tip(toggleRow('Focus animation', 'focusAnimation'), 'The focus glides from tile to tile instead of jumping.'),
       tip(toggleRow('Border glow', 'focusGlow'), 'A soft glow around the focused tile\'s border.'),

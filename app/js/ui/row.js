@@ -1,13 +1,14 @@
-// Horizontal, virtualized row. Focus starts at the left edge and moves right
-// until it reaches the middle; from there the track slides under a stationary
-// focus ring, and near the end the track stops and the ring moves on to the
-// last tile. Every move is compositor-only transforms; the ring never repaints.
+// Horizontal, virtualized row. The focused tile stays in the first place and
+// the track slides under it (Settings → Look → Row focus: or focus moves right
+// until the middle, the track slides under it there, and near the end the
+// track stops and the ring moves on to the last tile). Every move is compositor-only transforms; the ring never repaints.
 // more: { onSelect } adds a "View all" tile after the last item.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { arrowRight } from './icons.js';
 import { createTile, fillTile, KINDS } from './tile.js';
 import { W } from '../util/screen.js';
 import { magnify, magnifySpread } from './focusfx.js';
+import { pref } from '../util/prefs.js';
 
 const GAP = 28;
 const LEFT = 96;
@@ -130,10 +131,13 @@ export class Row {
   render() {
     const n = this.count();
     const x = this.index * this.step;
-    // Keep the focused tile in the middle, except near either end.
+    // Settings → Look → Row focus: 'left' (as Plex's own apps) keeps the
+    // focused tile in the first place, the row sliding under it, so moving
+    // between rows lands in the same spot; 'middle' keeps it centred, except
+    // near either end.
     const maxScroll = Math.max(0, n * this.step - GAP - this.viewW);
     const centre = Math.round((this.viewW - this.size.w) / 2);
-    this.scroll = Math.max(0, Math.min(maxScroll, x - centre));
+    this.scroll = pref('rowFocus') === 'left' ? x : Math.max(0, Math.min(maxScroll, x - centre));
     // Tiles from the screen's left edge to its right edge.
     const first = Math.max(0, Math.floor((this.scroll - LEFT) / this.step));
     const last = Math.min(this.items.length, first + this.poolSize);

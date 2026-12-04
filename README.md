@@ -211,6 +211,8 @@ are the app's own code, rendered in headless Chrome.</sub>
 
 - **Themes:** Velox, Dark, OLED, Ember, Glacier, Forest and Plum, or your own colours.
 - **Interface size:** from Large (across the room) down to Smallest (up close).
+- **Row focus:** the focused tile stays in the first place and the row slides under it,
+  as Plex's own apps (or follows to the middle, Settings → Look).
 - **Focus style:**
   - Border: a border that glides between posters
   - Spotlight: the rest of the row dims
