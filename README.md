@@ -96,6 +96,8 @@ are the app's own code, rendered in headless Chrome.</sub>
   the top, on one row with the library's buttons (◀▶ along it); switching keeps Back
   going Home. Settings → Library → Opens on picks the first tab for movies and for TV
   shows (Recommended unless changed).
+- **Recommended** laid out as Home: the focused title's logo, details, ratings and
+  summary over its backdrop, the library's own rows under them.
 - **Grid or list view**, with adjustable columns and spacing.
 - **A–Z rail:** sorted by title, the letters run down the right edge; ▶ from the last
   column reaches them and ▲▼ jump straight to each letter.

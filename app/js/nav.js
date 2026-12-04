@@ -83,7 +83,7 @@ function recommendedScreen(section) {
   return RowsScreen(section.title + ' · Recommended', async () => {
     const hubs = await session.server.sectionHubs(section.key);
     return hubs.map(hb => ({ title: hb.title, items: hb.Metadata }));
-  }, { tabs: section, tab: 'recommended' });
+  }, { tabs: section, tab: 'recommended', hero: true });
 }
 
 // The plex.tv Watchlist, split into what this server has and what it hasn't.

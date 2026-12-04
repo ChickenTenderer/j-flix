@@ -1,26 +1,74 @@
 // A titled page of rows, e.g. a library's Recommended page (its own hubs).
-import { h, setText, setTransform, fitText } from '../util/dom.js';
-import { useAmbience } from '../ui/backdrop.js';
+import { h, setText, setTransform, fitText, toggleClass } from '../util/dom.js';
+import { useAmbience, HeroArt } from '../ui/backdrop.js';
+import { showLogo } from '../ui/logo.js';
+import { renderRatings } from '../ui/ratings.js';
+import { spoiler } from '../ui/tile.js';
+import { metaLine } from '../util/format.js';
+import { isFast } from '../input.js';
+import { session } from '../session.js';
+import { clearLogo, heroArtPath } from './home.js';
 import { Row } from '../ui/row.js';
 import { openItem, playItem, itemMenu } from '../nav.js';
 import { error } from '../util/log.js';
 import { LibTabs } from '../ui/libtabs.js';
 
 const TOP = 200;
+const HERO_TOP = 600; // as Home's rows
 
 // load(): Promise<[{ title, items, wide?, onSelect?, onMenu? }]>
 // tabs: a library (section) whose tabs go across the top instead of the
 // title, tab the one this page is (ui/libtabs.js).
-export function RowsScreen(title, load, { tabs: tabSection = null, tab = null } = {}) {
-  const el = h('div', 'screen rows-page');
+// hero: laid out as Home, the focused title's details and backdrop above the
+// rows (a library's Recommended, as on Apple TV).
+export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, hero: withHero = false } = {}) {
+  const el = h('div', 'screen rows-page' + (withHero ? ' rows-hero' : ''));
   const ambience = useAmbience();
+  const art = withHero ? new HeroArt(el, 'hero-art home-art') : null;
+  const info = withHero ? h('div', 'hero-info', el) : null;
+  const heroLogo = info && h('img', 'hero-logo', info);
+  const heroTitle = info && h('h1', 'hero-title', info);
+  const heroMetaRow = info && h('div', 'hero-meta', info);
+  const heroMeta = info && h('span', '', heroMetaRow);
+  const heroRatings = info && h('span', 'ratings', heroMetaRow);
+  const heroSummaryWrap = info && h('div', 'summary-wrap', info);
+  const heroSummary = info && h('p', 'hero-summary', heroSummaryWrap);
+  let heroItem = null;
+  let heroTimer = 0;
+  let artTimer = 0;
+
+  // The focused title, as Home shows it.
+  function showHero(item) {
+    if (!item || item === heroItem) return;
+    heroItem = item;
+    const server = session.server;
+    const logoPath = clearLogo(item);
+    showLogo(heroLogo, heroTitle, logoPath ? server.image(logoPath, 640, 200, { format: 'png' }) : '',
+      item.type === 'episode' ? item.grandparentTitle : item.title, () => fitText(heroTitle, 64, 40));
+    const which = item.type === 'episode' ? item.title : '';
+    const rest = metaLine(item, { score: false });
+    setText(heroMeta, which && rest ? which + '  ·  ' + rest : which || rest);
+    renderRatings(heroRatings, item);
+    setText(heroSummary, item.summary || '');
+    toggleClass(heroSummaryWrap, 'spoiler', spoiler(item) && !!item.summary);
+    clearTimeout(artTimer);
+    artTimer = setTimeout(() => art.set(server.image(heroArtPath(item), 1344, 756)), isFast() ? 350 : 120);
+  }
+  function onFocusItem(it) {
+    if (!it) return;
+    ambience.set(it.UltraBlurColors);
+    if (!withHero) return;
+    clearTimeout(heroTimer);
+    if (isFast()) heroTimer = setTimeout(() => showHero(it), 160);
+    else showHero(it);
+  }
   const libTabs = tabSection ? LibTabs(h('header', 'lib-head', el), tabSection, tab) : null;
   const titleEl = libTabs ? null : h('h1', 'lib-title rows-title', el);
   if (titleEl) titleEl.textContent = title;
   let inTabs = false;
   const status = h('div', 'rows-status', el);
   const clip = h('div', 'rows-clip', el);
-  clip.style.top = TOP + 'px';
+  clip.style.top = (withHero ? HERO_TOP : TOP) + 'px';
   const body = h('div', 'rows-body', clip);
   let rows = [];
   let rowIndex = 0;
@@ -30,6 +78,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null } 
     if (libTabs) libTabs.setActive(inTabs);
     rows.forEach((r, i) => r.setActive(!inTabs && i === rowIndex));
     const row = rows[rowIndex];
+    if (row && !inTabs) onFocusItem(row.current());
     setTransform(body, 'translateY(' + (row && rowIndex > 0 ? -row.top : 0) + 'px)');
   }
 
@@ -39,7 +88,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null } 
     groups.filter(g => g.items.length).forEach(g => {
       const row = new Row({
         title: g.title, kind: g.wide ? 'wide' : 'poster', caption: true, items: g.items,
-        onFocus: it => it && ambience.set(it.UltraBlurColors), onSelect: g.onSelect || openItem,
+        onFocus: onFocusItem, onSelect: g.onSelect || openItem,
       });
       row.onMenu = g.onMenu || (it => itemMenu(it));
       row.onPlay = g.onPlay || playItem;
@@ -87,6 +136,6 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null } 
       }
       return false;
     },
-    destroy() { alive = false; },
+    destroy() { alive = false; clearTimeout(heroTimer); clearTimeout(artTimer); },
   };
 }
