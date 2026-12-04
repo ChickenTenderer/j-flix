@@ -742,6 +742,13 @@ html.mono-ratings .rating-oscar svg { -webkit-filter: grayscale(1) brightness(1.
 .side-on .subs-placed { width: calc(var(--W) - 640px); }
 .side-wide .subs-placed { width: calc(var(--W) - 960px); }
 .subs-cue { position: absolute; width: 0; height: 0; }
+/* Picture subtitles (PGS), drawn on the video's own frame. */
+.subs-picture {
+  position: absolute; left: 0; top: 0; width: var(--W); height: var(--H); pointer-events: none;
+  object-fit: contain;
+}
+.osd-on .subs-picture.low { transform: translateY(-250px); }
+.strip-on .subs-picture.low { transform: translateY(-360px); }
 .subs-cue .subs-text { position: absolute; left: 0; top: 0; display: block; width: max-content; max-width: 1400px; }
 .osd-on .subs-cue.low { transform: translateY(-250px); }
 .strip-on .subs-cue.low { transform: translateY(-360px); }
