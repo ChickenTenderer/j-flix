@@ -243,10 +243,10 @@ are the app's own code, rendered in headless Chrome.</sub>
 - **Non-admin users** can't sign out, change server or fix matches.
 - **Reset:** put every setting back to its default, or one user's top bar and Home rows
   (Settings → Account); sign-in, what you pinned, playlists and collections stay.
-- **Settings** grouped as on Apple TV: Account, Playback (video, audio, subtitles,
-  skipping, intro and credits marks, up next, when paused), Home, Library, Title pages,
-  Look and Screensaver, with a line saying what the focused setting does, a sample of
-  your subtitle look while you change it, and a list for Streaming quality.
+- **Settings** laid out as on Apple TV: categories (Playback, Home, Library, Title pages,
+  Look, Screensaver, Account), then each one's sections with their values in short, then
+  the settings. The focused one's icon stands large on the left with a line saying what
+  it does; under Subtitles, a preview of your subtitle look on a random backdrop instead.
 - **Switching user** starts afresh: nothing the last user saw (Velox's rows, the
   carousel, cached details) shows for the next, so a kid's account sees only its own.
 

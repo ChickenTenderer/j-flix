@@ -40,58 +40,66 @@ const ACTIONS = { play: 'Play', page: 'Open details' };
 const SPACINGS = { tight: 'Tight', normal: 'Normal', spacious: 'Spacious' };
 const EPISODE_ART = { series: 'Show poster', season: 'Season poster', thumb: 'Episode picture (wide rows)' };
 
+// The subtitle preview's backdrop: a random movie's or show's, one per app
+// run, so going in and out doesn't swap it.
+let backdropOnce = null;
+function previewBackdrop() {
+  if (!backdropOnce) {
+    backdropOnce = (async () => {
+      const server = session.server;
+      const libs = await server.sections();
+      const lib = libs[Math.floor(Math.random() * libs.length)];
+      if (!lib) return '';
+      const mc = await server.get('/library/sections/' + lib.key + '/all', {
+        type: lib.type === 'show' ? 2 : 1, sort: 'random', 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 1,
+      });
+      const m = (mc.Metadata || [])[0];
+      return m && m.art ? server.image(m.art, 1280, 720) : '';
+    })().catch(e => { error('subtitle preview backdrop failed', e); backdropOnce = null; return ''; });
+  }
+  return backdropOnce;
+}
+
 export function SettingsScreen() {
   const el = h('div', 'screen settings');
   const ambience = useAmbience();
-  h('h1', 'settings-title', el).textContent = 'Settings';
+  // As on Velox for Apple TV: three levels of short lists on the right (the
+  // categories, a category's sections with their values in short, then a
+  // section's settings), and on the left the focused one's icon, large, with
+  // what it's about under it (on a setting, its help line). Subtitles shows a
+  // preview of their look instead of the icon. ▲▼ move, OK goes in (or
+  // flips, steps or opens a list), ◀▶ change the focused value, Back comes out.
+  const titleBar = h('div', 'settings-titlebar', el);
+  const eyebrow = h('div', 'settings-eyebrow', titleBar);
+  const titleEl = h('h1', 'settings-title', titleBar);
+  const side = h('div', 'settings-side', el);
+  const sideIcon = h('div', 'settings-icon', side);
+  const preview = h('div', 'settings-preview', side);
+  const stage = h('div', 'settings-stage', preview);
+  const previewImg = h('img', 'settings-preview-img', stage);
+  const previewSubs = h('div', 'subs', stage);
+  h('span', 'subs-text', previewSubs).textContent = 'Subtitles will look like this,\nhere and in the player';
+  const sideText = h('div', 'settings-side-text', side);
+  const foot = h('div', 'settings-foot', el); // fixed at the bottom, under the left side
+  foot.textContent = 'Velox ' + VERSION + (DEV ? ' (dev)' : '') + ' for Samsung TV  ·  ' + (session.server ? session.server.uri.replace(/X-Plex-Token=.*/, '') : '');
   const clip = h('div', 'settings-clip', el);
   const list = h('div', 'settings-list', clip);
-  const helpEl = h('div', 'settings-help', el); // what the focused setting does
-  const sampleEl = h('div', 'subs settings-sample', el);
-  h('span', 'subs-text', sampleEl).textContent = 'This is how subtitles will look.';
-  const foot = h('div', 'settings-foot', el);
-  foot.textContent = 'Velox ' + VERSION + (DEV ? ' (dev)' : '') + ' · ' + (session.server ? session.server.uri.replace(/X-Plex-Token=.*/, '') : '');
 
-  // Categories down the left, the focused one's settings on the right.
-  // ▲▼ on the left switches category; ▶ or OK moves into its settings, ◀ or
-  // Back comes out again.
-  const cats = h('div', 'settings-cats', el);
+  let level = 'cats'; // 'cats', 'sections' or 'rows'
   let catIndex = 0;
+  let secIndex = 0;
+  let sections = [];
   let trackSections = null; // libraries for Playback → Audio and subtitles
-  let zone = 'cats';
   let index = 0;
   let items = [];
 
-  // As on Apple TV: Account, Playback, Home, Library, Title pages, Look and
-  // Screensaver, each in sections; the focused setting's help line shows
-  // under the list.
+  // As on Apple TV: Playback, Home, Library, Title pages, Look, Screensaver
+  // and Account. A category's headings are its sections (sub headings stay
+  // inside one); single: one section, its settings straight away.
   const tip = (row, help) => Object.assign(row, { help });
-  // A subtitle look row: a sample line in that look shows under the list.
-  const sample = (row, help) => Object.assign(row, { help, sample: true });
+  const sample = tip; // a subtitle look row (the section shows the preview)
   const CATEGORIES = [
-    { name: 'Account', rows: () => [
-      // A Home user who isn't the admin sees these but can't change them.
-      tip({ label: 'Server', value: session.server ? session.server.name : '—', run: isAdmin() ? switchServer : () => {} },
-        isAdmin() ? 'The Plex server Velox plays from. OK looks again or picks another.' : 'The Plex server Velox plays from.'),
-      // Plex Home: only when the Home has more than one user.
-      ...(home.length > 1 ? [
-        tip({ label: 'User', value: session.user ? session.user.title : '—', action: 'Switch', run: pickUser },
-          'Each Plex Home user has their own watch history, Continue Watching and settings.'),
-        ...(isAdmin() ? [tip(toggleRow('Choose user at start', 'pickUserAtStart'), 'Ask “Who\'s watching?” each time Velox opens.')] : []),
-      ] : []),
-      isAdmin() ? tip({ label: 'Signed in as', value: session.user ? session.user.title : '—', run: confirmSignOut, action: 'Sign out' }, 'OK signs out of Plex on this TV.')
-        : tip({ label: 'Signed in as', value: session.user ? session.user.title : '—', run: () => {} }, 'The Plex account Velox uses.'),
-      ...(isAdmin() ? [
-        tip({ label: 'Delete in the item menu', value: pref('allowDelete') ? 'Movies and episodes, their files too' : 'Off',
-          run: () => { setPref('allowDelete', !pref('allowDelete')); build(); } },
-        '“Delete…” in the item menu of movies and episodes. It deletes their files from the server too.'),
-      ] : []),
-      { heading: 'Reset' },
-      tip({ label: 'Reset all settings', value: 'Back to the defaults', run: confirmResetSettings }, 'Everything in Settings as it came. You stay signed in.'),
-      tip({ label: 'Reset top bar and Home rows', value: 'For ' + (session.user ? session.user.title : 'this user'), run: confirmResetLayout },
-        'The usual top bar and Home rows, nothing hidden. What you pinned stays pinned.'),
-    ] },
-    { name: 'Playback', rows: () => [
+    { name: 'Playback', icon: icons.playRect, blurb: 'Picture, sound, subtitles, skipping and what plays next.', rows: () => [
       { heading: 'Video' },
       tip({ label: 'Streaming quality', value: qualityLabel(pref('quality')), run: pickQuality, adjust: moveQuality },
         'Original plays the file as it is. A lower quality makes Plex convert it, for a slow connection.'),
@@ -136,7 +144,7 @@ export function SettingsScreen() {
       tip(cycleRow('Summary with the controls', 'osdSummary', { off: 'Off', paused: 'When paused', always: 'Whenever the controls show' }), 'The story under the title in the player\'s controls.'),
       tip(toggleRow('Poster with the controls', 'osdPoster'), 'The poster beside the title in the player\'s controls.'),
     ] },
-    { name: 'Home', rows: () => [
+    { name: 'Home', icon: icons.home, blurb: 'What Velox opens on, the top bar, Home\'s rows and carousel.', rows: () => [
       { heading: 'Start and top bar' },
       tip({ label: 'Start on', value: startLabel(), run: () => pickStart() }, 'What Velox opens at launch: Home, Explore, a library or something pinned. Back from it goes to Home.'),
       tip({ label: 'Top bar', value: topBarLabel(), run: () => editTopBar() }, 'Order the top bar\'s entries and hide the ones you don\'t use.'),
@@ -164,7 +172,7 @@ export function SettingsScreen() {
         run: () => { setPref('previewTiles', pref('previewTiles') === 'poster' ? 'wide' : 'poster'); republishPreview(); build(); } },
       'The tiles above Velox in the TV\'s home bar.'),
     ] },
-    { name: 'Library', rows: () => [
+    { name: 'Library', icon: icons.books, blurb: 'How libraries open and look, and watched titles.', rows: () => [
       { heading: 'Opening and layout' },
       tip(cycleRow('Movies open on', 'libraryTabMovies', TABS), 'The tab a movie library opens on.'),
       tip(cycleRow('TV shows open on', 'libraryTabShows', TABS), 'The tab a TV library opens on.'),
@@ -177,7 +185,7 @@ export function SettingsScreen() {
       tip(toggleRow('Watched marks', 'showWatched'), 'A check on posters of what you\'ve seen.'),
       tip(toggleRow('Unwatched counts', 'showUnwatchedCount'), 'How many episodes are left, on a show\'s or season\'s poster.'),
     ] },
-    { name: 'Title pages', rows: () => [
+    { name: 'Title pages', icon: icons.page, blurb: 'What a movie\'s or show\'s page shows.', rows: () => [
       { heading: 'Ratings and awards' },
       tip(cycleRow('Rating logos', 'ratingLogos', { colour: 'Colour', mono: 'One colour' }), 'Rotten Tomatoes, IMDb and TMDB logos in their colours, or all in one.'),
       tip(toggleRow('Oscars', 'showOscars'), 'A film\'s Oscar wins, or nominations, after its ratings.'),
@@ -194,7 +202,7 @@ export function SettingsScreen() {
       tip(toggleRow('Activity from you and friends', 'showActivity'), 'Who of you and your Plex friends watched a title or put it on their Watchlist.'),
       tip(toggleRow('Theme music', 'themeMusic'), 'A show\'s theme tune plays quietly on its pages.'),
     ] },
-    { name: 'Look', rows: () => themeRows().concat([
+    { name: 'Look', icon: icons.palette, blurb: 'Colours, size and text, focus, posters and badges.', rows: () => themeRows().concat([
       { heading: 'Size and text' },
       // Takes a restart to lay everything out again; OK applies the choice.
       tip({ label: 'Interface size', value: UI_SIZES[pendingSize] + (pendingSize !== Number(pref('uiSize')) ? '  ·  OK restarts the app' : ''),
@@ -221,30 +229,106 @@ export function SettingsScreen() {
       { heading: 'Starting up' },
       tip(toggleRow('Startup animation', 'startupAnimation'), 'The Velox animation when the app opens.'),
     ]) },
-    { name: 'Screensaver', rows: () => [
+    { name: 'Screensaver', icon: icons.saverTv, blurb: 'Velox\'s own screensaver.', single: true, rows: () => [
       tip(screensaverRow(), 'How long Velox waits without a key press before its screensaver.'),
       tip({ label: 'Style', value: SAVER_STYLES[pref('screensaverLogo')] || 'Velox logo', run: () => moveSaverStyle(1), adjust: moveSaverStyle }, 'What the screensaver shows.'),
       ...(pref('screensaverLogo') === 'backdrops' ? [tip(toggleRow('Title and clock', 'screensaverText'), 'The title and the time over the backdrops.')] : []),
       ...(pref('screensaverLogo') === 'scenes' ? [{ label: 'Scene', value: SAVER_SCENES[pref('screensaverScene')] || 'Random', run: () => moveSaverScene(1), adjust: moveSaverScene }] : []),
       tip({ label: 'Preview', value: 'Any key to exit', run: () => showScreensaver() }, 'See it now.'),
     ] },
-  ].concat(DEV ? [{ name: 'Developer', rows: () => [
+    { name: 'Account', icon: icons.person, blurb: 'Server, users, signing out and resetting.', single: true, rows: () => [
+      // A Home user who isn't the admin sees these but can't change them.
+      tip({ label: 'Server', value: session.server ? session.server.name : '—', run: isAdmin() ? switchServer : () => {} },
+        isAdmin() ? 'The Plex server Velox plays from. OK looks again or picks another.' : 'The Plex server Velox plays from.'),
+      // Plex Home: only when the Home has more than one user.
+      ...(home.length > 1 ? [
+        tip({ label: 'User', value: session.user ? session.user.title : '—', action: 'Switch', run: pickUser },
+          'Each Plex Home user has their own watch history, Continue Watching and settings.'),
+        ...(isAdmin() ? [tip(toggleRow('Choose user at start', 'pickUserAtStart'), 'Ask “Who\'s watching?” each time Velox opens.')] : []),
+      ] : []),
+      isAdmin() ? tip({ label: 'Signed in as', value: session.user ? session.user.title : '—', run: confirmSignOut, action: 'Sign out' }, 'OK signs out of Plex on this TV.')
+        : tip({ label: 'Signed in as', value: session.user ? session.user.title : '—', run: () => {} }, 'The Plex account Velox uses.'),
+      ...(isAdmin() ? [
+        tip({ label: 'Delete in the item menu', value: pref('allowDelete') ? 'Movies and episodes, their files too' : 'Off',
+          run: () => { setPref('allowDelete', !pref('allowDelete')); build(); } },
+        '“Delete…” in the item menu of movies and episodes. It deletes their files from the server too.'),
+      ] : []),
+      { heading: 'Reset' },
+      tip({ label: 'Reset all settings', value: 'Back to the defaults', run: confirmResetSettings }, 'Everything in Settings as it came. You stay signed in.'),
+      tip({ label: 'Reset top bar and Home rows', value: 'For ' + (session.user ? session.user.title : 'this user'), run: confirmResetLayout },
+        'The usual top bar and Home rows, nothing hidden. What you pinned stays pinned.'),
+    ] },
+  ].concat(DEV ? [{ name: 'Developer', icon: icons.code, blurb: 'For working on Velox.', single: true, rows: () => [
     { label: 'Performance overlay', value: hudEnabled() ? 'On' : 'Off', run: () => { setHud(!hudEnabled()); build(); } },
   ] }] : []);
 
+  // Each section's icon, by its heading (a category's own icon otherwise).
+  const SECTION_ICONS = {
+    Video: icons.tv, Audio: icons.audio, Subtitles: icons.subtitles, Skipping: icons.forward,
+    'Intro and credits marks': icons.marks, 'Up next': icons.upNext, 'When paused': icons.pauseRect,
+    'Start and top bar': icons.menubar, Rows: icons.rowsIcon, Carousel: icons.stack, 'Pressing OK': icons.hand,
+    'The TV\'s home bar': icons.tv, 'Opening and layout': icons.grid3, Watched: icons.eye,
+    'Ratings and awards': icons.star, Story: icons.book, 'People and sound': icons.people,
+    Theme: icons.palette, 'Size and text': icons.textSize, Focus: icons.scope, 'Posters and badges': icons.picture,
+    'Starting up': icons.sparkles,
+  };
+
+  // A category's sections: its rows split at each heading (rows before the
+  // first, a section named as the category).
+  function sectionsOf(cat) {
+    const all = cat.rows();
+    if (cat.single) return [{ name: cat.name, icon: cat.icon, rows: all }];
+    const out = [];
+    all.forEach(r => {
+      if (r.heading && !r.sub) { out.push({ name: r.heading, icon: SECTION_ICONS[r.heading] || cat.icon, rows: [] }); return; }
+      if (!out.length) out.push({ name: cat.name, icon: cat.icon, rows: [] });
+      out[out.length - 1].rows.push(r);
+    });
+    return out.filter(sec => sec.rows.some(r => !r.heading));
+  }
+
+  // A section's values in short: its first three settings'.
+  // (A long value, such as a chapter pattern, is left out.)
+  const summary = sec => sec.rows.filter(r => !r.heading && r.value && String(r.value).length <= 40).slice(0, 3).map(r => r.value).join('  ·  ');
+  const single = () => sections.length === 1;
+
+  function enterCategory(i) {
+    catIndex = i;
+    secIndex = 0;
+    sections = sectionsOf(CATEGORIES[i]);
+    level = single() ? 'rows' : 'sections';
+    index = 0;
+    build();
+  }
+
+  function enterSection(i) {
+    secIndex = i;
+    level = 'rows';
+    index = 0;
+    build();
+  }
+
   function build() {
-    cats.innerHTML = '';
-    CATEGORIES.forEach(c => { c.el = h('div', 'settings-cat', cats); c.el.textContent = c.name; });
+    const cat = CATEGORIES[catIndex];
+    sections = sectionsOf(cat);
+    secIndex = Math.max(0, Math.min(secIndex, sections.length - 1));
+    if (level === 'cats') items = CATEGORIES.map((c, i) => ({ label: c.name, value: '', chevron: true, run: () => enterCategory(i) }));
+    else if (level === 'sections') items = sections.map((sec, i) => ({ label: sec.name, value: summary(sec), chevron: true, run: () => enterSection(i) }));
+    else items = sections[secIndex] ? sections[secIndex].rows : [];
+    const inSection = level === 'rows' && !single();
+    setText(eyebrow, inSection ? cat.name : '');
+    setText(titleEl, level === 'cats' ? 'Settings' : inSection ? sections[secIndex].name : cat.name);
     list.innerHTML = '';
-    items = CATEGORIES[catIndex].rows();
-    index = Math.min(index, items.length - 1);
+    index = Math.max(0, Math.min(index, items.length - 1));
     if (items[index] && items[index].heading) index = nextRow(index, 1);
     items.forEach(it => {
       if (it.heading) { it.el = h('div', 'setting-head', list); it.el.textContent = it.heading; return; }
-      it.el = h('div', 'setting', list);
+      it.el = h('div', 'setting' + (it.adjust && level === 'rows' ? ' setting-adjust' : ''), list);
       h('span', 'setting-label', it.el).textContent = it.label;
       const value = h('span', 'setting-value', it.el);
-      h('span', '', value).textContent = it.value + (it.action ? '  ·  ' + it.action : '');
+      if (it.adjust) h('i', 'setting-step', value).innerHTML = icons.chevronLeft;
+      h('span', 'setting-text', value).textContent = it.value + (it.action ? '  ·  ' + it.action : '');
+      if (it.adjust) h('i', 'setting-step', value).innerHTML = icons.chevronRight;
       if (it.slider) {
         // A colour track under the row with a marker at the value (Hue, Saturation, Brightness).
         const bar = h('i', 'setting-bar', it.el);
@@ -258,6 +342,7 @@ export function SettingsScreen() {
           dot.style.background = sw.hex;
         });
       }
+      if (it.chevron) h('i', 'setting-chevron', value).innerHTML = icons.chevronRight;
     });
     render();
   }
@@ -295,7 +380,7 @@ export function SettingsScreen() {
     const ids = themeIds();
     const moveTheme = dir => { setTheme(ids[(ids.indexOf(themeId()) + dir + ids.length) % ids.length]); build(); };
     const rows = [
-      { heading: 'Colours' },
+      { heading: 'Theme' },
       { label: 'Theme', value: themeName(), run: () => moveTheme(1), adjust: moveTheme },
       { label: 'Background', value: ambientOn() ? 'Artwork colours' : 'Theme colour', run: () => { setAmbient(!ambientOn()); build(); } },
       // ◀▶ picks a swatch (live preview), OK cycles.
@@ -309,7 +394,7 @@ export function SettingsScreen() {
     const c = customTheme();
     const roles = Object.keys(ROLES);
     const moveRole = dir => { editRole = roles[(roles.indexOf(editRole) + dir + roles.length) % roles.length]; build(); };
-    rows.push({ heading: 'Custom colours' });
+    rows.push({ heading: 'Custom colours', sub: true });
     rows.push({ label: 'Edit', value: ROLES[editRole] + '  ' + c[editRole], run: () => moveRole(1), adjust: moveRole,
       swatches: roles.map(r => ({ hex: c[r], on: r === editRole })) });
     if (editing.role !== editRole || editing.hex !== c[editRole]) editing = { role: editRole, hex: c[editRole], hsb: toHsb(c[editRole]) };
@@ -745,42 +830,56 @@ export function SettingsScreen() {
   }
   const firstRow = () => nextRow(-1, 1);
 
-  // More rows than fit the clip (its height follows the screen): keep the
-  // focused row, and the heading just above it, in view.
+  // The left side: the focused category's or section's icon and what it's
+  // about (on a setting, its help line); Subtitles, a preview of their look.
+  function renderSide() {
+    const it = items[index];
+    let icon = '';
+    let text = '';
+    if (level === 'cats') { const c = CATEGORIES[index]; icon = c && c.icon; text = c && c.blurb || ''; }
+    else if (level === 'sections') { const sec = sections[index]; icon = sec && sec.icon; }
+    else { const sec = sections[secIndex]; icon = sec && sec.icon; text = it && it.help || ''; }
+    const showPreview = level === 'rows' && sections[secIndex] && sections[secIndex].name === 'Subtitles';
+    preview.style.display = showPreview ? '' : 'none';
+    sideIcon.style.display = showPreview ? 'none' : '';
+    if (!showPreview && sideIcon._icon !== icon) { sideIcon._icon = icon; sideIcon.innerHTML = icon || ''; }
+    if (showPreview) showSubPreview();
+    setText(sideText, text);
+    foot.style.display = level === 'cats' ? '' : 'none';
+  }
+
+  // The subtitle look on a backdrop, as the player draws it, at a third of
+  // the screen's size.
+  function showSubPreview() {
+    const st = loadSubStyle();
+    previewSubs.style.fontSize = SUB_SIZES[st.size][1] + 'px';
+    previewSubs.style.color = SUB_COLOURS[st.colour][1];
+    const pos = SUB_POSITIONS[st.position][1];
+    toggleClass(previewSubs, 'subs-top', !pos);
+    previewSubs.style.setProperty('--sub-bottom', (pos || 90) + 'px');
+    previewSubs.style.fontFamily = SUB_FONTS[st.font][1];
+    previewSubs.style.fontWeight = SUB_WEIGHTS[st.weight][1];
+    SUB_BACK_CLASS.forEach((c, i) => { if (c) toggleClass(previewSubs, c, i === st.back); });
+    previewBackdrop().then(url => { if (url && previewImg.getAttribute('src') !== url) previewImg.src = url; });
+  }
+
+  // The list keeps the focused row a third of the way down once it has
+  // scrolled; its top and bottom fade (app.css .settings-clip).
   let scrollY = 0;
   function render() {
-    CATEGORIES.forEach((c, i) => {
-      toggleClass(c.el, 'focus', zone === 'cats' && i === catIndex);
-      toggleClass(c.el, 'current', i === catIndex);
-    });
-    items.forEach((it, i) => toggleClass(it.el, 'focus', zone === 'rows' && i === index));
+    items.forEach((it, i) => { if (it.el) toggleClass(it.el, 'focus', i === index); });
+    renderSide();
     const it = items[index];
-    const showSample = zone === 'rows' && !!it && !!it.sample;
-    setText(helpEl, showSample ? '' : zone === 'rows' && it && it.help || '');
-    sampleEl.style.display = showSample ? '' : 'none';
-    if (showSample) {
-      const st = loadSubStyle();
-      sampleEl.style.fontSize = SUB_SIZES[st.size][1] + 'px';
-      sampleEl.style.color = SUB_COLOURS[st.colour][1];
-      sampleEl.style.fontFamily = SUB_FONTS[st.font][1];
-      sampleEl.style.fontWeight = SUB_WEIGHTS[st.weight][1];
-      SUB_BACK_CLASS.forEach((c, i) => { if (c) toggleClass(sampleEl, c, i === st.back); });
-    }
     if (!it || !it.el) return;
     const room = clip.clientHeight - 20;
-    const prev = items[index - 1];
-    const top = prev && prev.heading ? prev.el.offsetTop : it.el.offsetTop;
-    const bottom = it.el.offsetTop + it.el.offsetHeight;
-    if (zone !== 'rows' || index === firstRow()) scrollY = 0;
-    else if (top < scrollY) scrollY = top;
-    else if (bottom > scrollY + room) scrollY = bottom - room;
-    scrollY = Math.max(0, Math.min(scrollY, list.offsetHeight - room));
+    if (index === firstRow()) scrollY = 0;
+    else scrollY = Math.max(0, Math.min(it.el.offsetTop - room * 0.36, list.offsetHeight - room + 40));
     setTransform(list, 'translateY(' + (-scrollY) + 'px)');
   }
 
   // Plex Home users (listed with the token the account signed in with).
   let home = [];
-  loadHomeUsers().then(users => { home = users; if (catIndex === 0) build(); }, () => {});
+  loadHomeUsers().then(users => { home = users; if (CATEGORIES[catIndex].name === 'Account' && level === 'rows') build(); }, () => {});
 
   function pickUser() {
     const me = session.user && session.user.uuid;
@@ -876,23 +975,19 @@ export function SettingsScreen() {
     name: 'settings',
     onShow() { ambience.restore(); },
     onKey(action) {
-      if (zone === 'cats') {
-        if (action === 'up' || action === 'down') {
-          const next = Math.max(0, Math.min(CATEGORIES.length - 1, catIndex + (action === 'up' ? -1 : 1)));
-          if (next !== catIndex) { catIndex = next; index = 0; build(); }
+      const it = items[index];
+      switch (action) {
+        case 'up': index = nextRow(index, -1); render(); return true;
+        case 'down': index = nextRow(index, 1); render(); return true;
+        case 'enter': if (it) it.run(); return true;
+        case 'left': case 'right':
+          if (level === 'rows' && it && it.adjust) it.adjust(action === 'left' ? -1 : 1);
           return true;
-        }
-        if (action === 'right' || action === 'enter') { zone = 'rows'; index = firstRow(); render(); return true; }
-        return action !== 'back';
+        case 'back':
+          if (level === 'rows' && !single()) { level = 'sections'; index = secIndex; build(); return true; }
+          if (level !== 'cats') { level = 'cats'; index = catIndex; build(); return true; }
+          return false;
       }
-      if (action === 'up') { index = nextRow(index, -1); render(); return true; }
-      if (action === 'down') { index = nextRow(index, 1); render(); return true; }
-      if (action === 'enter') { items[index].run(); return true; }
-      if ((action === 'left' || action === 'right') && items[index].adjust) {
-        items[index].adjust(action === 'left' ? -1 : 1);
-        return true;
-      }
-      if (action === 'left' || action === 'back') { zone = 'cats'; render(); return true; }
       return true;
     },
   };
