@@ -20,6 +20,7 @@ import { spoiler } from '../ui/tile.js';
 import { showMenu } from '../ui/menu.js';
 import { pref } from '../util/prefs.js';
 import { H } from '../util/screen.js';
+import { recordChoice } from '../player/tracks.js';
 
 const SHIFT = 400; // how far the body slides up to reveal seasons/episodes
 
@@ -254,6 +255,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const cur = list.find(s => s.selected);
     const choose = s => () => {
       list.forEach(x => { x.selected = x === s; });
+      recordChoice(item, type === 2 ? { audio: s } : { subtitle: s }); // the next episodes start with it too
       const ids = type === 2 ? { audioStreamID: s.id } : { subtitleStreamID: s ? s.id : 0 };
       session.server.selectStreams(part.id, ids).then(() => session.server.invalidate());
       renderHeader();

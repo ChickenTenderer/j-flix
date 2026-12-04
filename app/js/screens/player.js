@@ -22,6 +22,7 @@ import { stopTheme } from '../ui/themeMusic.js';
 import { lastKeyAt } from '../ui/screensaver.js';
 import { showMenu } from '../ui/menu.js';
 import { introDbMarkers } from '../plex/introdb.js';
+import { applyTrackChoice, recordChoice } from '../player/tracks.js';
 
 // What Samsung TVs (Tizen 6.0+) decode natively. No DTS on 2018+ models.
 const DIRECT = {
@@ -750,6 +751,9 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       part = media && media.Part && media.Part[0];
       if (!part) throw new Error('No playable media');
       partStart = 0;
+      // Your audio and subtitles for the show or movie, else its library's rule.
+      await applyTrackChoice(item, part).catch(e => warn('track choice failed', e));
+      if (!alive) return;
       const audios = streamsOf(part, 2);
       audioStream = audios.find(s => s.selected) || audios[0] || null;
       subStream = streamsOf(part, 3).find(s => s.selected) || null;
@@ -1519,6 +1523,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const server = session.server;
     if (col === 0) audioStream = opt.stream;
     else subStream = opt.stream;
+    recordChoice(item, col === 0 ? { audio: opt.stream } : { subtitle: opt.stream || null });
     server.selectStreams(part.id, {
       audioStreamID: audioStream ? audioStream.id : undefined,
       subtitleStreamID: subStream ? subStream.id : 0,

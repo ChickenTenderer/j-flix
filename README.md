@@ -153,6 +153,10 @@ are the app's own code, rendered in headless Chrome.</sub>
   re-encoded for them.
 - **Picture:** Fit or Stretch, with anamorphic video at its real shape.
 - **Sound:** limit to 5.1 or Stereo for soundbars and TV speakers.
+- **Audio and subtitles by library:** a preferred language, and for each library its
+  audio (Plex's choice, the original, or your language) and subtitles (off, forced only,
+  your language for foreign audio, always, or SDH). What you pick for a show carries on
+  to its next episodes, and a movie keeps your pick.
 - **Sleep timer:** 15–90 minutes or the end of the video.
 - **Play queue:** see what plays next (the rest of the season, a shuffle or a
   playlist) and jump to any of it.

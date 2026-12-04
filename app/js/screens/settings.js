@@ -24,6 +24,7 @@ import { shelves, barShelves, homeRows, setHomeRows, arrangeHubs, withShelfRows,
 import * as icons from '../ui/icons.js';
 import { SUB_SIZES, SUB_COLOURS, SUB_POSITIONS, SUB_BACKS, SUB_FONTS, SUB_WEIGHTS, loadSubStyle, saveSubStyle } from '../player/substyle.js';
 import { topBar, setTopBar, arrangeNav, NAV_ICONS, UNHIDEABLE } from '../util/topbar.js';
+import { LANGUAGES, languageName, audioChoices, subtitleChoices, libraryRule, setLibraryRule } from '../player/tracks.js';
 
 const SKIPS = { button: 'Show a button', auto: 'Skip automatically', off: 'Off' };
 const DISPLAYS = { fit: 'Fit (whole picture)', stretch: 'Stretch (fill the screen)' };
@@ -51,6 +52,7 @@ export function SettingsScreen() {
   // Back comes out again.
   const cats = h('div', 'settings-cats', el);
   let catIndex = 0;
+  let trackSections = null; // libraries for Playback → Audio and subtitles
   let zone = 'cats';
   let index = 0;
   let items = [];
@@ -150,6 +152,7 @@ export function SettingsScreen() {
       subRow('Weight', 'weight', SUB_WEIGHTS.map(x => x[0])),
       subRow('Position', 'position', SUB_POSITIONS.map(x => x[0])),
       subRow('Style', 'back', SUB_BACKS),
+      ...libraryTrackRows(),
       { heading: 'While watching' },
       { label: 'Playback info', value: store.get('playbackInfo', false) ? 'On' : 'Off', run: () => { store.set('playbackInfo', !store.get('playbackInfo', false)); build(); } },
       cycleRow('Summary with the controls', 'osdSummary', { off: 'Off', paused: 'When paused', always: 'Whenever the controls show' }),
@@ -430,6 +433,42 @@ export function SettingsScreen() {
     if (!t.order.length && !t.hidden.length) return 'The usual order';
     return t.hidden.length ? t.hidden.length + ' hidden' : 'Your order';
   }
+  // Playback → Audio and subtitles: the preferred language, then each movie
+  // and TV library's audio and subtitles in it (player/tracks.js).
+  function libraryTrackRows() {
+    if (!trackSections) {
+      trackSections = [];
+      session.server.sections().then(list => { trackSections = list; build(); }, () => {});
+    }
+    if (!trackSections.length) return [];
+    const rows = [
+      { heading: 'Audio and subtitles' },
+      { label: 'Preferred language', value: languageName(pref('preferredLanguage')), run: pickLanguage },
+    ];
+    trackSections.forEach(lib => {
+      const step = (field, map) => dir => {
+        const r = libraryRule(lib.key);
+        const keys = Object.keys(map);
+        r[field] = keys[(keys.indexOf(r[field]) + dir + keys.length) % keys.length];
+        setLibraryRule(lib.key, r);
+        build();
+      };
+      const r = libraryRule(lib.key);
+      const a = step('audio', audioChoices());
+      const t = step('subtitles', subtitleChoices());
+      rows.push({ label: lib.title + ' · audio', value: audioChoices()[r.audio], run: () => a(1), adjust: a });
+      rows.push({ label: lib.title + ' · subtitles', value: subtitleChoices()[r.subtitles], run: () => t(1), adjust: t });
+    });
+    return rows;
+  }
+  function pickLanguage() {
+    const now = pref('preferredLanguage');
+    showMenu({
+      title: 'Preferred language', subtitle: 'What the libraries\' audio and subtitle rules mean by it',
+      items: LANGUAGES.map(([code, name]) => ({ label: name, on: code === now, run: () => { setPref('preferredLanguage', code); build(); } })),
+    });
+  }
+
   let barSections = null;
   async function editTopBar(focus = 0) {
     if (!barSections) barSections = await session.server.sections().catch(() => []);
