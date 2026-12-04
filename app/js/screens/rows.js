@@ -53,6 +53,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     toggleClass(heroSummaryWrap, 'spoiler', spoiler(item) && !!item.summary);
     clearTimeout(artTimer);
     artTimer = setTimeout(() => art.set(server.image(heroArtPath(item), 1344, 756)), isFast() ? 350 : 120);
+    art.playTrailer(item);
   }
   function onFocusItem(it) {
     if (!it) return;
@@ -76,6 +77,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
 
   function render() {
     if (libTabs) libTabs.setActive(inTabs);
+    if (art && inTabs) { art.stopTrailer(); heroItem = null; }
     rows.forEach((r, i) => r.setActive(!inTabs && i === rowIndex));
     const row = rows[rowIndex];
     if (row && !inTabs) onFocusItem(row.current());
@@ -108,7 +110,12 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
   return {
     el,
     name: 'rows',
-    onShow() { ambience.restore(); if (titleEl) fitText(titleEl, 58, 36); },
+    onShow() {
+      ambience.restore();
+      if (titleEl) fitText(titleEl, 58, 36);
+      if (art && !inTabs && rows[rowIndex]) art.playTrailer(rows[rowIndex].current());
+    },
+    onHide() { if (art) art.stopTrailer(); },
     onKey(action) {
       if (inTabs) {
         if ((action === 'down' || action === 'back') && rows.length) { inTabs = false; render(); return true; }
@@ -136,6 +143,6 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       }
       return false;
     },
-    destroy() { alive = false; clearTimeout(heroTimer); clearTimeout(artTimer); },
+    destroy() { alive = false; clearTimeout(heroTimer); clearTimeout(artTimer); if (art) art.destroy(); },
   };
 }

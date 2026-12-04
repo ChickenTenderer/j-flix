@@ -9,6 +9,7 @@ import { W as SW, H as SH } from '../util/screen.js';
 import { session } from '../session.js';
 import { timeOfDay, clockMode } from '../util/format.js';
 import { startPipes } from './pipes.js';
+import { screensaverRunning } from './trailer.js';
 import { startStarfield } from './starfield.js';
 import { startBeziers } from './beziers.js';
 import { startAurora, startNebula, startPlasma, startFireflies } from './scenes.js';
@@ -113,6 +114,7 @@ function stopBounce() {
 function start() {
   if (!el) build();
   running = true;
+  screensaverRunning(true);
   if (pref('screensaverLogo') === 'backdrops') { startBackdrops(); return; }
   const glStyle = GL_STYLES[pref('screensaverLogo')];
   if (glStyle) {
@@ -131,6 +133,7 @@ function start() {
 
 function stop() {
   running = false;
+  screensaverRunning(false);
   el.classList.add('hidden');
   stopBounce();
   stopBackdrops();

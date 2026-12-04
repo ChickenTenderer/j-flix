@@ -77,6 +77,9 @@ are the app's own code, rendered in headless Chrome.</sub>
   - random movies, shows or episodes
   - top rated, or a theme of the day ("Thriller night")
   - Surprise me: a different one each time the app starts
+- **Trailers on Home** (Settings → Home, off by default): when the focus rests on a film or
+  show, its trailer plays without sound in place of the backdrop, on Home and Recommended.
+  It loads out of sight, then the picture fades away to show it.
 - **Explore:** what's popular and trending on Plex Discover, with what you own marked.
 - **Search** finds titles, actors and directors, and keeps what you opened from it.
 - **Start in** Home, Explore or any library.

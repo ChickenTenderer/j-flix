@@ -211,6 +211,7 @@ export function HomeScreen() {
     ambience.set(item.UltraBlurColors);
     clearTimeout(artTimer);
     artTimer = setTimeout(() => hero.set(server.image(heroArtPath(item), 1344, 756)), isFast() ? 350 : 120);
+    hero.playTrailer(visible && zone === 'rows' ? item : null);
   }
 
   function onFocusItem(item) {
@@ -256,6 +257,7 @@ export function HomeScreen() {
 
   function setZone(z) {
     zone = z;
+    if (zone !== 'rows') hero.stopTrailer(); // the carousel turns its slides over
     toggleClass(el, 'in-hero', zone === 'hero');
     renderNav();
     renderRows();
@@ -459,8 +461,8 @@ export function HomeScreen() {
   return {
     el,
     name: 'home',
-    destroy() { dead = true; clock.stop(); clearInterval(refreshTimer); clearInterval(slideTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchTitles(); },
-    onHide() { visible = false; armSlides(); },
+    destroy() { dead = true; clock.stop(); clearInterval(refreshTimer); clearInterval(slideTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchTitles(); hero.destroy(); },
+    onHide() { visible = false; armSlides(); hero.stopTrailer(); },
     onShow() {
       visible = true;
       ambience.restore();
@@ -481,6 +483,7 @@ export function HomeScreen() {
       if (zone === 'hero' && !heroOn()) setZone('rows');
       else if (turnedOn && heroOn()) { if (zone === 'rows') setZone('hero'); else showSlide(); }
       else armSlides();
+      if (zone === 'rows' && rows[rowIndex]) hero.playTrailer(rows[rowIndex].shown());
       // Coming back from playback: progress and Continue Watching changed.
       if (Date.now() - loadedAt > 5000 || builtShelves !== shelvesVersion()) load();
     },

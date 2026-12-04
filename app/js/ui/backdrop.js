@@ -7,6 +7,7 @@
 // texture over the screen and bilinear filtering produces the smooth blend.
 // One shared instance sits behind every screen; two layers cross-fade.
 import { h } from '../util/dom.js';
+import { Trailer } from './trailer.js';
 
 const FALLBACK = { topLeft: '1b1f2b', topRight: '0f1118', bottomLeft: '2a2112', bottomRight: '0b0d12' };
 const DIM = 0.78; // keep text readable on bright posters
@@ -84,6 +85,19 @@ export function setAmbienceTheme(bgHex) {
   if (shared) { const c = shared.colors; shared.key = '\u0000'; shared.set(c); }
 }
 
+// The ambience's colour at a point of the screen (fx, fy from 0 to 1), as
+// 'r,g,b': what the trailer's edges blend into (ui/trailer.js).
+export function ambienceAt(fx, fy) {
+  const c = (shared && shared.colors) || FALLBACK;
+  const px = themeBg ? [lift(themeBg, 0.06), lift(themeBg, 0.025), lift(themeBg, 0.025), lift(themeBg, 0)]
+    : [c.topLeft, c.topRight, c.bottomLeft, c.bottomRight].map(rgb);
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  // As the GPU stretches the 2×2 canvas: each colour at its pixel's centre
+  // (a quarter in), blended between, flat beyond.
+  const at = f => Math.max(0, Math.min(1, (f - 0.25) * 2));
+  return mix(mix(px[0], px[1], at(fx)), mix(px[2], px[3], at(fx)), at(fy)).map(Math.round).join(',');
+}
+
 // Per-screen handle on the shared ambience: remembers the screen's colors so
 // they can be restored when the screen comes back to the top.
 export function useAmbience(initial) {
@@ -102,8 +116,19 @@ export class HeroArt {
     this.front = 0;
     this.url = '';
     this.token = 0;
-    h('div', 'hero-fade', this.el);
+    this.fade = h('div', 'hero-fade', this.el);
+    this.trailer = null;
   }
+
+  // Settings → Home → Trailers on Home: item's trailer over the picture once
+  // the focus rests (ui/trailer.js); null stops it.
+  playTrailer(item) {
+    if (!this.trailer) this.trailer = new Trailer(this.el);
+    this.trailer.want(item);
+  }
+
+  stopTrailer() { if (this.trailer) this.trailer.stop(); }
+  destroy() { if (this.trailer) this.trailer.destroy(); }
 
   set(url) {
     if (url === this.url) return;

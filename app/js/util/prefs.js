@@ -28,6 +28,7 @@ const DEFAULTS = {
   continueWatching: 'page', // OK on a Continue Watching tile: 'page' opens it, 'play' resumes
   badgeStyle: 'box',     // watched / unwatched-count badge: 'box' (Plex's corner box) or 'pill'
   previewTiles: 'wide',  // home-bar tiles: 'wide' (16:9 art) or 'poster' (2:3)
+  homeTrailers: false,   // Home and Recommended: the focused film's or show's trailer plays muted over its backdrop (ui/trailer.js)
   heroCarousel: true,    // Home: the hero rotates through featured items until you move into the rows
   carouselSource: 'mixed', // what it shows: ui/carousel.js CAROUSEL_SOURCES
   episodeAction: 'page', // OK on an episode tile (outside Continue Watching): 'page' opens it, 'play' plays

@@ -123,6 +123,14 @@ html.playing .ambience { display: none; }
   transition: opacity 600ms ease; will-change: opacity;
 }
 .hero-img.on { opacity: 1; }
+/* Trailers on Home (ui/trailer.js): the video plain under the backdrop, whose
+   picture fades away to show it. No opacity, mask or transform on the video. */
+.hero-trailer-clip, .trailer-edges { position: absolute; left: calc(var(--W) - 1344px); top: 0; width: 1344px; height: 756px; }
+.hero-trailer-clip { overflow: hidden; }
+.hero-trailer { position: absolute; background: transparent; } /* sized in JS to fill the clip at the picture's shape */
+/* Hidden, loading: only under where the picture is solid (its mask fades it left of 42% and below 55%). */
+.hero-trailer-clip.loading { left: calc(var(--W) - 1344px + 600px); top: 40px; width: 700px; height: 380px; }
+.hero-art.trailer-on .hero-img { transition: opacity 900ms ease; opacity: 0; }
 .hero-fade { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 
 .home-art {
