@@ -517,8 +517,16 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   const watched = showLike ? item.leafCount && item.viewedLeafCount >= item.leafCount : !!item.viewCount && !item.viewOffset;
   const markUnwatched = { icon: icons.uncheck, label: 'Mark as unwatched', run: act(() => server.unscrobble(item.ratingKey)) };
   state.push(watched ? markUnwatched : { icon: icons.check, label: 'Mark as watched', run: act(() => server.scrobble(item.ratingKey)) });
-  // Part-way through: unwatched clears the progress, so offer both, as Plex does.
-  if (!watched && playable && item.viewOffset) state.push(markUnwatched);
+  // Started and stopped: forget where it got to, so it plays from the start
+  // and leaves Continue Watching. Watched before, it stays watched (scrobble
+  // clears the progress too); never watched, it stays unwatched.
+  if (playable && item.viewOffset) {
+    const seenBefore = !!item.viewCount;
+    // (Not kept off Home: an episode cleared may rightly come back as the
+    // show's next one.)
+    state.push({ icon: icons.restart, label: 'Clear progress · at ' + clock(item.viewOffset),
+      run: act(() => (seenBefore ? server.scrobble(item.ratingKey) : server.unscrobble(item.ratingKey))) });
+  }
   if (item.type === 'episode' && item.parentRatingKey) {
     state.push({ icon: icons.check, label: 'Mark season as watched', run: act(() => server.scrobble(item.parentRatingKey)) });
   }
