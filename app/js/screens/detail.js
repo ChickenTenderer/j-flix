@@ -13,7 +13,7 @@ import * as router from '../router.js';
 import { playItem, playEpisodes, openPerson, itemMenu, selectEpisode, addToPlaylistMenu, addToCollectionMenu, collectionTarget } from '../nav.js';
 import { isAdmin } from '../homeUsers.js';
 import { SeasonScreen } from './season.js';
-import { warm as warmDiscover, discoverId, onWatchlist, setWatchlisted, cachedDetails, loadDetails, userReviews } from '../plex/discover.js';
+import { warm as warmDiscover, discoverId, onWatchlist, setWatchlisted, cachedDetails, loadDetails, userReviews, missing as missingIn, merged } from '../plex/discover.js';
 import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
 import { spoiler } from '../ui/tile.js';
@@ -82,7 +82,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const logoPath = clearLogo(item);
     const showTitle = item.type === 'episode' ? item.grandparentTitle : item.title;
     showLogo(logo, title, logoPath ? server.image(logoPath, 720, 240, { format: 'png' }) : '', showTitle, () => fitText(title, 70, 42));
-    setText(sub, item.type === 'episode' ? episodeLabel(item) + '   ' + item.title : (item.tagline || ''));
+    setText(sub, item.type === 'episode' ? episodeLabel(item) + '   ' + item.title + (item.missing ? '   ·   Not in your library' : '') : (item.tagline || ''));
     setText(meta, metaLine(item, { score: false }));
     renderRatings(ratingsEl, item);
     flagsEl.innerHTML = '';
@@ -111,6 +111,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   // From the title's plex.tv record: Common Sense Media's age under the tags,
   // and a Reviews button when Rotten Tomatoes critics are quoted.
   function renderAdvisory() {
+    if (item.missing) { setText(advisoryEl, ''); return; }
     const d = cachedDetails(item);
     if (d === undefined) {
       const was = item;
@@ -146,10 +147,11 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   function target() {
     // What Play acts on: the item itself, or for a show the next episode.
+    if (item.missing) return null; // not in the library
     if (!isShowLike()) return item;
     if (item.onDeck) return item.onDeck;
     if (!episodes) return null;
-    const eps = episodes.items;
+    const eps = episodes.items.filter(e => !e.missing);
     return eps.find(e => e.viewOffset) || eps.find(e => !e.viewCount) || eps[0] || null;
   }
 
@@ -185,7 +187,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const trailer = item.type === 'movie' && item.Extras && (item.Extras.Metadata || []).find(x => x.subtype === 'trailer');
     if (trailer) add(icons.film, 'Trailer', () => playItem(trailer, { offset: 0 }));
     const wlId = item.type !== 'episode' && discoverId(item);
-    if (wlId) {
+    if (wlId && !item.missing) {
       add(icons.bookmark, watchlisted ? 'On Watchlist' : 'Watchlist', () => {
         const next = !watchlisted;
         setWatchlisted(wlId, next).then(() => { watchlisted = next; renderButtons(); }, e => error('watchlist failed', e));
@@ -193,7 +195,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     }
     // Add to a playlist or (admins) a collection, without holding OK.
     const colTarget = isAdmin() ? collectionTarget(item) : null;
-    if (item.type === 'movie' || item.type === 'show' || item.type === 'episode') {
+    if ((item.type === 'movie' || item.type === 'show' || item.type === 'episode') && !item.missing) {
       add(icons.list, 'Add to…', () => {
         const el = buttons[buttonIndex] && buttons[buttonIndex].el;
         showMenu({ title: 'Add to', subtitle: item.title, anchor: el, items: [
@@ -202,15 +204,17 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       });
     }
     const watched = isShowLike() ? item.viewedLeafCount >= item.leafCount : !!item.viewCount;
-    add(watched ? icons.check : icons.uncheck, watched ? 'Watched' : 'Mark watched', toggleWatched);
+    if (!item.missing) add(watched ? icons.check : icons.uncheck, watched ? 'Watched' : 'Mark watched', toggleWatched);
     if (item.type === 'episode' && item.grandparentRatingKey) {
       add(icons.tv, 'Go to show', () => router.push(DetailScreen({ ratingKey: item.grandparentRatingKey, type: 'show', title: item.grandparentTitle })));
     }
     // ⋯: everything else (the same menu as holding OK), with audio and
     // subtitles first.
-    add(icons.dots, '', moreMenu);
-    buttons[buttons.length - 1].el.classList.add('btn-icon');
-    buttonIndex = Math.min(buttonIndex, buttons.length - 1);
+    if (!item.missing) {
+      add(icons.dots, '', moreMenu);
+      buttons[buttons.length - 1].el.classList.add('btn-icon');
+    }
+    buttonIndex = Math.max(0, Math.min(buttonIndex, buttons.length - 1));
     renderFocus();
   }
 
@@ -401,7 +405,9 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       filter: p.filter, ratingKey: 'person:' + p.id + ':' + (role || 'actor'),
     }));
     const people = tag(item.Role).concat(tag(item.Director, 'Director'), tag(item.Writer, 'Writer'));
-    if (!people.length) return;
+    // None (a missing episode): the row goes until a title with people.
+    castWrap.style.display = people.length ? '' : 'none';
+    if (!people.length) { if (zone === 'cast') zone = 'buttons'; return; }
     warmDiscover();
     if (!cast) {
       cast = new Row({ title: 'Cast & Crew', kind: 'person', caption: true, items: people, onSelect: openPerson });
@@ -435,13 +441,61 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     renderFocus();
   }
 
+  // Settings → Appearance → Missing seasons and episodes: aired seasons the
+  // library hasn't, greyed among the seasons; with one season, its missing
+  // episodes in the episode row. After the page shows.
+  async function loadGaps() {
+    const show = item;
+    const real = seasons.filter(s => !s.missing);
+    const ms = await missingIn(show, real).catch(() => []);
+    let me = [];
+    if (!ms.length && real.length === 1 && episodes) me = await missingIn(real[0], episodes.items.filter(e => !e.missing)).catch(() => []);
+    if (!alive || item !== show) return;
+    if (ms.length) {
+      const at = seasons[seasonIndex] && seasons[seasonIndex].ratingKey;
+      seasons = merged(real, ms);
+      seasonIndex = Math.max(0, seasons.findIndex(s => s.ratingKey === at));
+      // A one-season show that gained seasons swaps its episode row for Seasons.
+      if (episodes && episodes.row) {
+        episodesWrap.innerHTML = '';
+        episodes = { row: null, items: episodes.items };
+        if (zone === 'episodes') zone = 'seasons';
+      }
+      renderSeasons();
+    } else if (me.length && episodes && episodes.row) {
+      const cur = episodes.row.current();
+      episodes.items = merged(episodes.items.filter(e => !e.missing), me);
+      episodes.row.setItems(episodes.items, cur && cur.ratingKey);
+    }
+  }
+
   // An episode's page: the rest of its season as a row under the buttons,
   // like the official app. Moving along it shows that episode above; OK
   // plays it.
   let stripTimer = 0;
+  // The season an episode is in, as far as the episode tells: enough for
+  // its siblings and Discover's missing ones.
+  function seasonOf(ep) {
+    return ep.missingSeason || {
+      type: 'season', ratingKey: ep.parentRatingKey, guid: ep.parentGuid, parentGuid: ep.grandparentGuid, index: ep.parentIndex,
+      parentTitle: ep.grandparentTitle, parentRatingKey: ep.grandparentRatingKey, parentArt: ep.grandparentArt,
+      parentThumb: ep.grandparentThumb, parentTheme: ep.grandparentTheme, UltraBlurColors: ep.UltraBlurColors,
+    };
+  }
+
   async function loadSiblings() {
-    const kids = await session.server.children(item.parentRatingKey);
+    const season = seasonOf(item);
+    let kids = season.missing || !season.ratingKey ? [] : await session.server.children(season.ratingKey);
+    // A missing season has only Discover's episodes: wait for them.
+    if (!kids.length) kids = await missingIn(season, []).catch(() => []);
     if (!alive || item.type !== 'episode') return;
+    showSiblings(kids);
+    if (season.missing || !season.ratingKey) return;
+    const gaps = await missingIn(season, kids).catch(() => []);
+    if (alive && gaps.length && item.type === 'episode') showSiblings(merged(kids, gaps));
+  }
+
+  function showSiblings(kids) {
     const at = Math.max(0, kids.findIndex(k => k.ratingKey === item.ratingKey));
     if (!episodes) {
       const row = new Row({
@@ -451,7 +505,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
           if (!ep || ep.ratingKey === item.ratingKey) return;
           stripTimer = setTimeout(() => switchEpisode(ep), 350);
         },
-        onSelect: ep => playItem(ep, { offset: ep.viewOffset || 0 }),
+        onSelect: ep => { if (!ep.missing) playItem(ep, { offset: ep.viewOffset || 0 }); },
       });
       episodesWrap.appendChild(row.el);
       episodes = { row, items: kids };
@@ -464,7 +518,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   async function switchEpisode(ep) {
-    const full = await session.server.metadata(ep.ratingKey, { extras: true }).catch(() => null);
+    const full = ep.missing ? ep : await session.server.metadata(ep.ratingKey, { extras: true }).catch(() => null);
     if (!alive || !full || !episodes || episodes.row.current() !== ep) return;
     item = full;
     revealed = false;
@@ -475,6 +529,16 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   async function load() {
     try {
+      if (item.missing) {
+        // An episode that isn't in the library: what Discover says, its
+        // season's other episodes, and the way to the show.
+        renderHeader();
+        renderCast();
+        renderButtons();
+        await loadSiblings();
+        renderButtons();
+        return;
+      }
       let key = item.ratingKey;
       let preferSeason = null;
       if (item.type === 'season') { preferSeason = item.ratingKey; key = item.parentRatingKey; }
@@ -499,6 +563,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         seasonIndex = pref >= 0 ? pref : (deckSeason >= 0 ? deckSeason : firstReal);
         renderSeasons();
         if (seasons[seasonIndex]) await loadEpisodes(seasons[seasonIndex]);
+        loadGaps().catch(e => error('missing seasons failed', e));
       }
       if (item.type === 'episode' && item.parentRatingKey) await loadSiblings();
       renderButtons();
@@ -534,7 +599,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const order = ['buttons'];
     if (seasonRow) order.push('seasons');
     if (episodes && episodes.row) order.push('episodes');
-    if (cast) order.push('cast');
+    if (cast && castWrap.style.display !== 'none') order.push('cast');
     shelves.forEach((sh, i) => order.push('shelf' + i));
     const i = order.indexOf(zone) + dir;
     if (i < 0 || i >= order.length) return false;
@@ -587,7 +652,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       if (action === 'down') { moveZone(1); return true; }
       if (action === 'play' || action === 'playpause') {
         const t = zone === 'episodes' ? episodes.row.current() : target();
-        if (t) playItem(t, { offset: t.viewOffset || 0 });
+        if (t && !t.missing) playItem(t, { offset: t.viewOffset || 0 });
         return true;
       }
       if (zone === 'buttons') {

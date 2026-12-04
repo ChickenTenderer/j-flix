@@ -86,6 +86,12 @@ function subFor(item, kind) {
   return item.year || '';
 }
 
+// "Aired 12 Mar 2024" for an episode that isn't in the library.
+export function airDate(iso) {
+  const t = Date.parse(iso + 'T12:00:00');
+  return t ? 'Aired ' + new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+}
+
 // An unwatched episode whose summary is hidden (Settings → Library).
 export function spoiler(item) {
   return item.type === 'episode' && !item.viewCount && !item.viewOffset && pref('hideSpoilers');
@@ -157,10 +163,16 @@ export function fillTile(tile, item) {
   show(tile.bar, p > 0.01);
   if (p > 0.01) setTransform(tile.fill, 'scaleX(' + p.toFixed(3) + ')');
 
+  // Not in the library (Discover's missing seasons and episodes): greyed,
+  // "Missing" on the picture, no badges.
+  toggleClass(tile.el, 'tile-missing', !!item.missing);
+
   // Unwatched episode count on shows/seasons, check on watched items.
   let badge = '';
   // Settings → Library → Unwatched counts / Watched marks.
-  if ((item.type === 'show' || item.type === 'season') && item.leafCount) {
+  if (item.missing) {
+    badge = '';
+  } else if ((item.type === 'show' || item.type === 'season') && item.leafCount) {
     const left = item.leafCount - (item.viewedLeafCount || 0);
     if (left > 0) badge = pref('showUnwatchedCount') ? String(left) : '';
     else badge = pref('showWatched') ? '✓' : '';
@@ -177,7 +189,7 @@ export function fillTile(tile, item) {
   toggleClass(tile.badge, 'done', badge === '✓');
 
   // "S1 · E2" on episode pictures (tiles with captions already say it there).
-  const epText = item.type === 'episode' && !tile.cap && pref('showEpisodeNumber') ? episodeLabel(item) : '';
+  const epText = item.missing ? 'Missing' : item.type === 'episode' && !tile.cap && pref('showEpisodeNumber') ? episodeLabel(item) : '';
   show(tile.ep, !!epText);
   setText(tile.ep, epText);
 
@@ -187,6 +199,7 @@ export function fillTile(tile, item) {
     setText(tile.text, spoiler(item) ? '' : item.summary || '');
   } else if (tile.cap) {
     setText(tile.cap, kind === 'episode' ? item.title : titleFor(item, kind));
-    setText(tile.sub, kind === 'episode' ? episodeLabel(item) + (item.duration ? '  ·  ' + Math.round(item.duration / 60000) + 'm' : '') : subFor(item, kind));
+    setText(tile.sub, kind === 'episode' && item.missing ? episodeLabel(item) + (item.originallyAvailableAt ? '  ·  ' + airDate(item.originallyAvailableAt) : '')
+      : kind === 'episode' ? episodeLabel(item) + (item.duration ? '  ·  ' + Math.round(item.duration / 60000) + 'm' : '') : subFor(item, kind));
   }
 }

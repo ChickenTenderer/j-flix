@@ -299,6 +299,10 @@ html.no-glow .ring { box-shadow: none; } /* Settings → Border glow off */
   font: 700 19px/34px var(--body); white-space: nowrap;
 }
 .square-tiles .tile-ep { border-radius: 4px; }
+/* Not in the library: greyed, with "Missing" in the bottom corner. */
+.tile-missing .tile-img { filter: grayscale(1); }
+.tile-missing .tile-img.in { opacity: 0.4; }
+.tile-missing .tile-ep { top: auto; bottom: 10px; }
 .tile-person .tile-frame { border-radius: 50%; }
 /* The photo fades in on its own layer, which the frame's rounded clip misses
    until the fade ends (a square flash), so the photo is rounded itself. */

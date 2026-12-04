@@ -39,6 +39,7 @@ export function openItem(item) {
 }
 
 export function playItem(item, opts) {
+  if (item.missing) { openItem(item); return; } // not in the library: its page, nothing to play
   if (item.type === 'show' || item.type === 'season') {
     // Play on a show means "the next episode"; the detail screen resolves it.
     router.push(DetailScreen(item, { autoplay: true }));
@@ -50,7 +51,7 @@ export function playItem(item, opts) {
 // OK on an episode tile (Settings → Home → Episode action): play it, or open
 // its page. Used by Home, the show page's episode row and season grids.
 export function selectEpisode(ep) {
-  if (pref('episodeAction') === 'play') playItem(ep, { offset: ep.viewOffset || 0 });
+  if (pref('episodeAction') === 'play' && !ep.missing) playItem(ep, { offset: ep.viewOffset || 0 });
   else openItem(ep);
 }
 
@@ -488,7 +489,7 @@ async function fixMatch(item, changed) {
 // extra: items for the top of the menu (the detail page's audio and subtitles).
 export function itemMenu(item, { continueWatching = false, onPage = false, onChange, playlist = null, collection = null, extra = [] } = {}) {
   if (item && (item.type === 'collection' || item.type === 'playlist')) { shelfMenu(item, { onChange }); return; }
-  if (!item || item.remote || item.type === 'person' || item.type === 'review') return;
+  if (!item || item.remote || item.missing || item.type === 'person' || item.type === 'review') return;
   const server = session.server;
   const changed = () => { server.invalidate(); if (onChange) onChange(); };
   const act = fn => () => fn().then(changed, e => error('item action failed', e));

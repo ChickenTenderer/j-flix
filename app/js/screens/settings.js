@@ -101,6 +101,7 @@ export function SettingsScreen() {
       cycleRow('Ratings & Reviews row', 'reviews', { both: 'Plex users and critics', users: 'Plex users', critics: 'Rotten Tomatoes critics', off: 'Off' }),
       { label: 'Cast photos', value: pref('castShape') === 'rounded' ? 'Rounded squares' : 'Circles',
         run: () => { setPref('castShape', pref('castShape') === 'rounded' ? 'round' : 'rounded'); build(); } },
+      toggleRow('Missing seasons and episodes', 'showMissing'),
       toggleRow('Hide summaries of unwatched episodes', 'hideSpoilers'),
       toggleRow('Theme music on show pages', 'themeMusic'),
       { heading: 'Starting up' },

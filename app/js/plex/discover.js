@@ -2,6 +2,7 @@
 // beyond what's in the library.
 import { request } from './client.js';
 import { session } from '../session.js';
+import { pref } from '../util/prefs.js';
 
 const DISCOVER = 'https://discover.provider.plex.tv';
 let warmed = false;
@@ -151,4 +152,97 @@ export function userReviews(item, count = 20) {
       })), () => { userReviewCache.delete(id); return []; }));
   }
   return userReviewCache.get(id);
+}
+
+// --- Missing seasons and episodes (Settings → Appearance → Missing seasons
+// and episodes). Discover lists a show's seasons and a season's episodes by
+// the library item's plex:// guid; what's aired there and not in the
+// library is shown greyed in its place.
+const childCache = new Map();
+
+function plexId(guid) {
+  const m = /^plex:\/\/[a-z]+\/([0-9a-f]{24})$/.exec(guid || '');
+  return m ? m[1] : null;
+}
+
+// Discover pages 20 at a time unless asked for more. null: no answer.
+function childrenOf(guid) {
+  const id = plexId(guid);
+  if (!id) return Promise.resolve(null);
+  if (!childCache.has(id)) {
+    childCache.set(id, request(DISCOVER + '/library/metadata/' + id + '/children', {
+      token: session.token, params: { 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 300 },
+    }).then(json => (json.MediaContainer || {}).Metadata || [], () => { childCache.delete(id); return null; }));
+  }
+  return childCache.get(id);
+}
+
+// A season Discover lists nothing for under its own guid (another agent's
+// guid, or local:// after Plex lost its match) is found by its number in
+// the show's list.
+async function listed(parent) {
+  let all = (await childrenOf(parent.guid)) || [];
+  if (!all.length && parent.type === 'season' && parent.index != null) {
+    const other = ((await childrenOf(parent.parentGuid)) || []).find(s => s.index === parent.index && s.guid !== parent.guid);
+    if (other) all = (await childrenOf(other.guid)) || [];
+  }
+  return all;
+}
+
+function today() {
+  const d = new Date();
+  const two = n => (n < 10 ? '0' : '') + n;
+  return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+}
+
+// Aired seasons (of a show) or episodes (of a season) Discover has that
+// `have` doesn't, marked missing: true. Had when the guid or the number
+// matches (a library matched by an older agent has other guids for the same
+// seasons). A missing season gives all its aired episodes.
+export async function missing(parent, have) {
+  if (!parent || (!pref('showMissing') && !parent.missing)) return [];
+  const all = await listed(parent);
+  const owned = {};
+  const numbers = {};
+  have.forEach(it => { if (it.guid) owned[it.guid] = true; if (it.index != null) numbers[it.index] = true; });
+  const day = today();
+  const year = new Date().getFullYear();
+  return all.filter(it => {
+    if (!it.guid || owned[it.guid] || numbers[it.index]) return false;
+    if (it.type === 'episode') return (it.originallyAvailableAt || '9999') <= day;
+    // Seasons have no date, only a year. A missing Specials season isn't a gap.
+    return it.type === 'season' && it.index > 0 && (it.year || 9999) <= year && it.leafCount !== 0;
+  }).map(it => {
+    const m = {
+      missing: true, ratingKey: 'missing:' + it.ratingKey, guid: it.guid, type: it.type, title: it.title,
+      summary: it.summary, index: it.index, year: it.year, duration: it.duration, leafCount: it.leafCount,
+      originallyAvailableAt: it.originallyAvailableAt, thumb: it.thumb, UltraBlurColors: parent.UltraBlurColors,
+    };
+    if (it.type === 'season') {
+      // What the season page needs from the library's show.
+      Object.assign(m, {
+        parentTitle: parent.title, parentGuid: parent.guid, parentRatingKey: parent.ratingKey,
+        art: parent.art, parentThumb: parent.thumb, parentTheme: parent.theme, thumb: it.thumb || parent.thumb,
+      });
+    } else {
+      Object.assign(m, {
+        parentIndex: it.parentIndex != null ? it.parentIndex : parent.index,
+        parentRatingKey: parent.missing ? null : parent.ratingKey,
+        grandparentTitle: it.grandparentTitle || parent.parentTitle,
+        grandparentRatingKey: parent.parentRatingKey,
+        grandparentArt: parent.parentArt || parent.art, grandparentThumb: parent.parentThumb,
+        grandparentTheme: parent.parentTheme, missingSeason: parent,
+      });
+    }
+    return m;
+  });
+}
+
+// The library's items with the missing ones in their places, by number;
+// Specials (0) and unnumbered ones last.
+export function merged(have, gaps) {
+  if (!gaps.length) return have;
+  const rank = i => (i == null ? 1e9 : i === 0 ? 1e9 - 1 : i);
+  return have.map((it, i) => [rank(it.index), 0, i, it]).concat(gaps.map((it, i) => [rank(it.index), 1, i, it]))
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map(x => x[3]);
 }

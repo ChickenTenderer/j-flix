@@ -14,6 +14,7 @@ import { playItem, playEpisodes, itemMenu, selectEpisode } from '../nav.js';
 import { DetailScreen } from './detail.js';
 import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
+import { missing as missingIn, merged } from '../plex/discover.js';
 
 const GRID_TOP = 680;   // where the grid starts below the header
 const SLIDE = 500;      // how far everything slides up when the grid is focused
@@ -35,7 +36,9 @@ export function SeasonScreen(initial) {
   const count = h('h2', 'season-count', body);
 
   let season = initial;
-  let episodes = [];
+  let episodes = [];   // the grid: the library's episodes with missing ones in their places
+  let gaps = [];       // the missing ones (Settings → Appearance → Missing seasons and episodes)
+  const have = () => episodes.filter(e => !e.missing);
   let buttons = [];
   let buttonIndex = 0;
   let zone = 'buttons';
@@ -53,7 +56,14 @@ export function SeasonScreen(initial) {
   body.appendChild(grid.el);
 
   function next() {
-    return episodes.find(e => e.viewOffset) || episodes.find(e => !e.viewCount) || episodes[0] || null;
+    const eps = have();
+    return eps.find(e => e.viewOffset) || eps.find(e => !e.viewCount) || eps[0] || null;
+  }
+
+  function countText() {
+    const n = have().length;
+    if (season.missing) return gaps.length + (gaps.length === 1 ? ' Episode' : ' Episodes') + '  ·  none in your library';
+    return n + (n === 1 ? ' Episode' : ' Episodes') + (gaps.length ? '  ·  ' + gaps.length + ' missing' : '');
   }
 
   function renderHeader() {
@@ -61,10 +71,10 @@ export function SeasonScreen(initial) {
     setText(title, season.parentTitle || '');
     fitText(title, 70, 42);
     setText(sub, season.title || '');
-    const n = season.leafCount || episodes.length;
+    const n = season.leafCount || have().length || gaps.length;
     setText(meta, [n + (n === 1 ? ' episode' : ' episodes'), season.year || season.parentYear].filter(Boolean).join('   ·   '));
     setText(summary, season.summary || '');
-    if (!season.summary) server.seasonSummary(season).then(text => { if (alive) setText(summary, text); }); // the show's
+    if (!season.summary && !season.missing) server.seasonSummary(season).then(text => { if (alive) setText(summary, text); }); // the show's
     if (season.thumb) poster.src = server.image(season.thumb, 300, 450);
     art.set(server.image(season.art || season.parentArt, 1920, 1080));
     ambience.set(season.UltraBlurColors);
@@ -80,14 +90,18 @@ export function SeasonScreen(initial) {
       buttons.push({ el: b, run });
     };
     const t = next();
-    if (t) {
+    if (season.missing) {
+      // Not in the library: nothing to play or mark.
+    } else if (t) {
       if (t.viewOffset) add(icons.play, episodeLabel(t) + '  Resume ' + clock(t.viewOffset), () => playItem(t, { offset: t.viewOffset }));
       else add(icons.play, 'Play ' + episodeLabel(t), () => playItem(t, { offset: 0 }));
     }
-    add(icons.play, 'Play season', () => playEpisodes(season));
-    add(icons.shuffle, 'Shuffle', () => playEpisodes(season, { random: true }));
-    const watched = season.leafCount && season.viewedLeafCount >= season.leafCount;
-    add(watched ? icons.check : icons.uncheck, watched ? 'Watched' : 'Mark watched', toggleWatched);
+    if (!season.missing) {
+      add(icons.play, 'Play season', () => playEpisodes(season));
+      add(icons.shuffle, 'Shuffle', () => playEpisodes(season, { random: true }));
+      const watched = season.leafCount && season.viewedLeafCount >= season.leafCount;
+      add(watched ? icons.check : icons.uncheck, watched ? 'Watched' : 'Mark watched', toggleWatched);
+    }
     if (season.parentRatingKey) {
       add(icons.tv, 'Go to show', () => {
         // Back to the show page if that's where we came from, else open it.
@@ -96,7 +110,7 @@ export function SeasonScreen(initial) {
         else router.push(DetailScreen({ ratingKey: season.parentRatingKey, type: 'show', title: season.parentTitle }));
       });
     }
-    buttonIndex = Math.min(buttonIndex, buttons.length - 1);
+    buttonIndex = Math.max(0, Math.min(buttonIndex, buttons.length - 1));
     renderFocus();
   }
 
@@ -107,19 +121,43 @@ export function SeasonScreen(initial) {
     setTransform(body, 'translateY(' + (zone === 'grid' ? -SLIDE : 0) + 'px)');
   }
 
+  function showEpisodes() {
+    episodes = merged(have(), gaps);
+    setText(count, countText());
+    grid.setTotal(episodes.length);
+    grid.refresh();
+  }
+
+  // Discover's aired episodes the library hasn't, after the page shows.
+  async function loadGaps() {
+    const found = await missingIn(season, have()).catch(() => []);
+    if (!alive || (!found.length && !gaps.length)) return;
+    const at = zone === 'grid' ? grid.current() : null;
+    gaps = found;
+    showEpisodes();
+    if (at) grid.focusIndex(Math.max(0, episodes.indexOf(at)));
+    renderHeader();
+  }
+
   async function load() {
     try {
+      if (season.missing) {
+        // A season that isn't in the library: Discover's episodes, all greyed.
+        renderHeader();
+        await loadGaps();
+        renderButtons();
+        return;
+      }
       const server = session.server;
       const [full, kids] = await Promise.all([server.metadata(season.ratingKey), server.children(season.ratingKey)]);
       if (!alive) return;
       season = full || season;
       if (visible) playTheme(season);
       episodes = kids.filter(k => k.type === 'episode');
-      setText(count, episodes.length + (episodes.length === 1 ? ' Episode' : ' Episodes'));
+      showEpisodes();
       renderHeader();
-      grid.setTotal(episodes.length);
-      grid.refresh();
       renderButtons();
+      loadGaps();
     } catch (e) {
       error('season load failed', e);
       setText(summary, 'Couldn\'t load this season.');
@@ -159,7 +197,7 @@ export function SeasonScreen(initial) {
       playTheme(season);
       ambience.restore();
       // Back from the player: resume points and watched state changed.
-      if (shown && router.pushCount('player') !== plays) { session.server.invalidate(); load(); }
+      if (shown && !season.missing && router.pushCount('player') !== plays) { session.server.invalidate(); load(); }
       plays = router.pushCount('player');
       shown = true;
     },
@@ -171,7 +209,7 @@ export function SeasonScreen(initial) {
           case 'enter': if (buttons[buttonIndex]) buttons[buttonIndex].run(); return true;
           case 'down': toGrid(); return true;
           case 'play': case 'playpause': { const t = next(); if (t) playItem(t, { offset: t.viewOffset || 0 }); return true; }
-          case 'menu': itemMenu(season, { onPage: true, onChange: load }); return true;
+          case 'menu': if (!season.missing) itemMenu(season, { onPage: true, onChange: load }); return true;
         }
         return action !== 'back' && action !== 'up'; // ▲ at the top: the Home button
       }
@@ -183,7 +221,7 @@ export function SeasonScreen(initial) {
           if (grid.index < grid.cols) { zone = 'buttons'; renderFocus(); return true; }
           grid.move(0, -1); return true;
         case 'enter': grid.select(); return true;
-        case 'play': case 'playpause': { const ep = grid.current(); if (ep) playItem(ep, { offset: ep.viewOffset || 0 }); return true; }
+        case 'play': case 'playpause': { const ep = grid.current(); if (ep && !ep.missing) playItem(ep, { offset: ep.viewOffset || 0 }); return true; }
         case 'menu': itemMenu(grid.current(), { onChange: load }); return true;
         case 'info': if (grid.current()) router.push(DetailScreen(grid.current())); return true;
         case 'back': zone = 'buttons'; renderFocus(); return true;

@@ -123,6 +123,9 @@ are the app's own code, rendered in headless Chrome.</sub>
   holding OK.
 - **Resume** says how much is left ("Resume · 49m left").
 - **Season pages** like the official app, with Play all and Shuffle.
+- **Missing seasons and episodes:** aired ones that aren't in your library show greyed in
+  their places (from Plex Discover), with their air dates and summaries. Turn it off in
+  Settings → Appearance.
 - **Actor pages** with photo, bio and filmography.
 - **Versions:** pick which file to play when there are several.
 - **File info:** streams, bitrates and the file's path.
