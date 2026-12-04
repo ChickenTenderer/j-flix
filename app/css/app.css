@@ -1239,6 +1239,19 @@ html.no-anim .tile-frame, html.no-anim .tile-frame::after, html.no-anim .tile-ca
 /* Before a movie: which trailer, and how to skip them (player.js). */
 .preroll-badge { position: absolute; top: 64px; right: 96px; z-index: 6; padding: 14px 28px; border-radius: 30px; background: rgba(var(--bg-rgb), 0.75); font: 600 24px var(--body); color: var(--cream); }
 
+/* Search: Recent searches, words to run again, and Clear history at the end. */
+.word-clip { position: relative; width: var(--W); height: 100px; overflow: hidden; }
+.word-track { position: absolute; top: 12px; left: 96px; white-space: nowrap; will-change: transform; transition: transform 260ms var(--ease); }
+.word-chip {
+  display: inline-block; vertical-align: top; height: 64px; margin-right: 20px; padding: 0 30px; border-radius: 32px;
+  font: 500 28px/64px var(--body); color: var(--cream); background: rgba(var(--cream-rgb), 0.1);
+  transition: background 160ms, color 160ms, transform 160ms var(--ease);
+}
+.word-chip svg { width: 26px; height: 26px; margin: 0 10px 0 -6px; vertical-align: -4px; }
+.word-clear { color: var(--dim); }
+.word-chip.focus { background: var(--cream); color: var(--bg); transform: scale(1.06); }
+html.no-anim .word-track, html.no-anim .word-chip { transition: none; }
+
 /* A title from Seerr (screens/requesttitle.js): the poster at the left, as on Apple TV. */
 .request-poster {
   position: absolute; left: 96px; top: 140px; width: 300px; height: 450px; border-radius: 14px; overflow: hidden;

@@ -1,7 +1,7 @@
 // Search across the server. Focusing the input brings up Samsung's on-screen
 // keyboard; results update as you type.
 import { enabled as seerrEnabled, search as seerrSearch } from '../plex/seerr.js';
-import { h, setText, setTransform } from '../util/dom.js';
+import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { Row } from '../ui/row.js';
 import { session } from '../session.js';
 import { openItem, playItem, itemMenu, openPerson } from '../nav.js';
@@ -19,6 +19,64 @@ const RECENT_MAX = 12;
 const recentKey = () => 'recentSearch:' + ((session.user && session.user.uuid) || '');
 const KEEP = ['ratingKey', 'key', 'type', 'title', 'thumb', 'art', 'year', 'grandparentTitle', 'grandparentThumb',
   'grandparentRatingKey', 'parentRatingKey', 'parentTitle', 'parentIndex', 'index', 'sub', 'tagKey', 'filter', 'viewCount', 'leafCount', 'viewedLeafCount', 'seerr', 'remote', 'summary'];
+// What was typed, newest first (Recent searches): OK runs it again.
+const queryKey = () => 'recentQueries:' + ((session.user && session.user.uuid) || '');
+const QUERIES_MAX = 10;
+function rememberQuery(q) {
+  if (!q || q.length < 2) return;
+  const list = store.get(queryKey(), []).filter(x => x.toLowerCase() !== q.toLowerCase());
+  list.unshift(q);
+  store.set(queryKey(), list.slice(0, QUERIES_MAX));
+}
+
+function forgetAll() {
+  store.set(queryKey(), undefined);
+  store.set(recentKey(), undefined);
+}
+
+// A row of words (Recent searches) with Clear history at its end, moved
+// along like a Row of tiles.
+class WordRow {
+  constructor({ title, words, onSelect, onClear }) {
+    this.items = words.map(w => ({ word: w })).concat([{ clear: true }]);
+    this.index = 0;
+    this.onSelect = onSelect;
+    this.onClear = onClear;
+    this.el = h('section', 'row word-row');
+    setText(h('h2', 'row-title', this.el), title);
+    const clip = h('div', 'word-clip', this.el);
+    this.track = h('div', 'word-track', clip);
+    this.chips = this.items.map(it => {
+      const c = h('div', 'word-chip' + (it.clear ? ' word-clear' : ''), this.track);
+      if (it.clear) c.innerHTML = icons.close;
+      h('span', '', c).textContent = it.clear ? 'Clear history' : it.word;
+      return c;
+    });
+    this.height = 64 + 76 + 24;
+    this.render();
+  }
+  current() { return null; } // not a title: Play and the item menu leave it alone
+  setActive(on) { this.active = on; toggleClass(this.el, 'active', on); this.render(); }
+  move(dx) {
+    const next = this.index + dx;
+    if (next < 0 || next >= this.items.length) return false;
+    this.index = next;
+    this.render();
+    return true;
+  }
+  select() {
+    const it = this.items[this.index];
+    if (it.clear) this.onClear(); else this.onSelect(it.word);
+  }
+  render() {
+    this.chips.forEach((c, i) => toggleClass(c, 'focus', !!this.active && i === this.index));
+    const c = this.chips[this.index];
+    // Keep the focused word on screen (from the left edge until it's past the middle).
+    const x = c ? Math.max(0, c.offsetLeft + c.offsetWidth / 2 - 860) : 0;
+    setTransform(this.track, 'translateX(' + (-x) + 'px)');
+  }
+}
+
 function remember(item) {
   const slim = {};
   KEEP.forEach(k => { if (item[k] != null) slim[k] = item[k]; });
@@ -98,7 +156,9 @@ export function SearchScreen() {
     const list = store.get(recentKey(), []);
     const titles = list.filter(x => x.type !== 'person');
     const people = list.filter(x => x.type === 'person');
-    return [].concat(titles.length ? [{ title: 'Recently searched', type: 'recent', Metadata: titles }] : [],
+    const words = store.get(queryKey(), []);
+    return [].concat(words.length || list.length ? [{ title: 'Recent searches', type: 'words', words, recent: true }] : [],
+      titles.length ? [{ title: 'Recently searched', type: 'recent', Metadata: titles }] : [],
       people.length ? [{ title: 'Recently searched people', type: 'person', Metadata: people, recent: true }] : []);
   }
 
@@ -106,8 +166,20 @@ export function SearchScreen() {
     track.innerHTML = '';
     let y = 0;
     rows = (hubs.some(hb => hb.recent || hb.type === 'recent') ? hubs : withPeople(hubs)).map(hub => {
+      if (hub.type === 'words') {
+        const row = new WordRow({
+          title: hub.title, words: hub.words,
+          onSelect: w => { input.value = w; clearTimeout(timer); run(w); },
+          onClear: () => { forgetAll(); rowIndex = -1; setRows(recentHubs()); focusInput(); },
+        });
+        setTransform(row.el, 'translateY(' + y + 'px)');
+        row.y = y;
+        y += row.height;
+        track.appendChild(row.el);
+        return row;
+      }
       if (hub.type === 'person') {
-        const row = new Row({ title: hub.title, kind: 'person', caption: true, items: hub.Metadata, onSelect: p => { remember(p); openPerson(p); } });
+        const row = new Row({ title: hub.title, kind: 'person', caption: true, items: hub.Metadata, onSelect: p => { remember(p); rememberQuery(query); openPerson(p); } });
         setTransform(row.el, 'translateY(' + y + 'px)');
         row.y = y;
         y += row.height;
@@ -116,7 +188,7 @@ export function SearchScreen() {
       }
       const row = new Row({
         title: hub.title, kind: hub.type === 'episode' ? 'episode' : 'poster',
-        caption: true, items: hub.Metadata, onSelect: item => { remember(item); openItem(item); },
+        caption: true, items: hub.Metadata, onSelect: item => { remember(item); rememberQuery(query); openItem(item); },
       });
       setTransform(row.el, 'translateY(' + y + 'px)');
       row.y = y;
@@ -149,6 +221,7 @@ export function SearchScreen() {
     if (e.keyCode === IME_DONE || e.keyCode === 13) {
       input.blur();
       run(input.value.trim());
+      rememberQuery(input.value.trim());
       if (rows.length) { rowIndex = 0; render(); }
     } else if (e.keyCode === IME_CANCEL) {
       input.blur();
@@ -179,7 +252,7 @@ export function SearchScreen() {
         case 'down': if (rowIndex < rows.length - 1) { rowIndex++; render(); } return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': if (row.current() && row.current().type !== 'person') playItem(row.current()); return true;
-        case 'menu': itemMenu(row.current()); return true;
+        case 'menu': if (row.current()) itemMenu(row.current()); return true;
         case 'back': focusInput(); return true;
       }
       return false;
