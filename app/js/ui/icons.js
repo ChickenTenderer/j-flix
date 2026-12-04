@@ -80,3 +80,8 @@ export const grid3 = line('<rect x="3.5" y="3.5" width="4.6" height="4.6" rx=".8
 export const code = line('<path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5"/>');
 export const chevronRight = line('<path d="M9 5.5l6.5 6.5L9 18.5"/>');
 export const chevronLeft = line('<path d="M15 5.5L8.5 12l6.5 6.5"/>');
+// Requests (ui/request.js): ask for it, on its way, waiting, didn't work.
+export const plusCircle = line('<circle cx="12" cy="12" r="8.6"/><path d="M12 8v8M8 12h8"/>');
+export const download = line('<circle cx="12" cy="12" r="8.6"/><path d="M12 7.5v8M8.5 12.5l3.5 3.5 3.5-3.5"/>');
+export const clockIcon = line('<circle cx="12" cy="12" r="8.6"/><path d="M12 7.5V12l3 2"/>');
+export const alert = line('<circle cx="12" cy="12" r="8.6"/><path d="M12 7.5v5.5M12 16.2v.3"/>');

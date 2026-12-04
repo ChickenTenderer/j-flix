@@ -26,6 +26,7 @@ import * as icons from '../ui/icons.js';
 import { SUB_SIZES, SUB_COLOURS, SUB_POSITIONS, SUB_BACKS, SUB_BACK_CLASS, SUB_FONTS, SUB_WEIGHTS, loadSubStyle, saveSubStyle } from '../player/substyle.js';
 import { topBar, setTopBar, arrangeNav, NAV_ICONS, UNHIDEABLE } from '../util/topbar.js';
 import { smartRowList, EARLY } from '../plex/smartrows.js';
+import * as seerr from '../plex/seerr.js';
 import { LANGUAGES, languageName, audioChoices, subtitleChoices, libraryRule, setLibraryRule } from '../player/tracks.js';
 
 const SKIPS = { button: 'Show a button', auto: 'Skip automatically', off: 'Off' };
@@ -92,6 +93,8 @@ export function SettingsScreen() {
   let trackSections = null; // libraries for Playback → Audio and subtitles
   let index = 0;
   let items = [];
+  let seerrCheck = ''; // Library → Requests: who Seerr knows us as, or why not
+  let sonarrCheck = '';
 
   // As on Apple TV: Playback, Home, Library, Title pages, Look, Screensaver
   // and Account. A category's headings are its sections (sub headings stay
@@ -184,6 +187,7 @@ export function SettingsScreen() {
         'Leave out what you\'ve seen: on Home\'s rows only, or also in libraries, Recommended, collections and a show\'s episodes.'),
       tip(toggleRow('Watched marks', 'showWatched'), 'A check on posters of what you\'ve seen.'),
       tip(toggleRow('Unwatched counts', 'showUnwatchedCount'), 'How many episodes are left, on a show\'s or season\'s poster.'),
+      ...requestRows(),
     ] },
     { name: 'Title pages', icon: icons.page, blurb: 'What a movie\'s or show\'s page shows.', rows: () => [
       { heading: 'Ratings and awards' },
@@ -816,6 +820,54 @@ export function SettingsScreen() {
     };
     const s = pref('autoplay');
     return { label: 'Autoplay next episode', value: s ? 'After ' + s + ' seconds' : 'Off', run: () => move(1), adjust: move };
+  }
+
+  // Library → Requests (Seerr): as on Apple TV, plus Seerr's API key (the
+  // TV can't keep Seerr's sign-in cookie; plex/seerr.js).
+  function requestRows() {
+    const rows = [{ heading: 'Requests (Seerr)' },
+      tip({ label: 'Requests', value: pref('requests') ? 'On' : 'Off', run: () => { setPref('requests', !pref('requests')); seerr.reset(); build(); } },
+        'Request movies, shows and missing seasons through Seerr (Overseerr or Jellyseerr). Off keeps the address.')];
+    if (!pref('requests')) return rows;
+    rows.push(
+      tip(textRow('Seerr address', 'seerrUrl', 'http://seerr.home:5055', () => { seerr.reset(); checkSeerr(); }),
+        'Where Seerr is, such as http://seerr.home:5055. Each person requests as themselves, signed in with their Plex account.'),
+      tip(textRow('Seerr API key', 'seerrApiKey', 'Seerr → Settings → General → API Key', () => { seerr.reset(); checkSeerr(); }, true),
+        'From Seerr → Settings → General. The TV can\'t keep Seerr\'s sign-in, so requests go with the key, as the signed-in person.'),
+    );
+    if (!seerr.base()) return rows;
+    rows.push(
+      tip({ label: 'Signed in', value: seerrCheck || 'OK to check', run: checkSeerr }, 'Who Seerr knows you as. OK signs in again.'),
+      tip(toggleRow('Requests row on Home', 'seerrHomeRow'), 'What\'s been asked for and isn\'t here yet, with how far it has got.'),
+      tip(textRow('Sonarr address', 'sonarrUrl', 'Empty: from Seerr\'s settings', () => { seerr.resetSonarr(); checkSonarr(); }),
+        'Single episodes go to Sonarr (Seerr\'s admins only). Empty uses the address Seerr has; set one if the TV can\'t reach that.' + (sonarrCheck ? ' Now: ' + sonarrCheck + '.' : '')),
+    );
+    if (!seerrCheck) checkSeerr();
+    return rows;
+  }
+
+  function checkSeerr() {
+    seerrCheck = 'Asking Seerr…';
+    seerr.reset();
+    seerr.signIn().then(() => { const st = seerr.seerrState; seerrCheck = (st.userName || 'Yes') + (st.admin ? ' (admin)' : ''); checkSonarr(); },
+      e => { seerrCheck = e.message; }).then(() => { if (el.isConnected) build(); });
+  }
+
+  function checkSonarr() {
+    seerr.describeSonarr().then(v => { sonarrCheck = v; if (el.isConnected) build(); }, () => {});
+  }
+
+  // Typed with the on-screen keyboard; empty clears it. secret: shown cut short.
+  function textRow(label, key, placeholder, changed, secret = false) {
+    const v = String(pref(key) || '');
+    const shown = !v ? 'Not set' : secret ? v.slice(0, 4) + '…' + v.slice(-4) : v.length > 34 ? v.slice(0, 33) + '…' : v;
+    return { label, value: shown, run: async () => {
+      const text = await showPrompt({ title: label, value: v, placeholder });
+      if (text === null) return;
+      setPref(key, text || undefined);
+      if (changed) changed();
+      build();
+    } };
   }
 
   function toggleRow(label, key) {

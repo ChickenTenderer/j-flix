@@ -3,6 +3,7 @@ import { cachedHomeUsers, loadHomeUsers } from './homeUsers.js';
 import { WhosWatchingScreen } from './screens/whoswatching.js';
 import { DEV, DEV_HOST, DEV_PLEX_URL, VERSION } from './config.js';
 import * as router from './router.js';
+import * as seerr from './plex/seerr.js';
 import { isTizen, registerKeys } from './platform/tizen.js';
 import { session, reconnect, signOut } from './session.js';
 import { HomeScreen } from './screens/home.js';
@@ -16,7 +17,7 @@ import * as store from './util/store.js';
 import { applyTheme } from './ui/theme.js';
 import { warm as warmDiscover } from './plex/discover.js';
 import { readDeepLink } from './platform/preview.js';
-import { applyBadgeStyle, applyTextSize, pref } from './util/prefs.js';
+import { applyBadgeStyle, applyTextSize, pref, setPref } from './util/prefs.js';
 import { initScreensaver, wake, showScreensaver } from './ui/screensaver.js';
 import { W, H, SCALE, applyScreenSize } from './util/screen.js';
 import { themeState } from './ui/themeMusic.js';
@@ -136,7 +137,7 @@ export function boot() {
   applyBadgeStyle();
   applyTextSize();
   warmDiscover(); // plex.tv TLS takes seconds on the TV; open it early
-  if (DEV) window.__ss = { router, session, nav, showScreensaver, themeState, PlayerScreen };
+  if (DEV) window.__ss = { router, session, nav, showScreensaver, themeState, PlayerScreen, seerr, setPref };
   log('boot', VERSION, navigator.userAgent);
   registerKeys();
   // On the TV only needed for a smaller interface size.

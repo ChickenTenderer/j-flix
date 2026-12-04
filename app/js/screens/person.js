@@ -6,7 +6,8 @@ import { useAmbience } from '../ui/backdrop.js';
 import { Row } from '../ui/row.js';
 import { session } from '../session.js';
 import { person as fetchPerson, credits as fetchCredits } from '../plex/discover.js';
-import { openItem, itemMenu } from '../nav.js';
+import { openItem, itemMenu, openRequestTitle } from '../nav.js';
+import { enabled as seerrEnabled } from '../plex/seerr.js';
 import { error } from '../util/log.js';
 
 const ROWS_TOP = 560;
@@ -88,7 +89,8 @@ export function PersonScreen(person) {
       const sub = [role, m.year].filter(Boolean).join(' · ');
       const mine = byGuid[m.ratingKey];
       out.push(mine ? Object.assign({}, mine, { sub, mine: true })
-        : { type: m.type, title: m.title, year: m.year, thumb: m.thumb, ratingKey: 'discover:' + m.ratingKey, sub, remote: true });
+        : { type: m.type, title: m.title, year: m.year, thumb: m.thumb, art: m.art, summary: m.summary, guid: m.guid || 'plex://' + m.type + '/' + m.ratingKey,
+          ratingKey: 'discover:' + m.ratingKey, sub, remote: true });
     }));
     return out.sort((a, b) => (b.year || 0) - (a.year || 0));
   }
@@ -97,7 +99,8 @@ export function PersonScreen(person) {
     if (!items.length) return;
     const row = new Row({
       title, kind: 'poster', caption: true, items,
-      onSelect: it => { if (!it.remote) openItem(it); },
+      // Not in the library: its Seerr page, to request it (as on Apple TV).
+      onSelect: it => { if (!it.remote) openItem(it); else if (seerrEnabled()) openRequestTitle(it); },
     });
     // Rows are absolutely positioned: stack them by hand.
     row.top = rows.reduce((y, r) => y + r.height + 20, 0);
@@ -169,7 +172,7 @@ export function PersonScreen(person) {
         case 'left': if (row) row.move(-1); return true;
         case 'right': if (row) row.move(1); return true;
         case 'enter': if (row) row.select(); return true;
-        case 'menu': if (row) itemMenu(row.current()); return true;
+        case 'menu': if (row && row.current() && row.current().remote) { if (seerrEnabled()) openRequestTitle(row.current()); } else if (row) itemMenu(row.current()); return true;
         case 'back':
           if (row && (rowIndex > 0 || row.index > 0)) { rowIndex = 0; rows.forEach(r => r.focusIndex(0)); render(); return true; }
           return false;

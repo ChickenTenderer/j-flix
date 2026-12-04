@@ -15,6 +15,8 @@ import { DetailScreen } from './detail.js';
 import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
 import { missing as missingIn, merged } from '../plex/discover.js';
+import { enabled as seerrEnabled } from '../plex/seerr.js';
+import { openRequest, requestLabel } from '../ui/request.js';
 import { onTitleChange } from '../plex/events.js';
 import { hidesWatched, isWatched } from '../util/prefs.js';
 import { fixStills } from '../plex/stills.js';
@@ -110,6 +112,10 @@ export function SeasonScreen(initial) {
       const watched = season.leafCount && season.viewedLeafCount >= season.leafCount;
       add(watched ? icons.check : icons.uncheck, watched ? 'Watched' : 'Mark watched', toggleWatched);
     }
+    // Seerr: the missing season, or this season's missing episodes.
+    if (seerrEnabled() && (season.missing || gaps.length)) {
+      add(icons.plusCircle, reqLabel || 'Request', () => openRequest(season, refreshRequest));
+    }
     if (season.parentRatingKey) {
       add(icons.tv, 'Go to show', () => {
         // Back to the show page if that's where we came from, else open it.
@@ -136,15 +142,24 @@ export function SeasonScreen(initial) {
     grid.refresh();
   }
 
+  // The Request button's word once Seerr has it ("Waiting for approval").
+  let reqLabel = '';
+  function refreshRequest() {
+    if (!seerrEnabled() || !(season.missing || gaps.length)) return;
+    requestLabel(season).then(l => { if (alive && l !== reqLabel) { reqLabel = l; renderButtons(); } });
+  }
+
   // Discover's aired episodes the library hasn't, after the page shows.
   async function loadGaps() {
     const found = await missingIn(season, have()).catch(() => []);
     if (!alive || (!found.length && !gaps.length)) return;
+    if (found.length && !gaps.length) setTimeout(refreshRequest, 0);
     const at = zone === 'grid' ? grid.current() : null;
     gaps = found;
     showEpisodes();
     if (at) grid.focusIndex(Math.max(0, episodes.indexOf(at)));
     renderHeader();
+    renderButtons();
   }
 
   async function load() {

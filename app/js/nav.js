@@ -25,6 +25,9 @@ import { discoverId, onWatchlist, setWatchlisted, watchlist, exploreHubs } from 
 import { shelfFor, pinShelf, unpinShelf, forgetShelf, setShelfOnHome, renameShelf, inBar, onHome } from './util/shelves.js';
 import { showPrompt } from './ui/menu.js';
 import { editSmartCollection } from './ui/smartedit.js';
+import { enabled as seerrEnabled } from './plex/seerr.js';
+import { openRequest } from './ui/request.js';
+import { RequestTitleScreen } from './screens/requesttitle.js';
 
 const SHUFFLE_SIZE = 40;
 
@@ -34,6 +37,7 @@ const SHUFFLE_SIZE = 40;
 export const removedFromContinueWatching = new Set();
 
 export function openItem(item) {
+  if (item.seerr) { openRequestTitle(item); return; } // from Seerr (Requests row, Search): its page, with Request
   if (item.type === 'clip') { playItem(item); return; }
   if (item.type === 'collection') { openCollection(item); return; }
   if (item.type === 'playlist') { openPlaylist(item); return; }
@@ -41,7 +45,7 @@ export function openItem(item) {
 }
 
 export function playItem(item, opts) {
-  if (item.missing) { openItem(item); return; } // not in the library: its page, nothing to play
+  if (item.missing || item.seerr) { openItem(item); return; } // not in the library: its page, nothing to play
   if (item.type === 'collection') { playSaga(item); return; }
   if (item.type === 'show' || item.type === 'season') {
     // Play on a show means "the next episode"; the detail screen resolves it.
@@ -104,9 +108,9 @@ export function openWatchlist() {
     });
     const removeMenu = it => {
       const id = discoverId(it);
-      showMenu({ title: it.title, subtitle: 'Not in your library', items: [
+      showMenu({ title: it.title, subtitle: 'Not in your library', items: requestRows(it).concat([
         { icon: icons.bookmark, label: 'Remove from Watchlist', run: () => setWatchlisted(id, false).then(openWatchlistAgain, e => error('watchlist remove failed', e)) },
-      ] });
+      ]) });
     };
     return [
       { title: 'In your library', items: mine },
@@ -142,7 +146,8 @@ async function openRemote(it) {
     icon: icons.bookmark, label: 'Add to Watchlist',
     run: () => setWatchlisted(id, !on).catch(e => error('watchlist failed', e)),
   };
-  showMenu({ title: it.title, subtitle: (it.sub ? it.sub + '  ·  ' : '') + 'not in your library', items: id ? [wl] : [{ label: 'Nothing to do here', run: () => {} }] });
+  const rows = requestRows(it).concat(id ? [wl] : []);
+  showMenu({ title: it.title, subtitle: (it.sub ? it.sub + '  ·  ' : '') + 'not in your library', items: rows.length ? rows : [{ label: 'Nothing to do here', run: () => {} }] });
   if (id) onWatchlist(id).then(v => { on = v; relabel(wl, v ? 'Remove from Watchlist' : 'Add to Watchlist'); }, () => {});
 }
 
@@ -597,8 +602,29 @@ async function fixMatch(item, changed) {
 }
 
 // extra: items for the top of the menu (the detail page's audio and subtitles).
+// "Details and request" for a title that isn't in the library (none without
+// Seerr): its page as Seerr has it.
+function requestRows(it) {
+  return seerrEnabled() && (it.type === 'movie' || it.type === 'show') ? [{ icon: icons.info, label: 'Details and request', run: () => openRequestTitle(it) }] : [];
+}
+
+export function openRequestTitle(it) {
+  router.push(RequestTitleScreen(it, { openItem }));
+}
+
 export function itemMenu(item, { continueWatching = false, onPage = false, onChange, playlist = null, collection = null, extra = [] } = {}) {
   if (item && (item.type === 'collection' || item.type === 'playlist')) { shelfMenu(item, { onChange }); return; }
+  if (item && item.seerr) { openRequest(item); return; }
+  // A missing season or episode: its page, and Request… (as on Apple TV, never
+  // straight into Seerr: a long press mustn't ask for anything by itself).
+  if (item && item.missing && seerrEnabled() && (item.type === 'episode' || item.type === 'season')) {
+    const sub = item.type === 'episode' ? episodeLabel(item) + '  ' + (item.title || '') : item.title || '';
+    showMenu({ title: item.type === 'episode' ? item.grandparentTitle || '' : item.parentTitle || '', subtitle: sub + '  ·  not in your library', items: [
+      { icon: icons.info, label: item.type === 'episode' ? 'Go to episode' : 'Go to season', run: () => openItem(item) },
+      { icon: icons.plusCircle, label: 'Request…', run: () => openRequest(item, onChange) },
+    ] });
+    return;
+  }
   if (!item || item.remote || item.missing || item.type === 'person' || item.type === 'review') return;
   const server = session.server;
   const changed = () => { server.invalidate(); if (onChange) onChange(); };
@@ -676,6 +702,10 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   // item menu on (off by default), and only if the server allows it.
   if (isAdmin() && pref('allowDelete') && ['movie', 'episode', 'season', 'show'].indexOf(item.type) >= 0) {
     state.push({ icon: icons.close, label: 'Delete ' + item.type + '…', run: () => deleteMenu(item, { onPage, changed }) });
+  }
+  // Seerr: where it stands, and Request for what isn't here (a season or episode: its season).
+  if (seerrEnabled() && ['movie', 'show', 'season', 'episode'].indexOf(item.type) >= 0) {
+    state.push({ icon: icons.plusCircle, label: 'Request…', run: () => openRequest(item, onChange) });
   }
   // Open at once; the watchlist row says Add until plex.tv answers (Add is
   // idempotent, so acting on it early is harmless).

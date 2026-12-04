@@ -63,6 +63,11 @@ const DEFAULTS = {
   clockOnDetails: true,  // the clock on detail and season pages too (off: Home only)
   pickUserAtStart: false, // Plex Home: "Who's watching?" when the app starts (off: the last user)
   castShape: 'round',    // cast & crew photos: 'round' or 'rounded' (rounded square)
+  requests: true,       // Settings → Library → Requests: Seerr requests at all (the address is kept when off)
+  seerrUrl: '',         // Seerr (Overseerr / Jellyseerr), e.g. http://seerr.home:5055; empty: no requests
+  seerrApiKey: '',      // Seerr's API key: the TV can't keep Seerr's sign-in cookie, so calls carry the key and the person's Seerr id
+  seerrHomeRow: true,   // Home: a Requests row of what's asked for and not here yet
+  sonarrUrl: '',        // Sonarr for single episodes, when the address Seerr has for it doesn't work here; empty: found
   showExplore: true,     // Explore (Plex Discover suggestions) in the Home top bar
   audioChannels: 'original', // most audio channels sent to the TV: 'original', '6' (5.1) or '2' (stereo); more is converted
   osdSummary: 'off',     // the player's controls: the summary under the title: 'off', 'paused' (only while paused) or 'always'

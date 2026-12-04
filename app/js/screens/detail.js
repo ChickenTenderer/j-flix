@@ -13,6 +13,8 @@ import * as router from '../router.js';
 import { playItem, playEpisodes, openPerson, itemMenu, selectEpisode, addToPlaylistMenu, addToCollectionMenu, collectionTarget } from '../nav.js';
 import { isAdmin } from '../homeUsers.js';
 import { SeasonScreen } from './season.js';
+import { enabled as seerrEnabled } from '../plex/seerr.js';
+import { openRequest, requestLabel } from '../ui/request.js';
 import { warm as warmDiscover, discoverId, onWatchlist, setWatchlisted, cachedDetails, loadDetails, userReviews, reviewComments, activity as activityOf, missing as missingIn, merged } from '../plex/discover.js';
 import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
@@ -260,7 +262,23 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     return eps.find(e => e.viewOffset) || eps.find(e => !e.viewCount) || eps[0] || null;
   }
 
+  // The Request button and, once Seerr has it, its word ("Waiting for approval").
+  let reqLabel = '';
+  let reqFor = null;
+  function wantsRequest() {
+    if (!seerrEnabled()) return false;
+    if (item.type === 'episode') return !!item.missing;
+    return item.type === 'show' && (seasons.some(s => s.missing) || !!(episodes && episodes.items.some(e => e.missing)));
+  }
+  function refreshRequest() {
+    const it = item;
+    if (!wantsRequest() || it.type === 'show') return;
+    reqFor = it;
+    requestLabel(it).then(l => { if (alive && item === it && l !== reqLabel) { reqLabel = l; renderButtons(); } });
+  }
+
   function renderButtons() {
+    if (reqFor !== item) { reqLabel = ''; if (wantsRequest()) setTimeout(refreshRequest, 0); reqFor = item; }
     buttonsEl.innerHTML = '';
     buttons = [];
     const t = target();
@@ -310,6 +328,9 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     }
     const watched = isShowLike() ? item.viewedLeafCount >= item.leafCount : !!item.viewCount;
     if (!item.missing) add(watched ? icons.check : icons.uncheck, watched ? 'Watched' : 'Mark watched', toggleWatched);
+    // Seerr: a missing episode (its season, or alone through Sonarr), or a
+    // show with missing seasons or episodes.
+    if (wantsRequest()) add(icons.plusCircle, reqLabel || 'Request', () => openRequest(item, refreshRequest));
     if (item.type === 'episode' && item.grandparentRatingKey) {
       add(icons.tv, 'Go to show', () => router.push(DetailScreen({ ratingKey: item.grandparentRatingKey, type: 'show', title: item.grandparentTitle })));
     }
@@ -592,6 +613,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       episodes.items = merged(unseen((episodes.all || episodes.items).filter(e => !e.missing)), me);
       episodes.row.setItems(episodes.items, cur && cur.ratingKey);
     }
+    if (ms.length || me.length) renderButtons(); // Request
   }
 
   // An episode's page: the rest of its season as a row under the buttons,
@@ -634,7 +656,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
           if (!ep || ep.ratingKey === item.ratingKey) return;
           stripTimer = setTimeout(() => switchEpisode(ep), 350);
         },
-        onSelect: ep => { if (!ep.missing) playItem(ep, { offset: ep.viewOffset || 0 }); },
+        // OK on a missing one asks Seerr for it, as on Apple TV.
+        onSelect: ep => { if (!ep.missing) playItem(ep, { offset: ep.viewOffset || 0 }); else if (seerrEnabled()) openRequest(ep, refreshRequest); },
       });
       episodesWrap.appendChild(row.el);
       episodes = { row, items: kids };

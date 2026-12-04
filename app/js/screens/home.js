@@ -18,6 +18,7 @@ import * as icons from '../ui/icons.js';
 import { openItem, playItem, selectEpisode, openLibrary, openSearch, openSettings, openWatchlist, openExplore, openInsights, openHub, homeShuffle, itemMenu, removedFromContinueWatching, openShelf, openPlaylists, openAllCollections } from '../nav.js';
 import { shelves, barShelves, arrangeHubs, withShelfRows, shelvesVersion, slimHub } from '../util/shelves.js';
 import { smartRows, EARLY } from '../plex/smartrows.js';
+import { homeRow as seerrRow, onRowChange as onSeerrRow, ROW_ID as SEERR_ROW } from '../plex/seerr.js';
 import { arrangeNav, topBarVersion } from '../util/topbar.js';
 import { error, log } from '../util/log.js';
 import { onLibraryChange, onTitleChange } from '../plex/events.js';
@@ -83,6 +84,7 @@ export function HomeScreen() {
   let featuredPending = false; // a server pick on its way: the hero waits for it
   let homeSections = [];
   let dead = false;
+  const unwatchSeerr = onSeerrRow(() => { if (!dead) load(); }); // the Requests row came in or changed
   let slide = 0;
   let slideTimer = 0;
   let builtWith = prefsVersion();
@@ -401,9 +403,12 @@ export function HomeScreen() {
       const smart = smartRows(server, sections, () => { if (!dead) load(); });
       const early = smart.filter(hb => EARLY.indexOf(hb.hubIdentifier) >= 0);
       const late = smart.filter(hb => EARLY.indexOf(hb.hubIdentifier) < 0);
-      const shown = setHubs(arrangeHubs(withShelfRows(hubs, shelfHubs.concat(early)).concat(late)));
-      publishPreview(server, shown);
-      store.set('homeCache', { server: server.id, sections, hubs: shown.map(slimHub) });
+      // Seerr's Requests row (Settings → Library → Requests) goes with them.
+      const requests = seerrRow();
+      const shown = setHubs(arrangeHubs(withShelfRows(hubs, shelfHubs.concat(early, requests ? [requests] : [])).concat(late)));
+      const plain = shown.filter(hb => hb.hubIdentifier !== SEERR_ROW); // not cached: its tiles aren't Plex's
+      publishPreview(server, plain);
+      store.set('homeCache', { server: server.id, sections, hubs: plain.map(slimHub) });
     } catch (e) {
       error('home load failed', e);
       if (!rows.length) setText(empty, 'Couldn\'t load from ' + server.name + '. Press OK to retry.');
@@ -473,7 +478,7 @@ export function HomeScreen() {
   return {
     el,
     name: 'home',
-    destroy() { dead = true; clock.stop(); clearInterval(refreshTimer); clearInterval(slideTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchTitles(); hero.destroy(); },
+    destroy() { dead = true; unwatchSeerr(); clock.stop(); clearInterval(refreshTimer); clearInterval(slideTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchTitles(); hero.destroy(); },
     onHide() { visible = false; armSlides(); hero.stopTrailer(); },
     onShow() {
       visible = true;

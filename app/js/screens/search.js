@@ -1,5 +1,6 @@
 // Search across the server. Focusing the input brings up Samsung's on-screen
 // keyboard; results update as you type.
+import { enabled as seerrEnabled, search as seerrSearch } from '../plex/seerr.js';
 import { h, setText, setTransform } from '../util/dom.js';
 import { Row } from '../ui/row.js';
 import { session } from '../session.js';
@@ -17,7 +18,7 @@ const RECENT_MAX = 12;
 // shown when the box is empty, so the remote's keyboard isn't needed twice.
 const recentKey = () => 'recentSearch:' + ((session.user && session.user.uuid) || '');
 const KEEP = ['ratingKey', 'key', 'type', 'title', 'thumb', 'art', 'year', 'grandparentTitle', 'grandparentThumb',
-  'grandparentRatingKey', 'parentRatingKey', 'parentTitle', 'parentIndex', 'index', 'sub', 'tagKey', 'filter', 'viewCount', 'leafCount', 'viewedLeafCount'];
+  'grandparentRatingKey', 'parentRatingKey', 'parentTitle', 'parentIndex', 'index', 'sub', 'tagKey', 'filter', 'viewCount', 'leafCount', 'viewedLeafCount', 'seerr', 'remote', 'summary'];
 function remember(item) {
   const slim = {};
   KEEP.forEach(k => { if (item[k] != null) slim[k] = item[k]; });
@@ -52,10 +53,22 @@ export function SearchScreen() {
     if (q.length < 2) { setRows(recentHubs()); setText(status, ''); return; }
     setText(status, 'Searching…');
     try {
+      // Seerr (Settings → Library → Requests): what isn't in the library, as
+      // a last row once it answers.
+      const outside = seerrEnabled() ? seerrSearch(q).catch(() => []) : null;
       const hubs = await session.server.search(q);
       if (gen !== generation) return;
       setRows(hubs);
-      setText(status, hubs.length ? '' : 'Nothing found for “' + q + '”');
+      setText(status, hubs.length ? '' : outside ? 'Asking Seerr…' : 'Nothing found for “' + q + '”');
+      const more = outside ? await outside : [];
+      if (gen !== generation) return;
+      if (more.length) {
+        const at = rowIndex;
+        setRows(hubs.concat([{ title: 'Not in your library', type: 'mixed', Metadata: more, outside: true }]));
+        rowIndex = Math.min(at, rows.length - 1);
+        render();
+      }
+      setText(status, hubs.length || more.length ? '' : 'Nothing found for “' + q + '”');
     } catch (e) {
       error('search failed', e);
       setText(status, 'Search failed');
@@ -65,7 +78,8 @@ export function SearchScreen() {
   // Actors and directors in one People row after the titles, each person once
   // (in the shape the cast row uses, so the actor page opens as from a title).
   function withPeople(hubs) {
-    const titles = hubs.filter(hb => hb.type !== 'actor' && hb.type !== 'director');
+    const titles = hubs.filter(hb => hb.type !== 'actor' && hb.type !== 'director' && !hb.outside);
+    const outside = hubs.filter(hb => hb.outside); // Seerr's, after the titles and before People (as on Apple TV)
     const seen = new Set();
     const people = [];
     hubs.filter(hb => hb.type === 'actor' || hb.type === 'director').forEach(hb => {
@@ -77,7 +91,7 @@ export function SearchScreen() {
           ratingKey: 'person:' + p.id + ':' + role.toLowerCase() });
       });
     });
-    return people.length ? titles.concat([{ title: 'People', type: 'person', Metadata: people }]) : titles;
+    return titles.concat(outside, people.length ? [{ title: 'People', type: 'person', Metadata: people }] : []);
   }
 
   function recentHubs() {
