@@ -94,8 +94,8 @@ are the app's own code, rendered in headless Chrome.</sub>
 
 - **Tabs**, as Plex's own apps: **Recommended · Library · Collections · Genres** across
   the top, on one row with the library's buttons (◀▶ along it); switching keeps Back
-  going Home. Settings → Library → Opens on picks the first tab for movies and for TV
-  shows (Recommended unless changed).
+  going Home. Settings → Library picks the tab movies and TV shows open on
+  (Recommended unless changed).
 - **Recommended** laid out as Home: the focused title's logo, details, ratings and
   summary over its backdrop, the library's own rows under them.
 - **Grid or list view**, with adjustable columns and spacing.
@@ -144,7 +144,7 @@ are the app's own code, rendered in headless Chrome.</sub>
   own still from Plex Discover.
 - **Missing seasons and episodes:** aired ones that aren't in your library show greyed in
   their places (from Plex Discover), with their air dates and summaries. Turn it off in
-  Settings → Appearance.
+  Settings → Title pages.
 - **Actor pages** with photo, bio and filmography.
 - **Versions:** pick which file to play when there are several, each with its HDR or
   Dolby Vision and file size.
@@ -222,9 +222,12 @@ are the app's own code, rendered in headless Chrome.</sub>
 - **Non-admin users** can't sign out, change server or fix matches.
 - **Reset:** put every setting back to its default, or one user's top bar and Home rows
   (Settings → Account); sign-in, what you pinned, playlists and collections stay.
-- **Settings** in seven groups: Account, Theme, Appearance (size, clock, focus, posters,
-  title pages), Home (start, top bar, carousel, rows, what OK does), Library, Playback
-  (quality, picture and sound, skipping, up next) and Screensaver.
+- **Settings** grouped as on Apple TV: Account, Playback (video, audio, subtitles,
+  skipping, intro and credits marks, up next, when paused), Home, Library, Title pages,
+  Look and Screensaver, with a line saying what the focused setting does, a sample of
+  your subtitle look while you change it, and a list for Streaming quality.
+- **Switching user** starts afresh: nothing the last user saw (Velox's rows, the
+  carousel, cached details) shows for the next, so a kid's account sees only its own.
 
 ### On the TV
 
