@@ -13,10 +13,10 @@ import * as router from '../router.js';
 import { playItem, playEpisodes, openPerson, itemMenu, selectEpisode, addToPlaylistMenu, addToCollectionMenu, collectionTarget } from '../nav.js';
 import { isAdmin } from '../homeUsers.js';
 import { SeasonScreen } from './season.js';
-import { warm as warmDiscover, discoverId, onWatchlist, setWatchlisted, cachedDetails, loadDetails, userReviews, missing as missingIn, merged } from '../plex/discover.js';
+import { warm as warmDiscover, discoverId, onWatchlist, setWatchlisted, cachedDetails, loadDetails, userReviews, reviewComments, activity as activityOf, missing as missingIn, merged } from '../plex/discover.js';
 import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
-import { spoiler } from '../ui/tile.js';
+import { spoiler, ago } from '../ui/tile.js';
 import { showMenu } from '../ui/menu.js';
 import { pref } from '../util/prefs.js';
 import { H } from '../util/screen.js';
@@ -49,6 +49,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   reveal.innerHTML = icons.eyeOff;
   h('span', '', reveal).textContent = 'Reveal summary';
   const buttonsEl = h('div', 'detail-buttons', body);
+  // Who has been active with it, as one button (Plex's "Activity by you and …").
+  const activityEl = h('div', 'btn detail-activity', body);
   const seasonsEl = h('div', 'detail-seasons', body);
   const episodesWrap = h('div', 'detail-episodes', body);
   const castWrap = h('div', 'detail-cast', body);
@@ -77,6 +79,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   let plays = 0; // player runs seen at the last onShow
   let visible = false;
   let revealed = false; // Show summary pressed (spoilers hidden)
+  let acts = [];         // you and friends with this title (Plex's activity feed)
+  let actsFor = null;
 
   const isShowLike = () => item.type === 'show';
 
@@ -145,12 +149,98 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   // OK on a review card: the whole review.
+  // A Plex user's review comes with its comments under it.
   function openReview(r) {
-    setText(moreTitle, r.author + (r.critic ? '  ·  ' + r.source : ''));
+    setText(moreTitle, r.author + (r.critic ? '  ·  ' + r.source : r.date ? '  ·  ' + ago(r.date) : ''));
     moreText.innerHTML = '';
     const q = h('div', 'review', moreText);
     if (r.rating != null) h('div', 'review-stars', q).textContent = '★'.repeat(Math.floor(r.rating / 2)) + (r.rating % 2 ? '½' : '');
     h('div', 'review-text', q).textContent = '“' + r.text + '”';
+    if (r.reactions) h('div', 'review-by', q).textContent = '♥ ' + r.reactions;
+    moreText.scrollTop = 0;
+    more.classList.remove('hidden');
+    if (!r.comments) return;
+    h('div', 'side-heading', moreText).textContent = 'Comments (' + r.comments + ')';
+    const list = h('div', '', moreText);
+    setText(list, 'Loading…');
+    reviewComments(r).then(cs => {
+      if (!list.parentNode) return; // closed, or another opened
+      list.innerHTML = '';
+      if (!cs.length) { setText(list, 'Couldn\'t load them.'); return; }
+      cs.forEach(c => sideEntry(list, c.author, c.avatar, c.author, ago(c.date) + (c.reactions ? '   ·   ♥ ' + c.reactions : ''), c.text));
+    });
+  }
+
+  // An entry on a side page: a round picture (or initials), a line in bold,
+  // a dim line, and text under them.
+  function sideEntry(parent, name, avatar, head, dim, text) {
+    const e = h('div', 'side-entry', parent);
+    face(e, name, avatar, 'side-face');
+    const t = h('div', 'side-body', e);
+    h('div', 'side-head', t).textContent = head;
+    if (dim) h('div', 'side-dim', t).textContent = dim;
+    if (text) h('div', 'side-text', t).textContent = text;
+  }
+
+  function face(parent, name, avatar, cls) {
+    const f = h('div', cls, parent);
+    f.textContent = name.split(' ').slice(0, 2).map(w => w.charAt(0)).join('').toUpperCase();
+    if (avatar) {
+      const img = h('img', '', f);
+      img.alt = '';
+      img.onerror = () => { img.style.display = 'none'; };
+      img.src = avatar;
+    }
+    return f;
+  }
+
+  // --- Activity by you and friends ------------------------------------------
+  const me = n => {
+    const u = session.user || {};
+    return !!n && [u.username, u.title].some(x => x && x.toLowerCase() === n.toLowerCase());
+  };
+  // Each person once, in the feed's order.
+  function people() {
+    const seen = {};
+    return acts.filter(a => !seen[a.name] && (seen[a.name] = true));
+  }
+  // "you and anna", "you, anna and 2 more".
+  function names(list) {
+    const n = list.map(a => (me(a.name) ? 'you' : a.name));
+    n.sort((a, b) => (b === 'you') - (a === 'you'));
+    if (n.length <= 2) return n.join(' and ');
+    return n[0] + ', ' + n[1] + ' and ' + (n.length - 2) + ' more';
+  }
+  const hasActivity = () => acts.length > 0 && pref('showActivity') && item.type !== 'episode' && actsFor === item.ratingKey;
+
+  function renderActivity() {
+    activityEl.innerHTML = '';
+    activityEl.style.display = hasActivity() ? '' : 'none';
+    if (!hasActivity()) { if (zone === 'activity') zone = 'buttons'; return; }
+    const ps = people();
+    const faces = h('div', 'act-faces', activityEl);
+    ps.slice(0, 3).forEach(p => face(faces, p.name, p.avatar, 'act-face'));
+    h('span', '', activityEl).textContent = 'Activity by ' + names(ps);
+  }
+
+  function loadActivity() {
+    if (!pref('showActivity') || (item.type !== 'movie' && item.type !== 'show') || actsFor === item.ratingKey) return;
+    const key = item.ratingKey;
+    activityOf(item).then(a => {
+      if (!alive || item.ratingKey !== key) return;
+      acts = a;
+      actsFor = key;
+      renderActivity();
+      renderFocus();
+    }, () => {});
+  }
+
+  function openActivity() {
+    setText(moreTitle, 'Activity');
+    moreText.innerHTML = '';
+    const t = item.title || '';
+    acts.forEach(a => sideEntry(moreText, a.name, a.avatar, (me(a.name) ? 'You' : a.name) + (a.watched ? ' watched' : ' added to Watchlist'),
+      ago(a.date), t));
     moreText.scrollTop = 0;
     more.classList.remove('hidden');
   }
@@ -317,13 +407,14 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   function renderFocus() {
     toggleClass(reveal, 'focus', zone === 'summary');
+    toggleClass(activityEl, 'focus', zone === 'activity');
     buttons.forEach((b, i) => toggleClass(b.el, 'focus', zone === 'buttons' && i === buttonIndex));
     if (seasonRow) seasonRow.setActive(zone === 'seasons');
     if (episodes && episodes.row) episodes.row.setActive(zone === 'episodes');
     if (cast) cast.setActive(zone === 'cast');
     shelves.forEach((sh, i) => sh.row.setActive(zone === 'shelf' + i));
     setTransform(body, 'translateY(' + (-shiftFor(zone)) + 'px)');
-    toggleClass(el, 'shifted', zone !== 'buttons' && zone !== 'summary' && !(zone === 'episodes' && item.type === 'episode'));
+    toggleClass(el, 'shifted', zone !== 'buttons' && zone !== 'summary' && zone !== 'activity' && !(zone === 'episodes' && item.type === 'episode'));
   }
 
   // "4K · Dolby Vision · HEVC · MKV · 58.1 Mbps · 7.1 · 61.2 GB", plus the
@@ -361,7 +452,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   // Seasons slide up by SHIFT; the rows under them further, by however far
   // below the first row they sit.
   function shiftFor(z) {
-    if (z === 'buttons' || z === 'summary') return 0;
+    if (z === 'buttons' || z === 'summary' || z === 'activity') return 0;
     // An episode's strip: only as far up as it takes to show it whole.
     if (z === 'episodes' && item.type === 'episode') return Math.max(0, body.offsetTop + episodesWrap.offsetTop + episodes.row.height - (H - 70));
     const wrap = z === 'episodes' && seasonRow ? episodesWrap : z === 'cast' ? castWrap : z.indexOf('shelf') === 0 ? shelves[+z.slice(5)].wrap : null;
@@ -547,6 +638,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     revealed = false;
     renderHeader();
     renderCast();
+    renderActivity();
     renderButtons();
   }
 
@@ -571,6 +663,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       if (visible) playTheme(item);
       renderHeader();
       renderCast();
+      renderActivity();
+      loadActivity();
       // Extras, collections and related rows after the page has painted.
       setTimeout(() => { if (alive) loadShelves().catch(e => error('detail shelves failed', e)); }, 400);
       const wlId = item.type !== 'episode' && discoverId(item);
@@ -616,6 +710,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   if (item.title) renderHeader();
   renderButtons();
+  renderActivity();
   load();
 
   // Changed on the server (new artwork, a fixed match, edited details): the
@@ -630,6 +725,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   function moveZone(dir) {
     const order = ['buttons'];
+    if (hasActivity()) order.push('activity');
     if (seasonRow) order.push('seasons');
     if (episodes && episodes.row) order.push('episodes');
     if (cast && castWrap.style.display !== 'none') order.push('cast');
@@ -693,6 +789,9 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         if (action === 'left') { buttonIndex = Math.max(0, buttonIndex - 1); renderFocus(); return true; }
         if (action === 'right') { buttonIndex = Math.min(buttons.length - 1, buttonIndex + 1); renderFocus(); return true; }
         if (action === 'enter' && buttons[buttonIndex]) { buttons[buttonIndex].run(); return true; }
+      } else if (zone === 'activity') {
+        if (action === 'enter') { openActivity(); return true; }
+        if (action === 'left' || action === 'right') return true;
       } else if (zone === 'seasons') {
         if (action === 'left' || action === 'right') { seasonRow.move(action === 'right' ? 1 : -1); return true; }
         if (action === 'enter') { seasonRow.select(); return true; }

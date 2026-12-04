@@ -41,6 +41,7 @@ const DEFAULTS = {
   rewindSubs: true,     // player: with subtitles off, a rewind shows them until it's back where it was
   allowDelete: false,   // the admin's item menu: Delete…, files and all (nav.js)
   smartRows: true,      // Home: Velox's own rows (plex/smartrows.js)
+  showActivity: true,   // title pages: you and your friends who watched it or put it on their Watchlist (Plex's activity feed)
   showMissing: true,    // title pages: aired seasons and episodes the library hasn't, greyed in their places (from plex.tv)
   hideSpoilers: false,   // unwatched episodes: summaries hidden until revealed
   showWatched: true,     // check badge on watched items

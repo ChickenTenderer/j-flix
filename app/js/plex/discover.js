@@ -128,30 +128,62 @@ export function loadOscars(item) {
 }
 
 // --- Plex users' reviews (community.plex.tv) ---------------------------------
-// The newest public reviews of a title, as Plex Web's Ratings & Reviews row
-// shows them: [{ author, avatar, date, rating (0–10 or null), text, spoilers }].
+// Public reviews of a title in Plex's order (TOP: the most commented and
+// liked first), as Plex's apps show them: [{ author, avatar, date, rating
+// (0–10 or null), text, spoilers, id, comments, reactions }].
 const COMMUNITY = 'https://community.plex.tv/api';
-const REVIEWS_QUERY = 'query($id: ID!, $n: PaginationInt!) { metadataReviews(metadataID: $id, type: RECENT, first: $n) { nodes { ' +
-  '... on ActivityReview { date message rating hasSpoilers userV2 { username displayName avatar } } ' +
-  '... on ActivityWatchReview { date message rating hasSpoilers userV2 { username displayName avatar } } } } }';
+const REVIEWS_QUERY = 'query($id: ID!, $n: PaginationInt!) { metadataReviews(metadataID: $id, type: TOP, first: $n) { nodes { ' +
+  '... on ActivityReview { id date message rating hasSpoilers commentCount reactionsCount userV2 { username displayName avatar } } ' +
+  '... on ActivityWatchReview { id date message rating hasSpoilers commentCount reactionsCount userV2 { username displayName avatar } } } } }';
 const userReviewCache = new Map();
+const activityCache = new Map();
 
-export function userReviews(item, count = 20) {
+function community(query, variables) {
+  return fetch(COMMUNITY, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Plex-Token': session.token },
+    body: JSON.stringify({ query, variables }),
+  }).then(r => r.json()).then(json => json.data || {});
+}
+const userName = u => (u && (u.displayName || u.username)) || 'Plex user';
+const count = v => parseInt(v, 10) || 0; // reactionsCount comes as a string
+
+export function userReviews(item, n = 20) {
   const id = item.type === 'movie' || item.type === 'show' ? discoverId(item) : null;
   if (!id) return Promise.resolve([]);
   if (!userReviewCache.has(id)) {
-    userReviewCache.set(id, fetch(COMMUNITY, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Plex-Token': session.token },
-      body: JSON.stringify({ query: REVIEWS_QUERY, variables: { id, n: count } }),
-    }).then(r => r.json()).then(json => (((json.data || {}).metadataReviews || {}).nodes || [])
-      .filter(n => n && n.message)
-      .map(n => ({
-        author: (n.userV2 && (n.userV2.displayName || n.userV2.username)) || 'Plex user',
-        avatar: n.userV2 && n.userV2.avatar, date: n.date, rating: n.rating, text: n.message, spoilers: !!n.hasSpoilers,
+    userReviewCache.set(id, community(REVIEWS_QUERY, { id, n }).then(d => ((d.metadataReviews || {}).nodes || [])
+      .filter(r => r && r.message)
+      .map(r => ({
+        author: userName(r.userV2), avatar: r.userV2 && r.userV2.avatar, date: r.date, rating: r.rating, text: r.message,
+        spoilers: !!r.hasSpoilers, id: r.id, comments: count(r.commentCount), reactions: count(r.reactionsCount),
       })), () => { userReviewCache.delete(id); return []; }));
   }
   return userReviewCache.get(id);
+}
+
+// The comments under a review, oldest first: [{ author, avatar, date, text, reactions }].
+export function reviewComments(review) {
+  if (!review.id || !review.comments) return Promise.resolve([]);
+  return community('query($id: ID!) { activityComments(id: $id, first: 50) { nodes { id date message reactionsCount user { username displayName avatar } } } }', { id: review.id })
+    .then(d => ((d.activityComments || {}).nodes || []).filter(c => c && c.message)
+      .map(c => ({ author: userName(c.user), avatar: c.user && c.user.avatar, date: c.date, text: c.message, reactions: count(c.reactionsCount) })), () => []);
+}
+
+// You and your friends with a title: who watched it or put it on their
+// Watchlist, newest first (Settings → Title pages → Activity from you and
+// friends): [{ name, avatar, date, watched }].
+export function activity(item) {
+  const id = item.type === 'movie' || item.type === 'show' ? discoverId(item) : null;
+  if (!id) return Promise.resolve([]);
+  if (!activityCache.has(id)) {
+    activityCache.set(id, community('query($id: ID!) { activityFeed(first: 20, metadataID: $id) { nodes { __typename date userV2 { username displayName avatar } } } }', { id })
+      .then(d => ((d.activityFeed || {}).nodes || [])
+        .filter(a => a && (a.__typename === 'ActivityWatchHistory' || a.__typename === 'ActivityWatchlist'))
+        .map(a => ({ name: userName(a.userV2), avatar: a.userV2 && a.userV2.avatar, date: a.date, watched: a.__typename === 'ActivityWatchHistory' })),
+      () => { activityCache.delete(id); return []; }));
+  }
+  return activityCache.get(id);
 }
 
 // --- Missing seasons and episodes (Settings → Appearance → Missing seasons

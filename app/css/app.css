@@ -475,6 +475,22 @@ html.mono-ratings .rating-oscar svg { -webkit-filter: grayscale(1) brightness(1.
 .review-text { font: 400 28px/1.45 var(--body); }
 .review-icon { width: 30px; height: 30px; margin-right: 12px; vertical-align: -5px; }
 .review-by { margin-top: 6px; font: 500 22px var(--body); color: var(--dim); }
+.review-counts { margin-top: auto; padding-top: 8px; font: 500 19px var(--body); color: var(--dim); white-space: nowrap; }
+.review-counts:empty { display: none; }
+/* Title pages: "Activity by you and …" under the buttons, and its page. */
+.btn.detail-activity { display: flex; width: -webkit-fit-content; height: 64px; margin-top: 16px; padding: 0 28px 0 10px; font-size: 23px; }
+.act-faces { display: flex; margin-right: 16px; }
+.act-face, .side-face { position: relative; flex-shrink: 0; border-radius: 50%; overflow: hidden; background: rgba(var(--cream-rgb), 0.16); color: var(--cream); text-align: center; font-family: var(--body); font-weight: 700; }
+.act-face { width: 46px; height: 46px; line-height: 46px; font-size: 17px; margin-left: -14px; box-shadow: 0 0 0 3px rgba(var(--bg-rgb), 0.8); }
+.act-face:first-child { margin-left: 0; }
+.act-face img, .side-face img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.side-entry { display: flex; align-items: flex-start; padding: 20px 22px; margin-bottom: 16px; border-radius: 20px; background: rgba(var(--cream-rgb), 0.07); white-space: normal; }
+.side-face { width: 56px; height: 56px; line-height: 56px; font-size: 20px; margin-right: 20px; }
+.side-body { min-width: 0; }
+.side-head { font: 600 25px/1.3 var(--body); color: var(--cream); }
+.side-dim { margin-top: 4px; font: 500 20px/1.3 var(--body); color: var(--dim); }
+.side-text { margin-top: 8px; font: 400 23px/1.45 var(--body); color: rgba(var(--cream-rgb), 0.9); }
+.side-heading { margin: 10px 0 18px; font: 600 30px var(--display); color: var(--cream); white-space: normal; }
 .detail-more-hint { margin-top: 28px; font: 500 22px var(--body); color: var(--dim); }
 
 /* ---------- item menu ---------- */

@@ -16,7 +16,7 @@ if (saved) session.server = new Server(saved);
 
 export function signIn(token, user) {
   session.token = token;
-  session.user = { title: user.title || user.username, thumb: user.thumb, uuid: user.uuid };
+  session.user = { title: user.title || user.username, username: user.username, thumb: user.thumb, uuid: user.uuid };
   store.set('token', token);
   store.set('user', session.user);
 }

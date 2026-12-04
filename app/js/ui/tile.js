@@ -110,11 +110,12 @@ function reviewTile(el, frame, img, ph, badge, ep, bar, fill, size) {
   const when = h('div', 'review-when', who);
   const stars = h('div', 'review-stars', frame);
   const text = h('div', 'review-body', frame);
+  const counts = h('div', 'review-counts', frame);
   return { el, frame, img: face, ph, badge, ep, bar, fill, cap: null, sub: null, text, kind: 'review', size, pic: size, item: null, gen: -1,
-    review: { face, name, when, stars, text } };
+    review: { face, name, when, stars, text, counts } };
 }
 
-function ago(iso) {
+export function ago(iso) {
   const t = Date.parse(iso);
   if (!t) return '';
   const days = Math.floor((Date.now() - t) / 86400000);
@@ -125,7 +126,7 @@ function ago(iso) {
 
 function fillReview(tile, item) {
   const r = tile.review;
-  if (!item) { setText(r.name, ''); setText(r.when, ''); setText(r.stars, ''); setText(r.text, ''); load(r.face, ''); return; }
+  if (!item) { setText(r.name, ''); setText(r.when, ''); setText(r.stars, ''); setText(r.text, ''); setText(r.counts, ''); load(r.face, ''); return; }
   load(r.face, item.critic ? 'img/ratings/' + (item.fresh === false ? 'rtRotten' : 'rtFresh') + '.png' : item.avatar || '');
   toggleClass(r.face, 'critic', !!item.critic);
   setText(r.name, item.author);
@@ -134,6 +135,8 @@ function fillReview(tile, item) {
   setText(r.stars, n == null ? '' : '★'.repeat(Math.floor(n)) + (n % 1 ? '½' : '') + '☆'.repeat(5 - Math.ceil(n)));
   setText(r.text, item.spoilers ? 'Contains spoilers. OK to read it.' : item.text);
   toggleClass(r.text, 'spoilers', !!item.spoilers);
+  // Plex's counts: comments and likes.
+  setText(r.counts, [item.comments ? item.comments + (item.comments === 1 ? ' comment' : ' comments') : '', item.reactions ? '♥ ' + item.reactions : ''].filter(Boolean).join('   ·   '));
 }
 
 export function fillTile(tile, item) {
