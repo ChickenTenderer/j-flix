@@ -15,7 +15,7 @@ import { QUALITIES, qualityLabel } from '../util/quality.js';
 import * as store from '../util/store.js';
 import { accentName, nextAccent, accents, setAccent, accentIndex, THEMES, ROLES, themeId, themeIds, themeName, setTheme, customTheme, setCustomColor, copyIntoCustom, ambientOn, setAmbient, toHsb, fromHsb } from '../ui/theme.js';
 import { useAmbience } from '../ui/backdrop.js';
-import { republishPreview } from '../platform/preview.js';
+import { republishPreview, previewChoices, PREVIEW_MAX } from '../platform/preview.js';
 import { showMenu, showPrompt } from '../ui/menu.js';
 import { UI_SIZES } from '../util/screen.js';
 import { showScreensaver } from '../ui/screensaver.js';
@@ -175,6 +175,8 @@ export function SettingsScreen() {
       tip({ label: 'Velox tiles', value: pref('previewTiles') === 'poster' ? 'Posters' : 'Wide',
         run: () => { setPref('previewTiles', pref('previewTiles') === 'poster' ? 'wide' : 'poster'); republishPreview(); build(); } },
       'The tiles above Velox in the TV\'s home bar.'),
+      tip({ label: 'Rows in the home bar', value: previewRowsLabel(), run: pickPreviewRows },
+        'Which of Home\'s rows show in the TV\'s home bar, up to ' + PREVIEW_MAX + '. Plex\'s rows stay up to date there even with Velox closed.'),
     ] },
     { name: 'Library', icon: icons.books, blurb: 'How libraries open and look, and watched titles.', rows: () => [
       { heading: 'Opening and layout' },
@@ -492,6 +494,29 @@ export function SettingsScreen() {
   // into Home rows (or back).
   let hubList = null;
   let extraList = null;
+  // Home → Rows in the home bar: ticks over Home's rows (as Home last showed them).
+  function previewRowsLabel() {
+    const on = previewChoices().filter(c => c.on).map(c => c.title);
+    return on.length ? on.join(', ') : 'None';
+  }
+  function pickPreviewRows() {
+    const choices = previewChoices();
+    if (!choices.length) { showMenu({ title: 'Rows in the home bar', subtitle: 'Open Home once first, so Velox knows its rows.', items: [{ icon: icons.check, label: 'OK', run: () => {} }] }); return; }
+    const items = choices.map(c => {
+      const it = { label: c.title, on: c.on, stay: true, run: () => {
+        if (!it.on && items.filter(x => x.on).length >= PREVIEW_MAX) return; // full
+        it.on = !it.on;
+      } };
+      return it;
+    });
+    showMenu({ title: 'Rows in the home bar', subtitle: 'Up to ' + PREVIEW_MAX + ', in Home\'s order', items, oneLine: true,
+      onClose: () => {
+        setPref('previewRows', choices.filter((c, i) => items[i].on).map(c => c.id));
+        republishPreview();
+        if (el.isConnected) build();
+      } });
+  }
+
   function rowsLabel() {
     const r = homeRows();
     if (!r.order.length && !r.hidden.length) return 'As Plex orders them';

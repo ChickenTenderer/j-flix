@@ -4,6 +4,7 @@
 import { isTizen } from './tizen.js';
 import { log, warn } from '../util/log.js';
 import { pref } from '../util/prefs.js';
+import { DEV, DEV_HOST } from '../config.js';
 
 const SERVICE = 'VeloxApp01.preview';
 const TILES = 12;
@@ -28,22 +29,45 @@ function tile(server, item, play, poster) {
   };
 }
 
-// hubs: Plex's home hubs, as Home loads them.
+const resumable = hb => /continue|ondeck/i.test(hb.hubIdentifier);
+const usable = hb => hb.Metadata && hb.Metadata.some(m => m.ratingKey && !m.seerr);
+export const PREVIEW_MAX = 5;
+
+// Settings → Home → Rows in the home bar: Home's rows by id, in Home's
+// order. Not chosen yet: Continue Watching and the recently added films and
+// shows, as before.
+function chosen(hubs) {
+  const ids = pref('previewRows');
+  if (Array.isArray(ids)) return hubs.filter(hb => ids.indexOf(hb.hubIdentifier) >= 0 && usable(hb)).slice(0, PREVIEW_MAX);
+  const pick = re => hubs.find(hb => re.test(hb.hubIdentifier) && usable(hb));
+  return [pick(/continue/) || pick(/ondeck/), pick(/movies?\.recent/), pick(/(tv|television|shows?)\.recent/)].filter(Boolean);
+}
+
+// The rows that can go in the home bar (Home's, as last shown): [{ id, title, on }].
+export function previewChoices() {
+  const hubs = last ? last[1].filter(usable) : [];
+  const on = chosen(hubs);
+  return hubs.map(hb => ({ id: hb.hubIdentifier, title: hb.title, on: on.indexOf(hb) >= 0 }));
+}
+
+// hubs: Home's rows, as Home shows them.
 export function publishPreview(server, hubs) {
   last = [server, hubs];
   if (!isTizen) return;
   const poster = pref('previewTiles') === 'poster';
-  const pick = re => hubs.find(h => re.test(h.hubIdentifier) && h.Metadata && h.Metadata.length);
-  const sections = [
-    [pick(/continue/) || pick(/ondeck/), 'Continue Watching', true],
-    [pick(/movies?\.recent/), 'Recently Added Movies', false],
-    [pick(/(tv|television|shows?)\.recent/), 'Recently Added TV', false],
-  ].filter(s => s[0]).map(([hub, title, play]) => ({
-    title,
-    tiles: hub.Metadata.slice(0, TILES).map(it => tile(server, it, play, poster)),
+  const sections = chosen(hubs).map(hub => ({
+    title: hub.title,
+    tiles: hub.Metadata.filter(m => m.ratingKey && !m.seerr).slice(0, TILES).map(it => tile(server, it, resumable(hub), poster)),
   }));
   if (!sections.length) return;
-  send(JSON.stringify({ sections }), sections);
+  // What the service needs to fetch the same rows again by itself when the
+  // TV starts it (Velox focused in the home bar) with Velox closed: Plex's
+  // rows have a key; Velox's own rows don't and keep their last tiles.
+  const recipe = {
+    uri: server.uri, token: server.token, poster, devLog: DEV && DEV_HOST ? 'http://' + DEV_HOST + '/log' : '',
+    sections: chosen(hubs).map(hub => ({ title: hub.title, key: hub.key && !/^shelf:|^velox\./.test(hub.hubIdentifier) ? hub.key : '', play: resumable(hub) })),
+  };
+  send(JSON.stringify({ sections }), sections, false, JSON.stringify(recipe));
 }
 
 // The service is a single instance: starting it while it is still handling the
@@ -56,8 +80,8 @@ let published = '';   // what the service last accepted
 const REPLY_TIMEOUT = 20000;
 const RETRY_DELAY = 15000;
 
-function send(json, sections, retried) {
-  if (inFlight) { pending = [json, sections]; return; }
+function send(json, sections, retried, recipe) {
+  if (inFlight) { pending = [json, sections, recipe]; return; }
   if (json === published) return;
   inFlight = true;
   let done = false;
@@ -69,12 +93,12 @@ function send(json, sections, retried) {
     if (ok) published = json;
     const next = pending;
     pending = null;
-    if (next) send(next[0], next[1]);
-    else if (!ok && !retried) setTimeout(() => send(json, sections, true), RETRY_DELAY);
+    if (next) send(next[0], next[1], false, next[2]);
+    else if (!ok && !retried) setTimeout(() => send(json, sections, true, recipe), RETRY_DELAY);
   };
   const guard = setTimeout(() => { warn('preview service did not reply'); finish(false); }, REPLY_TIMEOUT);
   try {
-    const data = [new tizen.ApplicationControlData('preview', [json])];
+    const data = [new tizen.ApplicationControlData('preview', [json])].concat(recipe ? [new tizen.ApplicationControlData('recipe', [recipe])] : []);
     const ctl = new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/pick', null, null, null, data);
     tizen.application.launchAppControl(ctl, SERVICE,
       () => {},
