@@ -24,6 +24,7 @@ import { shelves, barShelves, homeRows, setHomeRows, arrangeHubs, withShelfRows,
 import * as icons from '../ui/icons.js';
 import { SUB_SIZES, SUB_COLOURS, SUB_POSITIONS, SUB_BACKS, SUB_FONTS, SUB_WEIGHTS, loadSubStyle, saveSubStyle } from '../player/substyle.js';
 import { topBar, setTopBar, arrangeNav, NAV_ICONS, UNHIDEABLE } from '../util/topbar.js';
+import { smartRowList, EARLY } from '../plex/smartrows.js';
 import { LANGUAGES, languageName, audioChoices, subtitleChoices, libraryRule, setLibraryRule } from '../player/tracks.js';
 
 const SKIPS = { button: 'Show a button', auto: 'Skip automatically', off: 'Off' };
@@ -122,6 +123,8 @@ export function SettingsScreen() {
       ...(pref('heroCarousel') ? [cycleRow('Carousel shows', 'carouselSource', CAROUSEL_SOURCES)] : []),
       { heading: 'Rows' },
       { label: 'Rows on Home', value: rowsLabel(), run: () => editRows() },
+      { label: 'Velox rows', value: pref('smartRows') ? 'Top 10 this week, Because you watched, moods, film series' : 'Off',
+        run: () => { setPref('smartRows', !pref('smartRows')); build(); } },
       toggleRow('Hide watched on Home', 'homeHideWatched'),
       refreshRow(),
       { heading: 'Pressing OK' },
@@ -384,7 +387,10 @@ export function SettingsScreen() {
     const onRows = shelves().filter(sh => sh.onHome).map(rowOf);
     const offRows = extraList.filter(x => !onRows.some(r => r.shelf.ratingKey === String(x.item.ratingKey)))
       .map(x => ({ hubIdentifier: 'shelf:' + x.item.ratingKey, title: x.item.title, note: x.note, item: x.item, off: true }));
-    const list = arrangeHubs(withShelfRows(hubList, onRows), { keepHidden: true }).concat(offRows);
+    const smart = pref('smartRows') ? smartRowList(session.server) : [];
+    const early = smart.filter(x => EARLY.indexOf(x.hubIdentifier) >= 0);
+    const late = smart.filter(x => EARLY.indexOf(x.hubIdentifier) < 0);
+    const list = arrangeHubs(withShelfRows(hubList, onRows.concat(early)).concat(late), { keepHidden: true }).concat(offRows);
     if (typeof focus === 'string') focus = Math.max(0, list.findIndex(x => x.hubIdentifier === focus));
     const ids = list.map(x => x.hubIdentifier);
     let menu = null;

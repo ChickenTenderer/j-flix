@@ -81,6 +81,9 @@ are the app's own code, rendered in headless Chrome.</sub>
 - **Search** finds titles, actors and directors, and keeps what you opened from it.
 - **Start in** Home, Explore or any library.
 - **Stays fresh:** new media appears without restarting the app.
+- **Velox rows:** Top 10 on your server this week, Because you watched…, two mood rows
+  that change each time (Feel-Good Comedies, Dark Sci-Fi…), Waiting on Your Shelf, and
+  Film series, where Play starts the saga from the first film you haven't seen.
 - **Your own rows:** each user can hide Home rows, put them in their own order, and
   turn their playlists and the collections into rows.
 - **Your own top bar:** each user can reorder the libraries, pinned items and icons (and the

@@ -38,6 +38,7 @@ const DEFAULTS = {
   episodeArt: 'series',  // episodes in poster rows: 'series' poster, 'season' poster or 'thumb' (wide rows with the episode's own picture)
   showEpisodeNumber: true, // "S1 · E2" chip on episode tiles
   preferredLanguage: 'eng', // Settings → Playback → Audio and subtitles: the language the library rules mean (player/tracks.js)
+  smartRows: true,      // Home: Velox's own rows (plex/smartrows.js)
   showMissing: true,    // title pages: aired seasons and episodes the library hasn't, greyed in their places (from plex.tv)
   hideSpoilers: false,   // unwatched episodes: summaries hidden until revealed
   showWatched: true,     // check badge on watched items

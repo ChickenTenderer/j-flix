@@ -15,7 +15,8 @@ import * as store from '../util/store.js';
 import { pref, shuffleShows, prefsVersion } from '../util/prefs.js';
 import * as icons from '../ui/icons.js';
 import { openItem, playItem, selectEpisode, openLibrary, openSearch, openSettings, openWatchlist, openExplore, openHub, homeShuffle, itemMenu, removedFromContinueWatching, openShelf, openPlaylists, openAllCollections } from '../nav.js';
-import { shelves, barShelves, arrangeHubs, withShelfRows, shelvesVersion } from '../util/shelves.js';
+import { shelves, barShelves, arrangeHubs, withShelfRows, shelvesVersion, slimHub } from '../util/shelves.js';
+import { smartRows, EARLY } from '../plex/smartrows.js';
 import { arrangeNav, topBarVersion } from '../util/topbar.js';
 import { error, log } from '../util/log.js';
 import { onLibraryChange } from '../plex/events.js';
@@ -24,23 +25,6 @@ import { showMenu } from '../ui/menu.js';
 
 const ROWS_TOP = 600;
 const NAV_PAD = 80; // wider than the 64px edge fade in app.css
-
-function slimHub(hub) {
-  // Keep the cache small: only fields the home screen renders.
-  const keep = ['ratingKey', 'key', 'type', 'title', 'grandparentTitle', 'parentTitle', 'year', 'thumb', 'art',
-    'grandparentThumb', 'grandparentArt', 'parentThumb', 'index', 'parentIndex', 'duration', 'viewOffset',
-    'viewCount', 'leafCount', 'viewedLeafCount', 'childCount', 'contentRating', 'audienceRating', 'summary',
-    'rating', 'ratingImage', 'audienceRatingImage',
-    'originallyAvailableAt', 'UltraBlurColors', 'grandparentRatingKey', 'parentRatingKey', 'Image', 'guid'];
-  return {
-    hubIdentifier: hub.hubIdentifier, title: hub.title, type: hub.type, key: hub.key, more: hub.more,
-    Metadata: hub.Metadata.map(m => {
-      const o = {};
-      for (const k of keep) if (m[k] !== undefined) o[k] = m[k];
-      return o;
-    }),
-  };
-}
 
 export function heroArtPath(item) {
   if (item.type === 'episode' || item.type === 'season') return item.grandparentArt || item.art;
@@ -394,7 +378,13 @@ export function HomeScreen() {
       store.set('collectionSections:' + me, collectionSections.length ? collectionSections : undefined);
       buildNav(sections);
       // Settings → Home → Rows: this user's order and hidden rows.
-      const shown = setHubs(arrangeHubs(withShelfRows(hubs, shelfHubs)));
+      // Velox's own rows (Settings → Home → Velox rows): Top 10 and Because
+      // you watched after Continue Watching and the pinned rows, the moods and
+      // film series at the end. Made in the background; Home loads again then.
+      const smart = smartRows(server, sections, () => { if (!dead) load(); });
+      const early = smart.filter(hb => EARLY.indexOf(hb.hubIdentifier) >= 0);
+      const late = smart.filter(hb => EARLY.indexOf(hb.hubIdentifier) < 0);
+      const shown = setHubs(arrangeHubs(withShelfRows(hubs, shelfHubs.concat(early)).concat(late)));
       publishPreview(server, shown);
       store.set('homeCache', { server: server.id, sections, hubs: shown.map(slimHub) });
     } catch (e) {

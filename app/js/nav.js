@@ -40,6 +40,7 @@ export function openItem(item) {
 
 export function playItem(item, opts) {
   if (item.missing) { openItem(item); return; } // not in the library: its page, nothing to play
+  if (item.type === 'collection') { playSaga(item); return; }
   if (item.type === 'show' || item.type === 'season') {
     // Play on a show means "the next episode"; the detail screen resolves it.
     router.push(DetailScreen(item, { autoplay: true }));
@@ -219,6 +220,24 @@ export async function shuffle({ sections = [], collection = null, total = 0, unw
   }
   picks = picks.filter(m => m.type === 'movie' && !(unwatched && m.viewCount));
   if (picks.length) playItem(picks[0], { offset: 0, queue: picks.slice(1) });
+}
+
+// A film series (a collection) in order of release: from the one part-
+// watched, else the first not yet seen, the rest queued after it.
+export async function playSaga(collection) {
+  let films = [];
+  try {
+    films = (await session.server.page('/library/collections/' + collection.ratingKey + '/children', 0, 100)).items;
+  } catch (e) {
+    error('film series failed', e);
+    return;
+  }
+  const date = m => m.originallyAvailableAt || String(m.year || 0);
+  films = films.filter(m => m.type === 'movie').sort((a, b) => (date(a) < date(b) ? -1 : date(a) > date(b) ? 1 : 0));
+  if (!films.length) return;
+  let at = films.findIndex(m => m.viewOffset);
+  if (at < 0) at = Math.max(0, films.findIndex(m => !m.viewCount));
+  playItem(films[at], { offset: films[at].viewOffset || 0, queue: films.slice(at + 1) });
 }
 
 // A show's or season's episodes, in order or shuffled, played back to back.

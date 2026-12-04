@@ -137,3 +137,22 @@ export function arrangeHubs(hubs, { keepHidden = false } = {}) {
   });
   return shown.slice().sort((a, b) => rank.get(a) - rank.get(b));
 }
+
+// A hub with only the fields Home renders (Home's cache, Velox rows' cache).
+export function slimHub(hub) {
+  // Keep the cache small: only fields the home screen renders.
+  const keep = ['ratingKey', 'key', 'type', 'title', 'grandparentTitle', 'parentTitle', 'year', 'thumb', 'art',
+    'grandparentThumb', 'grandparentArt', 'parentThumb', 'index', 'parentIndex', 'duration', 'viewOffset',
+    'viewCount', 'leafCount', 'viewedLeafCount', 'childCount', 'contentRating', 'audienceRating', 'summary',
+    'rating', 'ratingImage', 'audienceRatingImage',
+    'originallyAvailableAt', 'UltraBlurColors', 'grandparentRatingKey', 'parentRatingKey', 'Image', 'guid',
+    'librarySectionID', 'subtype', 'editionTitle'];
+  return {
+    hubIdentifier: hub.hubIdentifier, title: hub.title, type: hub.type, key: hub.key, more: hub.more,
+    Metadata: hub.Metadata.map(m => {
+      const o = {};
+      for (const k of keep) if (m[k] !== undefined) o[k] = m[k];
+      return o;
+    }),
+  };
+}
