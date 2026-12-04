@@ -6,6 +6,7 @@ import { pickCarousel } from '../ui/carousel.js';
 import { addClock } from '../ui/clock.js';
 import { showLogo } from '../ui/logo.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
+import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
 import { session } from '../session.js';
 import { metaLine } from '../util/format.js';
 import { spoiler } from '../ui/tile.js';
@@ -67,8 +68,9 @@ export function HomeScreen() {
   const heroPlayLabel = h('span', '', heroPlay);
   const heroDots = h('div', 'hero-dots', info);
 
+  // The whole screen: rows above the focused one go on up past its details
+  // and off the top (ui/stepinfo.js), not cut off under them.
   const rowsClip = h('div', 'home-rows', el);
-  rowsClip.style.top = ROWS_TOP + 'px';
   const track = h('div', 'rows-track', rowsClip);
   const empty = h('div', 'home-empty', el);
 
@@ -208,9 +210,17 @@ export function HomeScreen() {
       server.seasonSummary(item).then(text => { if (heroItem === item) setText(heroSummary, text); });
     }
     toggleClass(heroSummaryWrap, 'spoiler', spoiler(item) && !!item.summary); // blurred; the episode page can reveal it
-    ambience.set(item.UltraBlurColors);
+    // The backdrop and colours once the rows have landed (a step between
+    // rows: ui/stepinfo.js).
     clearTimeout(artTimer);
-    artTimer = setTimeout(() => hero.set(server.image(heroArtPath(item), 1344, 756)), isFast() ? 350 : 120);
+    const stepping = stepLeft();
+    if (stepping) hero.set(''); // the old picture goes as the rows move; the colour stays
+    const url = server.image(heroArtPath(item), 1344, 756);
+    if (stepping) new Image().src = url; // fetched while the rows move, ready when they land
+    artTimer = setTimeout(() => {
+      ambience.set(item.UltraBlurColors);
+      hero.set(url);
+    }, Math.max(isFast() ? 350 : 120, stepping));
     hero.playTrailer(visible && zone === 'rows' ? item : null);
   }
 
@@ -273,17 +283,19 @@ export function HomeScreen() {
     let y = 0;
     rows.forEach(r => {
       offsets.push(y);
-      setTransform(r.el, 'translateY(' + y + 'px)');
       y += r.height;
     });
   }
 
+  // Rows above the focused one stand the details' height higher; the track
+  // puts the focused row at ROWS_TOP.
   function renderRows() {
     rows.forEach((r, i) => {
       r.setActive(zone === 'rows' && i === rowIndex);
       toggleClass(r.el, 'above', i < rowIndex);
+      setTransform(r.el, 'translateY(' + ((offsets[i] || 0) - (i < rowIndex ? DETAILS_H : 0)) + 'px)');
     });
-    setTransform(track, 'translateY(' + (-(offsets[rowIndex] || 0)) + 'px)');
+    setTransform(track, 'translateY(' + (ROWS_TOP - (offsets[rowIndex] || 0)) + 'px)');
   }
 
   let hideWatched = pref('hideWatched') !== 'off';
@@ -521,9 +533,11 @@ export function HomeScreen() {
         case 'right': row.move(1); return true;
         case 'up':
           if (rowIndex === 0) { setZone(heroOn() ? 'hero' : 'nav'); return true; }
+          // The old details tuck down behind their row; the new come down with theirs.
+          stepDetails(info, rows[rowIndex - 1].height, -(rows[rowIndex - 1].height + DETAILS_H));
           rowIndex--; renderRows(); onFocusItem(rows[rowIndex].shown()); return true;
         case 'down':
-          if (rowIndex < rows.length - 1) { rowIndex++; renderRows(); onFocusItem(rows[rowIndex].shown()); }
+          if (rowIndex < rows.length - 1) { stepDetails(info, -(row.height + DETAILS_H), row.height); rowIndex++; renderRows(); onFocusItem(rows[rowIndex].shown()); }
           return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': if (row.current()) playItem(row.current()); return true;

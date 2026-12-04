@@ -47,6 +47,7 @@
   --dim: rgba(var(--cream-rgb), 0.62);
   --faint: rgba(var(--cream-rgb), 0.10);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --step: 450ms; --step-ease: cubic-bezier(0.45, 0, 0.2, 1); /* Home's rows stepping (ui/stepinfo.js): eases in and out */
   --display: 'PlexCircular', 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen-Sans, Ubuntu, Cantarell, 'Helvetica Neue', sans-serif;
   --body: 'Inter', 'SamsungOneUI', sans-serif;
 }
@@ -123,6 +124,7 @@ html.playing .ambience { display: none; }
   transition: opacity 600ms ease; will-change: opacity;
 }
 .hero-img.on { opacity: 1; }
+.hero-art.clearing .hero-img { transition-duration: 200ms; }
 /* Trailers on Home (ui/trailer.js): the video plain under the backdrop, whose
    picture fades away to show it. No opacity, mask or transform on the video. */
 .hero-trailer-clip, .trailer-edges { position: absolute; left: calc(var(--W) - 1344px); top: 0; width: 1344px; height: 756px; }
@@ -208,6 +210,9 @@ html.playing .ambience { display: none; }
   max-height: calc(105px * var(--ts, 1));
 }
 .home.in-nav .hero-info { opacity: 0.5; }
+/* Stepping between rows (ui/stepinfo.js): the details move with their row. */
+.hero-info.info-step, .info-ghost { transition: transform var(--step) var(--step-ease), opacity var(--step) ease; }
+.info-ghost { pointer-events: none; }
 /* The carousel's theme ("Thriller night"), over the title while the hero has focus. */
 .hero-eyebrow { display: none; }
 .home.in-hero .hero-eyebrow:not(:empty) { display: block; margin-bottom: 14px; font: 700 24px var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
@@ -228,12 +233,16 @@ html.playing .ambience { display: none; }
 .hero-dots i.on { width: 36px; background: var(--cream); }
 .home-rows { transition: transform 300ms var(--ease); }
 .home.in-hero .home-rows { transform: translateY(190px); }
-.home-rows { position: absolute; left: 0; width: var(--W); bottom: 0; overflow: hidden; }
+.home-rows { position: absolute; left: 0; top: 0; width: var(--W); bottom: 0; overflow: hidden; }
+/* Rows above the focused one glide up past its details and fade (ui/stepinfo.js). */
+.home .row, .rows-hero .row { transition: transform var(--step) var(--step-ease), opacity var(--step) ease; }
+.rows-hero .rows-body { transition: transform var(--step) var(--step-ease); } /* with the rows and details */
+html.fast .home .row, html.fast .rows-hero .row, html.no-anim .home .row, html.no-anim .rows-hero .row { transition: none; }
 .home-empty { position: absolute; left: 96px; top: 660px; font: 500 28px var(--body); color: var(--dim); }
 
 .rows-track {
   position: absolute; top: 0; left: 0; width: var(--W);
-  will-change: transform; transition: transform 300ms var(--ease);
+  will-change: transform; transition: transform var(--step) var(--step-ease);
 }
 
 /* ---------- rows + tiles ---------- */
@@ -245,6 +254,7 @@ html.playing .ambience { display: none; }
 }
 .row:not(.active) { opacity: 0.5; }
 .row.above { opacity: 0; }
+.home .row.above, .rows-hero .row.above { opacity: 0.5; } /* they slide on up and off the top, as on Apple TV */
 .row-title {
   height: 52px; margin-left: 96px;
   font: 600 30px/52px var(--display); color: var(--cream);

@@ -77,6 +77,10 @@ are the app's own code, rendered in headless Chrome.</sub>
   - random movies, shows or episodes
   - top rated, or a theme of the day ("Thriller night")
   - Surprise me: a different one each time the app starts
+- **Rows step as in Plex's app:** the focused title's details move with its row. Going down,
+  the old row and its details slide up and out of frame while the new details rise from
+  behind the new row; the old backdrop fades at once and the new tint and picture come
+  once the rows have landed. The same on each library's Recommended tab.
 - **Trailers on Home** (Settings → Home, off by default): when the focus rests on a film or
   show, its trailer plays without sound in place of the backdrop, on Home and Recommended.
   It loads out of sight, then the picture fades away to show it.

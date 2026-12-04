@@ -134,6 +134,8 @@ export class HeroArt {
     if (url === this.url) return;
     this.url = url;
     const token = ++this.token;
+    // Taken away (a step between Home's rows): quickly; a new one fades in as usual.
+    this.el.classList.toggle('clearing', !url);
     if (!url) {
       this.imgs.forEach(i => i.classList.remove('on'));
       return;

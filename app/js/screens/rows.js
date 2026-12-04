@@ -12,6 +12,7 @@ import { Row } from '../ui/row.js';
 import { openItem, playItem, itemMenu } from '../nav.js';
 import { error } from '../util/log.js';
 import { LibTabs } from '../ui/libtabs.js';
+import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
 
 const TOP = 200;
 const HERO_TOP = 600; // as Home's rows
@@ -52,13 +53,21 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     setText(heroSummary, item.summary || '');
     toggleClass(heroSummaryWrap, 'spoiler', spoiler(item) && !!item.summary);
     clearTimeout(artTimer);
-    artTimer = setTimeout(() => art.set(server.image(heroArtPath(item), 1344, 756)), isFast() ? 350 : 120);
+    // As Home: a step between rows takes the old picture away at once; once
+    // the rows have landed the new colour and picture come.
+    const stepping = stepLeft();
+    if (stepping) art.set('');
+    const url = server.image(heroArtPath(item), 1344, 756);
+    if (stepping) new Image().src = url; // fetched while the rows move
+    artTimer = setTimeout(() => {
+      ambience.set(item.UltraBlurColors);
+      art.set(url);
+    }, Math.max(isFast() ? 350 : 120, stepping));
     art.playTrailer(item);
   }
   function onFocusItem(it) {
     if (!it) return;
-    ambience.set(it.UltraBlurColors);
-    if (!withHero) return;
+    if (!withHero) { ambience.set(it.UltraBlurColors); return; }
     clearTimeout(heroTimer);
     if (isFast()) heroTimer = setTimeout(() => showHero(it), 160);
     else showHero(it);
@@ -69,7 +78,10 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
   let inTabs = false;
   const status = h('div', 'rows-status', el);
   const clip = h('div', 'rows-clip', el);
-  clip.style.top = (withHero ? HERO_TOP : TOP) + 'px';
+  // With the hero the clip is the whole screen: rows above the focused one
+  // go on up past its details and off the top (ui/stepinfo.js).
+  const base = withHero ? HERO_TOP : 0;
+  clip.style.top = (withHero ? 0 : TOP) + 'px';
   const body = h('div', 'rows-body', clip);
   let rows = [];
   let rowIndex = 0;
@@ -81,7 +93,8 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     rows.forEach((r, i) => r.setActive(!inTabs && i === rowIndex));
     const row = rows[rowIndex];
     if (row && !inTabs) onFocusItem(row.current());
-    setTransform(body, 'translateY(' + (row && rowIndex > 0 ? -row.top : 0) + 'px)');
+    if (withHero) rows.forEach((r, i) => { toggleClass(r.el, 'above', i < rowIndex); setTransform(r.el, i < rowIndex ? 'translateY(' + (-DETAILS_H) + 'px)' : ''); });
+    setTransform(body, 'translateY(' + (base - (row && rowIndex > 0 ? row.top : 0)) + 'px)');
   }
 
   load().then(groups => {
@@ -128,10 +141,10 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       }
       switch (action) {
         case 'up':
-          if (rowIndex > 0) { rowIndex--; render(); return true; }
+          if (rowIndex > 0) { if (info) { const d = row.top - rows[rowIndex - 1].top; stepDetails(info, d, -(d + DETAILS_H)); } rowIndex--; render(); return true; }
           if (libTabs) { inTabs = true; render(); return true; }
           return false; // the Home button
-        case 'down': if (rowIndex < rows.length - 1) { rowIndex++; render(); } return true;
+        case 'down': if (rowIndex < rows.length - 1) { if (info) { const d = rows[rowIndex + 1].top - row.top; stepDetails(info, -(d + DETAILS_H), d); } rowIndex++; render(); } return true;
         case 'left': row.move(-1); return true;
         case 'right': row.move(1); return true;
         case 'enter': row.select(); return true;
