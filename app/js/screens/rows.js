@@ -4,15 +4,20 @@ import { useAmbience } from '../ui/backdrop.js';
 import { Row } from '../ui/row.js';
 import { openItem, playItem, itemMenu } from '../nav.js';
 import { error } from '../util/log.js';
+import { LibTabs } from '../ui/libtabs.js';
 
 const TOP = 200;
 
 // load(): Promise<[{ title, items, wide?, onSelect?, onMenu? }]>
-export function RowsScreen(title, load) {
+// tabs: a library (section) whose tabs go across the top instead of the
+// title, tab the one this page is (ui/libtabs.js).
+export function RowsScreen(title, load, { tabs: tabSection = null, tab = null } = {}) {
   const el = h('div', 'screen rows-page');
   const ambience = useAmbience();
-  const titleEl = h('h1', 'lib-title rows-title', el);
-  titleEl.textContent = title;
+  const libTabs = tabSection ? LibTabs(h('header', 'lib-head', el), tabSection, tab) : null;
+  const titleEl = libTabs ? null : h('h1', 'lib-title rows-title', el);
+  if (titleEl) titleEl.textContent = title;
+  let inTabs = false;
   const status = h('div', 'rows-status', el);
   const clip = h('div', 'rows-clip', el);
   clip.style.top = TOP + 'px';
@@ -22,7 +27,8 @@ export function RowsScreen(title, load) {
   let alive = true;
 
   function render() {
-    rows.forEach((r, i) => r.setActive(i === rowIndex));
+    if (libTabs) libTabs.setActive(inTabs);
+    rows.forEach((r, i) => r.setActive(!inTabs && i === rowIndex));
     const row = rows[rowIndex];
     setTransform(body, 'translateY(' + (row && rowIndex > 0 ? -row.top : 0) + 'px)');
   }
@@ -53,12 +59,22 @@ export function RowsScreen(title, load) {
   return {
     el,
     name: 'rows',
-    onShow() { ambience.restore(); fitText(titleEl, 58, 36); },
+    onShow() { ambience.restore(); if (titleEl) fitText(titleEl, 58, 36); },
     onKey(action) {
+      if (inTabs) {
+        if ((action === 'down' || action === 'back') && rows.length) { inTabs = false; render(); return true; }
+        return libTabs.onKey(action);
+      }
       const row = rows[rowIndex];
-      if (!row) return false;
+      if (!row) {
+        if (action === 'up' && libTabs) { inTabs = true; render(); return true; }
+        return false;
+      }
       switch (action) {
-        case 'up': if (rowIndex > 0) { rowIndex--; render(); return true; } return false; // the Home button
+        case 'up':
+          if (rowIndex > 0) { rowIndex--; render(); return true; }
+          if (libTabs) { inTabs = true; render(); return true; }
+          return false; // the Home button
         case 'down': if (rowIndex < rows.length - 1) { rowIndex++; render(); } return true;
         case 'left': row.move(-1); return true;
         case 'right': row.move(1); return true;

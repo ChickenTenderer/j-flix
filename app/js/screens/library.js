@@ -11,7 +11,8 @@ import { session } from '../session.js';
 import { prefetch } from '../ui/images.js';
 import { isFast } from '../input.js';
 import * as icons from '../ui/icons.js';
-import { openItem, playItem, openCollection, openCollections, openRecommended, openGenres, shuffle, itemMenu } from '../nav.js';
+import { openItem, playItem, openCollection, shuffle, itemMenu } from '../nav.js';
+import { LibTabs } from '../ui/libtabs.js';
 import { showMenu, showPrompt, relabel } from '../ui/menu.js';
 import { editSmartCollection } from '../ui/smartedit.js';
 import { isAdmin } from '../homeUsers.js';
@@ -34,12 +35,19 @@ const SORTS = [
 ];
 
 // filter: start filtered ({ key, value, label }), e.g. a genre from Genres.
-export function LibraryScreen(section, { collection = null, collections = false, filter: startFilter = null } = {}) {
+// tabs: the library's tabs across the top (ui/libtabs.js).
+export function LibraryScreen(section, { collection = null, collections = false, filter: startFilter = null, tabs: withTabs = false } = {}) {
   const el = h('div', 'screen library');
   const ambience = useAmbience();
   const head = h('header', 'lib-head', el);
-  const titleEl = h('h1', 'lib-title', head);
-  if (collection || collections) {
+  // The tabs and the toolbar are one row, as on Apple TV: ◀▶ along both.
+  const libTabs = withTabs && !collection ? LibTabs(head, section, collections ? 'collections' : 'library', {
+    onRight: () => { if (tools.length) { zone = 'tools'; toolIndex = 0; renderZone(); } },
+  }) : null;
+  const titleEl = libTabs ? null : h('h1', 'lib-title', head);
+  if (libTabs) {
+    // The library's icon and its tabs.
+  } else if (collection || collections) {
     titleEl.textContent = collection ? collection.title : section.title + ' · Collections';
   } else {
     // A whole library: its kind's icon (film strip / TV), as in Plex. The
@@ -76,12 +84,23 @@ export function LibraryScreen(section, { collection = null, collections = false,
   let letters = [];          // [{ title: 'A', start: 0 }]
   let generation = 0;
   let zone = 'grid';
+  let tabsFromTools = false; // ◀ from the first tool lands on the last tab
   let tools = [];
   let toolIndex = 0;
 
   const type = movies ? 1 : 2;
 
   hint.innerHTML = whole ? '<i class="key-yellow"></i> Sort &nbsp;&nbsp; CH ▲▼ Jump' : 'CH ▲▼ Jump';
+  // With the tabs there's no room in the header: the count goes on the line
+  // under the tools, as on Apple TV.
+  if (libTabs) hint.insertBefore(count, hint.firstChild);
+
+  // Still too wide (a long count, Filters (3)…): the tabs and tools tighten.
+  function fitHead() {
+    if (!libTabs) return;
+    head.classList.remove('lib-tight');
+    if (head.scrollWidth > head.clientWidth + 1) head.classList.add('lib-tight');
+  }
 
   // Columns and gaps from Settings → Library; list view is one wide column.
   function gridShape() {
@@ -349,16 +368,16 @@ export function LibraryScreen(section, { collection = null, collections = false,
         renderTools();
         rebuildGrid(true); // list view needs summaries
       });
-      add(icons.genres, 'Genres', () => openGenres(section));
-      add(icons.collection, 'Collections', () => openCollections(section));
-      add(icons.star, 'Recommended', () => openRecommended(section));
     }
     toolIndex = Math.min(toolIndex, tools.length - 1);
     renderZone();
+    fitHead();
   }
 
   function renderZone() {
-    toggleClass(el, 'in-tools', zone === 'tools');
+    toggleClass(el, 'in-tools', zone === 'tools' || zone === 'tabs');
+    if (libTabs && libTabs.active !== (zone === 'tabs')) libTabs.setActive(zone === 'tabs', tabsFromTools);
+    tabsFromTools = false;
     toggleClass(el, 'in-letters', zone === 'letters');
     lightRail();
     tools.forEach((t, i) => toggleClass(t.el, 'focus', zone === 'tools' && i === toolIndex));
@@ -490,14 +509,21 @@ export function LibraryScreen(section, { collection = null, collections = false,
         view = (whole && store.get('view:' + section.key)) || pref('libraryView');
         rebuildGrid(listBefore !== listView());
       }
-      if (!whole) fitText(titleEl, 58, 36);
+      if (titleEl && !whole) fitText(titleEl, 58, 36);
+      fitHead();
       // Back from a title page or the player: watched state and new media.
       if (Date.now() - refreshedAt > 5000) softRefresh();
     },
     onKey(action) {
+      if (zone === 'tabs') {
+        if (action === 'down' || action === 'back') { zone = 'grid'; renderZone(); return true; }
+        return libTabs.onKey(action);
+      }
       if (zone === 'tools') {
         switch (action) {
-          case 'left': toolIndex = Math.max(0, toolIndex - 1); renderZone(); return true;
+          case 'left':
+            if (toolIndex === 0 && libTabs) { zone = 'tabs'; tabsFromTools = true; renderZone(); return true; }
+            toolIndex = Math.max(0, toolIndex - 1); renderZone(); return true;
           case 'right': toolIndex = Math.min(tools.length - 1, toolIndex + 1); renderZone(); return true;
           case 'down': case 'back': zone = 'grid'; renderZone(); return true;
           case 'enter': if (tools[toolIndex]) tools[toolIndex].run(); return true;
@@ -520,7 +546,8 @@ export function LibraryScreen(section, { collection = null, collections = false,
         case 'left': grid.move(-1, 0); return true;
         case 'right': if (!grid.move(1, 0)) toRail(); return true;
         case 'up':
-          if (grid.index < grid.cols && tools.length) { zone = 'tools'; renderZone(); return true; }
+          // Onto the row of tabs and tools, at the tab this page is.
+          if (grid.index < grid.cols && (tools.length || libTabs)) { zone = libTabs ? 'tabs' : 'tools'; renderZone(); return true; }
           if (grid.index < grid.cols) return false;
           grid.move(0, -1); return true;
         case 'down': grid.move(0, 1); return true;

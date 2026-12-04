@@ -340,6 +340,12 @@ html.fast .row-track, html.fast .rows-track, html.fast .grid-track, html.fast .r
 .lib-head-icon { align-items: center; }
 .lib-title.lib-icon { flex-shrink: 0; height: 64px; color: var(--cream); }
 .lib-icon svg { width: 64px; height: 64px; display: block; }
+.lib-tabs { display: flex; align-items: center; margin-left: 28px; white-space: nowrap; }
+.lib-tab { height: 54px; padding: 0 20px; margin-right: 4px; border-radius: 27px; font: 600 26px/54px var(--body); color: var(--dim); position: relative; }
+.lib-tab.current { color: var(--cream); }
+.lib-tab.current::after { content: ''; position: absolute; left: 20px; right: 20px; bottom: 4px; height: 3px; border-radius: 2px; background: var(--cream); }
+.lib-tab.focus { background: var(--cream); color: var(--bg); }
+.lib-tab.focus::after { display: none; }
 .lib-tools { margin-left: auto; padding-left: 24px; align-self: center; white-space: nowrap; }
 /* .btn.btn-sm: .btn is declared later in this file and would win otherwise. */
 .btn.btn-sm { height: 54px; padding: 0 22px; margin: 0 0 0 12px; border-radius: 27px; font-size: 22px; }
@@ -351,6 +357,12 @@ html.fast .row-track, html.fast .rows-track, html.fast .grid-track, html.fast .r
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .lib-hint { position: absolute; top: 150px; right: 96px; font: 500 22px var(--body); color: var(--dim); }
+.lib-hint .lib-count { display: inline; margin: 0 28px 0 0; font: inherit; }
+.lib-tight .lib-tabs { margin-left: 16px; }
+.lib-tight .lib-tab { padding: 0 14px; margin-right: 0; }
+.lib-tight .lib-tab.current::after { left: 14px; right: 14px; }
+.lib-tight .lib-tools { padding-left: 12px; }
+.lib-tight .btn.btn-sm { padding: 0 16px; margin-left: 8px; }
 /* A–Z rail (library.js): in the margin right of the grid; a panel when focused. */
 .lib-rail { position: absolute; top: 206px; right: 4px; width: 44px; padding: 10px 0; box-sizing: border-box; border-radius: 18px; display: none; }
 .lib-rail.on { display: block; }

@@ -92,6 +92,10 @@ are the app's own code, rendered in headless Chrome.</sub>
 
 ### Libraries
 
+- **Tabs**, as Plex's own apps: **Recommended · Library · Collections · Genres** across
+  the top, on one row with the library's buttons (◀▶ along it); switching keeps Back
+  going Home. Settings → Library → Opens on picks the first tab for movies and for TV
+  shows (Recommended unless changed).
 - **Grid or list view**, with adjustable columns and spacing.
 - **A–Z rail:** sorted by title, the letters run down the right edge; ▶ from the last
   column reaches them and ▲▼ jump straight to each letter.
@@ -309,7 +313,7 @@ go.
 | Remote | What it does |
 | --- | --- |
 | Arrows / OK | Move around / select |
-| ▲ from the top row of a library | Shuffle, Unwatched, Sort, Collections |
+| ▲ from the top row of a library | The tabs, then Shuffle, Unwatched, Sort, Filter, List |
 | Play/Pause | Play whatever is focused, or pause and resume |
 | Hold OK on a tile | Item menu: resume or restart, mark watched or unwatched (also whole seasons and shows), rate, fix match, file info, add to Watchlist, remove from Continue Watching |
 | Back | Go back (while watching, the first press hides the controls) |

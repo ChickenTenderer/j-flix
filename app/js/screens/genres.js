@@ -1,17 +1,22 @@
 // A library's genres as tiles, each with artwork from one of its titles.
 // OK opens the library filtered to that genre.
-import { h, setText } from '../util/dom.js';
+import { h, setText, toggleClass } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { Grid } from '../ui/grid.js';
 import { H } from '../util/screen.js';
 import { session } from '../session.js';
 import { error } from '../util/log.js';
+import { LibTabs } from '../ui/libtabs.js';
 
-export function GenresScreen(section, { onPick }) {
+// tabs: the library's tabs across the top (ui/libtabs.js).
+export function GenresScreen(section, { onPick, tabs: withTabs = false }) {
   const el = h('div', 'screen library genres');
   const ambience = useAmbience();
   const head = h('header', 'lib-head', el);
-  h('h1', 'lib-title', head).textContent = section.title + ' · Genres';
+  const libTabs = withTabs ? LibTabs(head, section, 'genres') : null;
+  if (!libTabs) h('h1', 'lib-title', head).textContent = section.title + ' · Genres';
+  let inTabs = false;
+  const setTabs = on => { inTabs = on; libTabs.setActive(on); toggleClass(el, 'in-tools', on); };
   const count = h('div', 'lib-count', head);
   const type = section.type === 'show' ? 2 : 1;
   let genres = [];
@@ -63,10 +68,16 @@ export function GenresScreen(section, { onPick }) {
     name: 'genres',
     onShow() { ambience.restore(); },
     onKey(action) {
+      if (inTabs) {
+        if (action === 'down' || action === 'back') { setTabs(false); return true; }
+        return libTabs.onKey(action);
+      }
       switch (action) {
         case 'left': grid.move(-1, 0); return true;
         case 'right': grid.move(1, 0); return true;
-        case 'up': if (grid.index < grid.cols) return false; grid.move(0, -1); return true;
+        case 'up':
+          if (grid.index < grid.cols) { if (libTabs) { setTabs(true); return true; } return false; }
+          grid.move(0, -1); return true;
         case 'down': grid.move(0, 1); return true;
         case 'enter': grid.select(); return true;
       }

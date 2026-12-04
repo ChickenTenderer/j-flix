@@ -1,4 +1,5 @@
 // Account, server and diagnostics.
+import { TABS } from '../ui/libtabs.js';
 import { DEV, VERSION } from '../config.js';
 import { h, toggleClass, setTransform } from '../util/dom.js';
 import { pref, setPref, shuffleShows, DENSITY_STEPS, AUDIO_CHANNELS, TEXT_SIZES, SKIP_STEPS, AUTOPLAY_STEPS, HOME_REFRESH_STEPS, SCREENSAVER_STEPS, STILL_WATCHING_STEPS, STILL_WATCHING_EPISODES } from '../util/prefs.js';
@@ -143,6 +144,9 @@ export function SettingsScreen() {
         run: () => { setPref('previewTiles', pref('previewTiles') === 'poster' ? 'wide' : 'poster'); republishPreview(); build(); } },
     ] },
     { name: 'Library', rows: () => [
+      { heading: 'Opens on' },
+      cycleRow('Movies', 'libraryTabMovies', TABS),
+      cycleRow('TV shows', 'libraryTabShows', TABS),
       { heading: 'Layout' },
       cycleRow('View', 'libraryView', VIEWS),
       { label: 'Columns', value: pref('libraryDensity') + ' per row', run: () => moveDensity(1), adjust: moveDensity },

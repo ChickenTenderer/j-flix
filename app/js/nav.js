@@ -58,8 +58,19 @@ export function selectEpisode(ep) {
   else openItem(ep);
 }
 
+// A library opens on its tab from Settings → Library → Opens on
+// (Recommended by default), as Plex's apps.
 export function openLibrary(section) {
-  router.push(LibraryScreen(section));
+  const tab = pref(section.type === 'show' ? 'libraryTabShows' : 'libraryTabMovies');
+  router.push(libraryTab(section, tab));
+}
+
+// One of a library's tabs (ui/libtabs.js), as a screen.
+export function libraryTab(section, tab) {
+  if (tab === 'recommended') return recommendedScreen(section);
+  if (tab === 'collections') return LibraryScreen(section, { collections: true, tabs: true });
+  if (tab === 'genres') return GenresScreen(section, { tabs: true, onPick: filter => router.push(LibraryScreen(section, { filter })) });
+  return LibraryScreen(section, { tabs: true });
 }
 
 // A row's View all: the whole hub as a grid.
@@ -68,11 +79,11 @@ export function openHub(hub, actions) {
 }
 
 // A library's own hubs (what the official app calls Recommended).
-export function openRecommended(section) {
-  router.push(RowsScreen(section.title + ' · Recommended', async () => {
+function recommendedScreen(section) {
+  return RowsScreen(section.title + ' · Recommended', async () => {
     const hubs = await session.server.sectionHubs(section.key);
     return hubs.map(hb => ({ title: hb.title, items: hb.Metadata }));
-  }));
+  }, { tabs: section, tab: 'recommended' });
 }
 
 // The plex.tv Watchlist, split into what this server has and what it hasn't.
@@ -150,12 +161,8 @@ function openWatchlistAgain() {
   openWatchlist();
 }
 
-export function openGenres(section) {
-  router.push(GenresScreen(section, { onPick: filter => router.replace(LibraryScreen(section, { filter })) }));
-}
-
 export function openCollections(section) {
-  router.push(LibraryScreen(section, { collections: true }));
+  router.push(LibraryScreen(section, { collections: true, tabs: true }));
 }
 
 // Home's Collections entry: one library's collections as its grid, or with
