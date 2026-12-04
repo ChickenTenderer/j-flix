@@ -164,6 +164,11 @@ function openWatchlistAgain() {
   openWatchlist();
 }
 
+// A group of collections (collections sharing a label), on top of Collections.
+export function openCollectionGroup(section, group) {
+  router.push(LibraryScreen(section, { group }));
+}
+
 export function openCollections(section) {
   router.push(LibraryScreen(section, { collections: true, tabs: true }));
 }
@@ -408,6 +413,7 @@ export function shelfMenu(item, { onChange, onPage = false, anchor = null } = {}
   if (what === 'Collection' && isAdmin()) {
     items.push(null);
     if (item.smart) items.push({ icon: icons.filter, label: 'Edit rules…', run: () => editSmartCollection({ collection: item, onDone: done }) });
+    items.push({ icon: icons.collection, label: 'Group…', run: () => pickCollectionGroup(item, done) });
     items.push({ icon: icons.sort, label: 'Rename collection…', run: () => renameCollectionPrompt(item, done) });
     items.push({ icon: icons.close, label: 'Delete collection…', run: () => deleteCollectionConfirm(item, done) });
   }
@@ -418,6 +424,28 @@ export function shelfMenu(item, { onChange, onPage = false, anchor = null } = {}
 const who = () => (session.user && session.user.title) || 'this user';
 
 // --- Collections (admins; they change the library for everyone) --------------
+
+// Group…: the groups the library's collections are in, New group…, No
+// group. Collections in one group show as one tile in Collections.
+async function pickCollectionGroup(col, done) {
+  const server = session.server;
+  const sec = await sectionOf(col);
+  if (!sec) return;
+  const full = await server.metadata(col.ratingKey).catch(() => null);
+  const current = ((full && full.Label) || []).map(l => l.tag);
+  const groups = (await server.collectionLabels(sec).catch(() => [])).map(d => d.title);
+  const set = g => server.setCollectionGroup(sec, col.ratingKey, g, current).then(() => { server.invalidate(); if (done) done(); }, e => {
+    error('collection group failed', e);
+    showMenu({ title: 'Couldn\'t change its group', subtitle: e.message, items: [{ label: 'OK', run: () => {} }] });
+  });
+  const items = groups.map(g => ({ icon: icons.collection, label: g, on: current.indexOf(g) >= 0, run: () => { if (current.indexOf(g) < 0) set(g); } }));
+  items.push({ icon: icons.sort, label: 'New group…', run: async () => {
+    const name = await showPrompt({ title: 'New group', value: '', placeholder: 'Group name' });
+    if (name && name.trim()) set(name.trim());
+  } });
+  if (current.length) items.push({ icon: icons.close, label: 'No group', run: () => set(null) });
+  showMenu({ title: 'Group “' + (col.title || '') + '”', subtitle: 'Collections in the same group show as one tile in Collections, once there are two', items });
+}
 
 async function sectionOf(item) {
   if (item.librarySectionID) return String(item.librarySectionID);

@@ -4,7 +4,7 @@ import { h, setText, show, setTransform, toggleClass } from '../util/dom.js';
 import { load } from './images.js';
 import { session } from '../session.js';
 import { progress, episodeLabel, metaLine } from '../util/format.js';
-import { check } from './icons.js';
+import { check, collection as collectionIcon } from './icons.js';
 import { pref, prefsVersion } from '../util/prefs.js';
 import { W } from '../util/screen.js';
 
@@ -139,6 +139,22 @@ function fillReview(tile, item) {
   setText(r.counts, [item.comments ? item.comments + (item.comments === 1 ? ' comment' : ' comments') : '', item.reactions ? '♥ ' + item.reactions : ''].filter(Boolean).join('   ·   '));
 }
 
+// A group of collections: its first four posters 2×2 (fewer repeat), as Plex
+// draws a smart collection, with a folder in the corner; over the picture.
+function mosaic(tile, item, server) {
+  const paths = item.groupThumbs || [];
+  if (!paths.length) { if (tile.mosaic) tile.mosaic.style.display = 'none'; return; }
+  if (!tile.mosaic) {
+    tile.mosaic = h('div', 'tile-mosaic', tile.frame);
+    tile.mosaicImgs = [0, 1, 2, 3].map(() => { const i = h('img', '', tile.mosaic); i.alt = ''; return i; });
+    h('div', 'tile-folder', tile.mosaic).innerHTML = collectionIcon;
+    tile.frame.insertBefore(tile.mosaic, tile.badge);
+  }
+  tile.mosaic.style.display = '';
+  const w = Math.round(tile.pic.w / 2), hh = Math.round(tile.pic.h / 2);
+  tile.mosaicImgs.forEach((img, i) => { img.src = server ? server.image(paths[i % paths.length], w, hh) : ''; });
+}
+
 export function fillTile(tile, item) {
   // A settings change (prefsVersion) re-fills the same item.
   if (tile.item === item && tile.gen === prefsVersion()) return;
@@ -161,6 +177,7 @@ export function fillTile(tile, item) {
   // The web layer is 1920x1080, so tile size is exactly the pixels we need.
   load(tile.img, server ? server.image(path, tile.pic.w, tile.pic.h) : '');
   setText(tile.ph, titleFor(item, kind));
+  mosaic(tile, item, server);
 
   const p = progress(item);
   show(tile.bar, p > 0.01);

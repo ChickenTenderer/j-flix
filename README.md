@@ -106,6 +106,8 @@ are the app's own code, rendered in headless Chrome.</sub>
   column reaches them and ▲▼ jump straight to each letter.
 - **Filters:** unwatched, in progress, title, studio, year, genre and more, saved per
   library.
+- **Collection groups:** collections that share a label show as one tile in Collections
+  (their posters 2×2); the owner puts one in a group with Group… in its menu.
 - **Genres**, **collections** and **Shuffle**. The server's owner can make collections,
   add and remove movies or shows, rename and delete them, from the item menu, and build
   **smart collections** like Plex Web's advanced filters: rules on any field (genre,

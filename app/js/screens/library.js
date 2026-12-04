@@ -11,7 +11,7 @@ import { session } from '../session.js';
 import { prefetch } from '../ui/images.js';
 import { isFast } from '../input.js';
 import * as icons from '../ui/icons.js';
-import { openItem, playItem, openCollection, shuffle, itemMenu } from '../nav.js';
+import { openItem, playItem, openCollection, openCollectionGroup, shuffle, itemMenu } from '../nav.js';
 import { LibTabs } from '../ui/libtabs.js';
 import { showMenu, showPrompt, relabel } from '../ui/menu.js';
 import { editSmartCollection } from '../ui/smartedit.js';
@@ -36,7 +36,8 @@ const SORTS = [
 
 // filter: start filtered ({ key, value, label }), e.g. a genre from Genres.
 // tabs: the library's tabs across the top (ui/libtabs.js).
-export function LibraryScreen(section, { collection = null, collections = false, filter: startFilter = null, tabs: withTabs = false } = {}) {
+// group: { key, title }, the collections with that label (a group in Collections).
+export function LibraryScreen(section, { collection = null, collections = false, group = null, filter: startFilter = null, tabs: withTabs = false } = {}) {
   const el = h('div', 'screen library');
   const ambience = useAmbience();
   const head = h('header', 'lib-head', el);
@@ -47,8 +48,8 @@ export function LibraryScreen(section, { collection = null, collections = false,
   const titleEl = libTabs ? null : h('h1', 'lib-title', head);
   if (libTabs) {
     // The library's icon and its tabs.
-  } else if (collection || collections) {
-    titleEl.textContent = collection ? collection.title : section.title + ' · Collections';
+  } else if (collection || collections || group) {
+    titleEl.textContent = collection ? collection.title : section.title + ' · ' + (group ? group.title : 'Collections');
   } else {
     // A whole library: its kind's icon (film strip / TV), as in Plex. The
     // toolbar leaves no room for a long library name.
@@ -66,9 +67,10 @@ export function LibraryScreen(section, { collection = null, collections = false,
   let railSpans = [];
   let letterIndex = 0;
 
-  const whole = !collection && !collections;
+  const whole = !collection && !collections && !group;
+  const collectionList = collections || !!group;
   const movies = section.type !== 'show';
-  const noun = collections ? 'collections' : movies ? 'movies' : 'shows';
+  const noun = collectionList ? 'collections' : movies ? 'movies' : 'shows';
   let sortIndex = 0;
   // Settings → Hide watched → Everywhere: a library opens on Unwatched (it can still be turned off).
   let unwatched = whole && (hidesWatched() || !!store.get('unwatched:' + section.key, false));
@@ -130,10 +132,11 @@ export function LibraryScreen(section, { collection = null, collections = false,
       }
       lightRail();
       if (!item) { setText(focusInfo, ''); return; }
-      setText(focusInfo, item.title + '   ' + (item.type === 'collection' ? (item.childCount || 0) + ' ' + (item.subtype === 'show' ? 'shows' : 'movies') : metaLine(item)));
+      setText(focusInfo, item.title + '   ' + (item.type === 'collectionGroup' ? item.childCount + ' collections' : item.type === 'collection' ? (item.childCount || 0) + ' ' + (item.subtype === 'show' ? 'shows' : 'movies') : metaLine(item)));
       ambience.set(item.UltraBlurColors);
     },
-    onSelect: item => (item.type === 'collection' ? openCollection(item, section) : openItem(item)),
+    onSelect: item => (item.type === 'collectionGroup' ? openCollectionGroup(section, { key: item.key, title: item.title })
+      : item.type === 'collection' ? openCollection(item, section) : openItem(item)),
     onNeed: (start, end) => {
       // The grid asks once while it's being built; reload() below loads page 0.
       if (!ready) return;
@@ -171,6 +174,25 @@ export function LibraryScreen(section, { collection = null, collections = false,
     return total + ' ' + (unwatched ? 'unwatched ' : '') + (total === 1 ? noun.replace(/s$/, '') : noun) + (labels ? '  ·  ' + labels : '');
   }
 
+  // Each label on two or more of the library's collections, as a tile: the
+  // first four posters 2×2 (ui/tile.js). Plex has no collections in
+  // collections; this is Velox's (labels set with Group… or in Plex Web).
+  async function collectionGroups() {
+    const server = session.server;
+    const labels = await server.collectionLabels(section.key).catch(() => []);
+    const out = [];
+    for (const l of labels) {
+      const cols = await server.labelledCollections(section.key, l.key).catch(() => []);
+      if (cols.length < 2) continue;
+      out.push({
+        members: cols.map(c => c.ratingKey),
+        tile: { ratingKey: 'group:' + l.key, type: 'collectionGroup', key: l.key, title: l.title, thumb: cols[0].thumb, art: cols[0].art,
+          groupThumbs: cols.slice(0, 4).map(c => c.thumb).filter(Boolean), childCount: cols.length, summary: cols.map(c => c.title).join(', ') },
+      });
+    }
+    return out.sort((a, b) => a.tile.title.localeCompare(b.tile.title));
+  }
+
   function fetchPage(start, size) {
     const server = session.server;
     // Hiding watched ones in a collection: all of it at once, without them (no pages).
@@ -183,6 +205,22 @@ export function LibraryScreen(section, { collection = null, collections = false,
     }
     if (collection) return server.collectionItems(collection.ratingKey, start, size);
     // Collections don't say which library they're in; shelves need it.
+    const inSection = c => Object.assign({ librarySectionID: section.key }, c);
+    if (group) {
+      if (start > 0) return Promise.resolve({ total: items.length, items: [] });
+      return server.labelledCollections(section.key, group.key).then(list => ({ total: list.length, items: list.map(inSection) }));
+    }
+    // Collections that share a label go into one tile for it, first (once
+    // two do): all of them at once, to group them.
+    if (collections) {
+      if (start > 0) return Promise.resolve({ total: items.length, items: [] });
+      return Promise.all([server.collections(section.key, 0, 2000), collectionGroups()]).then(([r, groups]) => {
+        const grouped = {};
+        groups.forEach(g => g.members.forEach(k => { grouped[k] = true; }));
+        const list = groups.map(g => g.tile).concat(r.items.filter(c => !grouped[c.ratingKey]).map(inSection));
+        return { total: list.length, items: list };
+      });
+    }
     if (collections) return server.collections(section.key, start, size).then(r => Object.assign(r, { items: r.items.map(c => Object.assign({ librarySectionID: section.key }, c)) }));
     return server.items(section.key, start, size, { sort: SORTS[sortIndex].id, type, unwatched, query: filterQuery(), summary: listView() });
   }
@@ -569,7 +607,8 @@ export function LibraryScreen(section, { collection = null, collections = false,
           // Refetch just the focused page afterwards: watched badges change.
           const page = Math.floor(grid.index / PAGE);
           // In a collection, a removal changes the count: reload it all.
-          itemMenu(grid.current(), { collection, onChange: collection ? reload : () => { pages.delete(page); loadPage(page); } });
+          if (grid.current() && grid.current().type === 'collectionGroup') return true; // Velox's, not the server's: no menu
+          itemMenu(grid.current(), { collection, onChange: collection || collectionList ? reload : () => { pages.delete(page); loadPage(page); } });
           return true;
         }
         case 'back':

@@ -151,6 +151,25 @@ export class Server {
     return request(this.uri + '/library/collections/' + id + '/items/' + ratingKey, { method: 'DELETE', token: this.token });
   }
 
+  // Collection groups (Velox's nested collections): the labels a library's
+  // collections have, the collections with one, and putting one in a group
+  // (its labels become just that one; null takes `old` off).
+  async collectionLabels(sectionId) {
+    return (await this.get('/library/sections/' + sectionId + '/label', { type: 18 })).Directory || [];
+  }
+
+  async labelledCollections(sectionId, label) {
+    return (await this.get('/library/sections/' + sectionId + '/all', { type: 18, label, sort: 'titleSort' })).Metadata || [];
+  }
+
+  setCollectionGroup(sectionId, id, group, old) {
+    const params = { type: 18, id, 'label.locked': 1 };
+    if (group) params['label[0].tag.tag'] = group;
+    else if (old.length) params['label[].tag.tag-'] = old.join(',');
+    else return Promise.resolve();
+    return request(this.uri + '/library/sections/' + sectionId + '/all', { method: 'PUT', token: this.token, params, raw: true });
+  }
+
   renameCollection(sectionId, id, title) {
     return request(this.uri + '/library/sections/' + sectionId + '/all', {
       method: 'PUT', token: this.token, params: { type: 18, id, 'title.value': title, 'title.locked': 1 },

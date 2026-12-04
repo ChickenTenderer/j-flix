@@ -1190,3 +1190,9 @@ html.no-anim .tile-frame, html.no-anim .tile-frame::after, html.no-anim .tile-ca
 .art-source { font: 600 26px var(--body); color: var(--cream); }
 .art-hint { margin-top: 10px; font: 600 22px var(--body); color: var(--dim); }
 .art-hint.art-act { color: var(--accent); }
+
+/* A group of collections (library.js): four posters 2×2 with a folder mark. */
+.tile-mosaic { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; background: rgba(var(--raised-rgb), 1); font-size: 0; }
+.tile-mosaic img { display: inline-block; width: 50%; height: 50%; object-fit: cover; vertical-align: top; }
+.tile-folder { position: absolute; left: 10px; bottom: 10px; width: 40px; height: 40px; border-radius: 50%; background: rgba(var(--bg-rgb), 0.78); color: var(--cream); display: flex; align-items: center; justify-content: center; }
+.tile-folder svg { width: 22px; height: 22px; }
