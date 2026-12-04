@@ -14,11 +14,17 @@ export const session = {
 const saved = store.get('server');
 if (saved) session.server = new Server(saved);
 
+// What one user saw mustn't show for the next (a kid's account after the
+// admin's): caches kept in memory register here and are emptied on sign-in.
+const forgetters = [];
+export function onUserChange(fn) { forgetters.push(fn); }
+
 export function signIn(token, user) {
   session.token = token;
   session.user = { title: user.title || user.username, username: user.username, thumb: user.thumb, uuid: user.uuid };
   store.set('token', token);
   store.set('user', session.user);
+  forgetters.forEach(fn => fn());
 }
 
 export function useServer(resource, uri) {

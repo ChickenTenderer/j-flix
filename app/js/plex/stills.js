@@ -3,11 +3,12 @@
 // episode's still from Plex's Discover, as on Velox for Apple TV. Compared by
 // what the pictures show: a small grey 8×8 of each, the same within a few of
 // its 64 bits. Checked once a season per run, after the page shows.
-import { session } from '../session.js';
+import { session, onUserChange } from '../session.js';
 import { listed } from './discover.js';
 import { warn } from '../util/log.js';
 
 const cache = new Map(); // season ratingKey → Promise<{ episode ratingKey: still }>
+onUserChange(() => cache.clear());
 
 // The picture as 64 bits: each pixel of a grey 8×8 lighter than the mean.
 // Fetched as a blob first, so the canvas isn't tainted by another origin.

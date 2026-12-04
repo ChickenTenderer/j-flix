@@ -9,6 +9,7 @@ import * as store from '../util/store.js';
 import { pref } from '../util/prefs.js';
 import { slimHub } from '../util/shelves.js';
 import { log, error } from '../util/log.js';
+import { session } from '../session.js';
 
 export const SMART = { top: 'velox.top10', because: 'velox.because', series: 'velox.series', mood: 'velox.mood.' };
 export const isSmart = id => String(id).indexOf('velox.') === 0;
@@ -24,7 +25,7 @@ let building = false;
 export function smartRows(server, sections, onReady) {
   if (!pref('smartRows')) return [];
   const cached = store.get('smartRows', null);
-  const mine = cached && cached.server === server.id ? cached : null;
+  const mine = ours(cached, server) ? cached : null;
   if (!mine || Date.now() - mine.at > KEEP_MS) build(server, sections, onReady);
   return mine ? mine.hubs : [];
 }
@@ -32,12 +33,18 @@ export function smartRows(server, sections, onReady) {
 // Every row this server could have, for Settings → Home → Rows.
 export function smartRowList(server) {
   const cached = store.get('smartRows', null);
-  return cached && cached.server === server.id ? cached.hubs.map(hb => ({ hubIdentifier: hb.hubIdentifier, title: hb.title })) : [];
+  return ours(cached, server) ? cached.hubs.map(hb => ({ hubIdentifier: hb.hubIdentifier, title: hb.title })) : [];
 }
+
+// Made for this server and this user (a kid's account mustn't get rows made
+// from the admin's history).
+const who = () => (session.user && session.user.uuid) || '';
+const ours = (cached, server) => !!cached && cached.server === server.id && cached.user === who();
 
 async function build(server, sections, onReady) {
   if (building) return;
   building = true;
+  const user = who(); // a switch while building: the rows are the old user's, not kept
   try {
     const movies = sections.filter(s => s.type === 'movie');
     const turn = (store.get('smartTurn', Math.floor(Math.random() * 100)) + 1) % 1000;
@@ -48,7 +55,8 @@ async function build(server, sections, onReady) {
     ]);
     const hubs = [top, because].concat(moods || [], [series]).filter(Boolean)
       .map(hb => slimHub(Object.assign({ type: 'mixed' }, hb)));
-    store.set('smartRows', { server: server.id, at: Date.now(), hubs });
+    if (user !== who()) return;
+    store.set('smartRows', { server: server.id, user, at: Date.now(), hubs });
     log('home: Velox rows ready: ' + hubs.map(hb => hb.title).join(', '));
     if (onReady) onReady();
   } finally {

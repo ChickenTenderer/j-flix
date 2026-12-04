@@ -5,7 +5,7 @@
 // push=1 … pop=1 is a group of its own. The library tells us its fields and
 // which operators each kind takes (includeMeta), so nothing here is hard-coded
 // per field.
-import { session } from '../session.js';
+import { session, onUserChange } from '../session.js';
 import { request } from './client.js';
 
 // Operators, longest first so "!==" isn't read as "!=" plus "=".
@@ -91,6 +91,7 @@ export async function fieldsFor(sectionKey, type) {
 
 // A field's values ([{ key, title }]) from the library, e.g. its genres. Cached.
 const valueCache = new Map();
+onUserChange(() => { metaCache.clear(); valueCache.clear(); });
 export async function valuesFor(path, type) {
   const id = path + ':' + type;
   if (!valueCache.has(id)) {

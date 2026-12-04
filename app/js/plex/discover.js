@@ -1,7 +1,7 @@
 // Plex's Discover service (plex.tv account token): people's bios and credits
 // beyond what's in the library.
 import { request } from './client.js';
-import { session } from '../session.js';
+import { session, onUserChange } from '../session.js';
 import { pref } from '../util/prefs.js';
 
 const DISCOVER = 'https://discover.provider.plex.tv';
@@ -191,6 +191,7 @@ export function activity(item) {
 // the library item's plex:// guid; what's aired there and not in the
 // library is shown greyed in its place.
 const childCache = new Map();
+onUserChange(() => [detailCache, userReviewCache, activityCache, childCache].forEach(m => m.clear()));
 
 function plexId(guid) {
   const m = /^plex:\/\/[a-z]+\/([0-9a-f]{24})$/.exec(guid || '');

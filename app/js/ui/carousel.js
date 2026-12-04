@@ -4,6 +4,7 @@
 // refreshes often, and a carousel that reshuffles under you isn't a carousel).
 // Surprise me picks one of the others each time the app starts; Theme of the
 // day picks a genre per day.
+import { onUserChange } from '../session.js';
 import { error } from '../util/log.js';
 
 export const CAROUSEL_SOURCES = {
@@ -15,6 +16,7 @@ const SIZE = 6;
 const SURPRISES = ['continue', 'recent', 'movies', 'shows', 'episodes', 'both', 'toprated', 'theme'];
 let surprise = SURPRISES[Math.floor(Math.random() * SURPRISES.length)]; // once per app start
 const picked = new Map(); // source + server → Promise<{ items, label }>
+onUserChange(() => picked.clear());
 
 const isContinue = hb => /continue|ondeck/i.test(hb.hubIdentifier);
 const keyOf = m => m.grandparentRatingKey || m.ratingKey;

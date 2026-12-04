@@ -13,7 +13,7 @@ import { HubScreen } from './screens/hub.js';
 import { InsightsScreen } from './screens/insights.js';
 import { ArtworkScreen } from './screens/artwork.js';
 import { isAdmin } from './homeUsers.js';
-import { session } from './session.js';
+import { session, onUserChange } from './session.js';
 import { error } from './util/log.js';
 import { clock, episodeLabel, duration } from './util/format.js';
 import { showMenu, relabel } from './ui/menu.js';
@@ -116,6 +116,7 @@ export function openWatchlist() {
 // Explore: Plex Discover's suggestion rows. A title on this server opens (or
 // plays) as usual; one that isn't offers the Watchlist.
 const localByGuid = new Map();
+onUserChange(() => localByGuid.clear());
 function findLocal(it) {
   if (!localByGuid.has(it.guid)) {
     localByGuid.set(it.guid, session.server.get('/library/all', { guid: it.guid })
