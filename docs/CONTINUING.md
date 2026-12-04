@@ -6,10 +6,10 @@ and what still needs a TV.
 
 ## Where things stand (4 December 2026)
 
-- **Version:** 1.4.0 in `app/config.xml` and `app/js/config.js`, released on GitHub
-  on 24 November. Everything since (about 35 commits, most of them "as on Apple TV"
-  ports from the Apple TV app in `~/Dev/velox-tvos`) is on `main`, pushed, and not
-  released yet: the next release would be 1.5.0.
+- **Version:** 1.5.0 in `app/config.xml` and `app/js/config.js`, released on GitHub
+  on 4 December with everything up to then (Seerr requests and the other Apple TV
+  ports). It was tested on the S85F (Tizen 10) only; the user will try it on the 2021
+  Frame (Tizen 6) later, and any fixes for that go out as 1.5.1.
 - **The TV:** the user moved. The TV in use now is a 2025 Samsung S85F with Tizen 10
   (Chrome 130) at 192.168.1.188; this Mac is 192.168.1.99. The 2021 Frame (Tizen 6,
   Chrome 76) is at the old site: nothing from 4 December has run on it.
