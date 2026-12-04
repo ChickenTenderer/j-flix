@@ -19,7 +19,7 @@ import { error } from '../util/log.js';
 import { metaLine } from '../util/format.js';
 import * as store from '../util/store.js';
 import { pref, prefsVersion, SPACING } from '../util/prefs.js';
-import { onLibraryChange } from '../plex/events.js';
+import { onLibraryChange, onTitleChange } from '../plex/events.js';
 
 const PAGE = 140;
 // Server filters offered under Filter, in this order (unwatched has its own button;
@@ -280,7 +280,9 @@ export function LibraryScreen(section, { collection = null, collections = false,
       const focusedKey = grid.current() && grid.current().ratingKey;
       const next = [];
       results.forEach(({ p, res }) => res.items.forEach((it, i) => { next[p * PAGE + i] = it; }));
-      const changed = total !== grid.total || next.some((it, i) => !items[i] || items[i].ratingKey !== it.ratingKey || items[i].viewCount !== it.viewCount || items[i].viewOffset !== it.viewOffset);
+      // A new poster or background counts as a change too, so its tile draws again.
+      const changed = total !== grid.total || next.some((it, i) => !items[i] || items[i].ratingKey !== it.ratingKey || items[i].viewCount !== it.viewCount
+        || items[i].viewOffset !== it.viewOffset || items[i].thumb !== it.thumb || items[i].art !== it.art || items[i].title !== it.title);
       if (!changed) return;
       generation++; // loads still in flight were for the old list
       items = next;
@@ -308,6 +310,11 @@ export function LibraryScreen(section, { collection = null, collections = false,
   const onWake = () => { if (!document.hidden && Date.now() - refreshedAt > 20000) softRefresh(); };
   document.addEventListener('visibilitychange', onWake);
   // The server says a scan finished (for this library, or unknown): refresh.
+  // A title in the grid changed on the server (new artwork, edited details).
+  const unwatchTitles = onTitleChange(ids => {
+    if (!items.some(it => it && ids.has(String(it.ratingKey)))) return;
+    if (visible) softRefresh(); else refreshedAt = 0;
+  });
   const unwatch = onLibraryChange(ids => {
     if (ids.size && !ids.has(String(section.key))) return;
     if (visible) softRefresh(); else refreshedAt = 0;
@@ -471,7 +478,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   return {
     el,
     name: 'library',
-    destroy() { clearInterval(refreshTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); },
+    destroy() { clearInterval(refreshTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchTitles(); },
     onHide() { visible = false; },
     onShow() {
       visible = true;

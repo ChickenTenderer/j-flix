@@ -15,6 +15,8 @@ import { DetailScreen } from './detail.js';
 import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
 import { missing as missingIn, merged } from '../plex/discover.js';
+import { onTitleChange } from '../plex/events.js';
+import { fixStills } from '../plex/stills.js';
 
 const GRID_TOP = 680;   // where the grid starts below the header
 const SLIDE = 500;      // how far everything slides up when the grid is focused
@@ -158,6 +160,8 @@ export function SeasonScreen(initial) {
       renderHeader();
       renderButtons();
       loadGaps();
+      // Episodes all showing the same picture get Discover's stills.
+      fixStills(have(), season).then(fixed => { if (fixed && alive) { episodes = merged(fixed, gaps); grid.refresh(); } }, () => {});
     } catch (e) {
       error('season load failed', e);
       setText(summary, 'Couldn\'t load this season.');
@@ -189,6 +193,15 @@ export function SeasonScreen(initial) {
   renderButtons();
   load();
 
+  // Changed on the server (new artwork, edited details): loaded again.
+  let stale = false;
+  const unwatchTitles = onTitleChange(ids => {
+    if (season.missing) return;
+    const mine = [season.ratingKey, season.parentRatingKey].concat(have().map(e => e.ratingKey)).some(k => k != null && ids.has(String(k)));
+    if (!mine) return;
+    if (visible) { session.server.invalidate(); load(); } else stale = true;
+  });
+
   return {
     el,
     name: 'season',
@@ -200,6 +213,7 @@ export function SeasonScreen(initial) {
       if (shown && !season.missing && router.pushCount('player') !== plays) { session.server.invalidate(); load(); }
       plays = router.pushCount('player');
       shown = true;
+      if (stale) { stale = false; session.server.invalidate(); load(); }
     },
     onKey(action) {
       if (zone === 'buttons') {
@@ -229,6 +243,6 @@ export function SeasonScreen(initial) {
       return true;
     },
     onHide() { visible = false; leaveTheme(); },
-    destroy() { alive = false; pageClock.stop(); },
+    destroy() { alive = false; pageClock.stop(); unwatchTitles(); },
   };
 }

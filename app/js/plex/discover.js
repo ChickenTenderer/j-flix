@@ -180,7 +180,7 @@ function childrenOf(guid) {
 // A season Discover lists nothing for under its own guid (another agent's
 // guid, or local:// after Plex lost its match) is found by its number in
 // the show's list.
-async function listed(parent) {
+export async function listed(parent) {
   let all = (await childrenOf(parent.guid)) || [];
   if (!all.length && parent.type === 'season' && parent.index != null) {
     const other = ((await childrenOf(parent.parentGuid)) || []).find(s => s.index === parent.index && s.guid !== parent.guid);

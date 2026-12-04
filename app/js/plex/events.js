@@ -4,11 +4,15 @@
 // refresh within seconds instead of waiting for their timer. The stream also
 // carries thousands of per-item scan-progress messages, which are ignored.
 // The timers in Home and Library stay as the fallback if the stream is down.
+// Timeline events say when a title's details finished changing (artwork
+// picked, a match fixed, details edited): pages showing it load it again.
 import { session } from '../session.js';
 import { pref } from '../util/prefs.js';
 import { log, warn } from '../util/log.js';
 
 const listeners = new Set();
+const titleListeners = new Set();
+const wanted = () => listeners.size + titleListeners.size > 0;
 let source = null;
 let sourceFor = '';
 let retryTimer = 0;
@@ -24,10 +28,10 @@ function close() {
 function connect() {
   close();
   const server = session.server;
-  if (!server || !listeners.size || document.hidden || typeof EventSource === 'undefined') return;
+  if (!server || !wanted() || document.hidden || typeof EventSource === 'undefined') return;
   sourceFor = server.id;
   try {
-    source = new EventSource(server.url('/:/eventsource/notifications', { filters: 'activity' }));
+    source = new EventSource(server.url('/:/eventsource/notifications', { filters: 'activity,timeline' }));
   } catch (e) {
     warn('live updates unavailable', e.message);
     return;
@@ -40,6 +44,16 @@ function connect() {
         log('scan finished, section', a.Activity.Context && a.Activity.Context.librarySectionID);
         changed(a.Activity.Context && a.Activity.Context.librarySectionID);
       }
+    } catch (err) { /* not a message we understand */ }
+  });
+  source.addEventListener('timeline', e => {
+    try {
+      const root = JSON.parse(e.data);
+      const any = root.TimelineEntry || (root.NotificationContainer || {}).TimelineEntry;
+      // 5: done; 1 movie, 2 show, 3 season, 4 episode.
+      (Array.isArray(any) ? any : any ? [any] : []).forEach(t => {
+        if (t.state === 5 && t.type >= 1 && t.type <= 4 && t.itemID != null) titleChanged(String(t.itemID));
+      });
     } catch (err) { /* not a message we understand */ }
   });
   // The browser retries by itself while the connection is merely lost; if it
@@ -63,10 +77,36 @@ function changed(sectionId) {
   }, 1500);
 }
 
+// Scans send timeline events by the thousand: gathered, and passed on 1.2 s
+// after the last, or at most every 6 s while they keep coming.
+let titles = new Set();
+let titleTimer = 0;
+let titlesSince = 0;
+function titleChanged(id) {
+  if (!pref('homeRefresh')) return;
+  titles.add(id);
+  if (!titlesSince) titlesSince = Date.now();
+  clearTimeout(titleTimer);
+  titleTimer = setTimeout(() => {
+    const ids = titles; titles = new Set(); titlesSince = 0;
+    titleListeners.forEach(fn => { try { fn(ids); } catch (e) { warn('title update handler failed', e.message); } });
+  }, Date.now() - titlesSince > 6000 ? 0 : 1200);
+}
+
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) close();
-  else if (listeners.size) connect();
+  else if (wanted()) connect();
 });
+
+// fn(Set of ratingKeys whose details changed). Returns an unsubscribe.
+export function onTitleChange(fn) {
+  titleListeners.add(fn);
+  if (!source || (session.server && session.server.id !== sourceFor)) connect();
+  return () => {
+    titleListeners.delete(fn);
+    if (!wanted()) close();
+  };
+}
 
 // fn(Set of section ids that changed; may be empty). Returns an unsubscribe.
 export function onLibraryChange(fn) {
@@ -74,6 +114,6 @@ export function onLibraryChange(fn) {
   if (!source || (session.server && session.server.id !== sourceFor)) connect();
   return () => {
     listeners.delete(fn);
-    if (!listeners.size) close();
+    if (!wanted()) close();
   };
 }

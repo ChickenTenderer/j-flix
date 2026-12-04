@@ -19,7 +19,7 @@ import { shelves, barShelves, arrangeHubs, withShelfRows, shelvesVersion, slimHu
 import { smartRows, EARLY } from '../plex/smartrows.js';
 import { arrangeNav, topBarVersion } from '../util/topbar.js';
 import { error, log } from '../util/log.js';
-import { onLibraryChange } from '../plex/events.js';
+import { onLibraryChange, onTitleChange } from '../plex/events.js';
 import { isAdmin } from '../homeUsers.js';
 import { publishPreview } from '../platform/preview.js';
 import { showMenu } from '../ui/menu.js';
@@ -428,6 +428,12 @@ export function HomeScreen() {
   document.addEventListener('visibilitychange', onWake);
   // The server says a scan finished: refresh now (or when we're next shown).
   const unwatch = onLibraryChange(() => { if (visible) load(); else loadedAt = 0; });
+  // A title on Home changed on the server (new artwork, edited details).
+  const onHome = id => rows.some(r => r.items.some(m => m && (String(m.ratingKey) === id || String(m.grandparentRatingKey) === id || String(m.parentRatingKey) === id)));
+  const unwatchTitles = onTitleChange(ids => {
+    if (![...ids].some(onHome)) return;
+    if (visible) load(); else loadedAt = 0;
+  });
   // Inter swaps in after first paint and changes the label widths.
   if (document.fonts) document.fonts.ready.then(refitNav);
   load();
@@ -453,7 +459,7 @@ export function HomeScreen() {
   return {
     el,
     name: 'home',
-    destroy() { dead = true; clock.stop(); clearInterval(refreshTimer); clearInterval(slideTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); },
+    destroy() { dead = true; clock.stop(); clearInterval(refreshTimer); clearInterval(slideTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchTitles(); },
     onHide() { visible = false; armSlides(); },
     onShow() {
       visible = true;

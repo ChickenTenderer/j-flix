@@ -21,6 +21,8 @@ import { showMenu } from '../ui/menu.js';
 import { pref } from '../util/prefs.js';
 import { H } from '../util/screen.js';
 import { recordChoice } from '../player/tracks.js';
+import { onTitleChange } from '../plex/events.js';
+import { fixStills } from '../plex/stills.js';
 
 const SHIFT = 400; // how far the body slides up to reveal seasons/episodes
 
@@ -452,6 +454,13 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const next = kids.findIndex(k => !k.viewCount || k.viewOffset);
     episodes.row.focusIndex(next >= 0 ? next : 0);
     renderFocus();
+    // Episodes all showing the same picture get Discover's stills.
+    fixStills(kids, season).then(fixed => {
+      if (!fixed || !alive || !episodes || !episodes.row) return;
+      const cur = episodes.row.current();
+      episodes.items = merged(fixed, episodes.items.filter(e => e.missing));
+      episodes.row.setItems(episodes.items, cur && cur.ratingKey);
+    }, () => {});
   }
 
   // Settings → Appearance → Missing seasons and episodes: aired seasons the
@@ -504,8 +513,9 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (!alive || item.type !== 'episode') return;
     showSiblings(kids);
     if (season.missing || !season.ratingKey) return;
-    const gaps = await missingIn(season, kids).catch(() => []);
-    if (alive && gaps.length && item.type === 'episode') showSiblings(merged(kids, gaps));
+    // Missing episodes, and Discover's stills for episodes sharing one picture.
+    const [gaps, fixed] = await Promise.all([missingIn(season, kids).catch(() => []), fixStills(kids, season).catch(() => null)]);
+    if (alive && (gaps.length || fixed) && item.type === 'episode') showSiblings(merged(fixed || kids, gaps));
   }
 
   function showSiblings(kids) {
@@ -608,6 +618,16 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   renderButtons();
   load();
 
+  // Changed on the server (new artwork, a fixed match, edited details): the
+  // page loads again, now or when it's next shown.
+  let stale = false;
+  const unwatchTitles = onTitleChange(ids => {
+    const mine = [item.ratingKey, item.grandparentRatingKey, item.parentRatingKey].concat(seasons.map(s => s.ratingKey))
+      .some(k => k != null && ids.has(String(k)));
+    if (!mine || item.missing) return;
+    if (visible) { session.server.invalidate(); load(); } else stale = true;
+  });
+
   function moveZone(dir) {
     const order = ['buttons'];
     if (seasonRow) order.push('seasons');
@@ -638,6 +658,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       }
       plays = router.pushCount('player');
       shown = true;
+      if (stale) { stale = false; session.server.invalidate(); load(); }
     },
     onKey(action) {
       if (!more.classList.contains('hidden')) {
@@ -694,6 +715,6 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       return false;
     },
     onHide() { visible = false; leaveTheme(); },
-    destroy() { alive = false; pageClock.stop(); },
+    destroy() { alive = false; pageClock.stop(); unwatchTitles(); },
   };
 }

@@ -80,7 +80,8 @@ are the app's own code, rendered in headless Chrome.</sub>
 - **Explore:** what's popular and trending on Plex Discover, with what you own marked.
 - **Search** finds titles, actors and directors, and keeps what you opened from it.
 - **Start in** Home, Explore or any library.
-- **Stays fresh:** new media appears without restarting the app.
+- **Stays fresh:** new media appears without restarting the app, and a title changed on
+  the server (new artwork, a fixed match, edited details) updates within seconds.
 - **Velox rows:** Top 10 on your server this week, Because you watched…, two mood rows
   that change each time (Feel-Good Comedies, Dark Sci-Fi…), Waiting on Your Shelf, and
   Film series, where Play starts the saga from the first film you haven't seen.
@@ -130,6 +131,8 @@ are the app's own code, rendered in headless Chrome.</sub>
 - **Clear progress** in the item menu: a title you only started plays from the start and
   leaves Continue Watching, and stays watched or unwatched as it was.
 - **Season pages** like the official app, with Play all and Shuffle.
+- **Episode stills:** a season whose episodes all show the same picture gets each one's
+  own still from Plex Discover.
 - **Missing seasons and episodes:** aired ones that aren't in your library show greyed in
   their places (from Plex Discover), with their air dates and summaries. Turn it off in
   Settings → Appearance.
