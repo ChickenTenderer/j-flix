@@ -41,7 +41,7 @@ export function statusLabel(st) {
   if (st.progress != null) return 'Downloading ' + Math.round(st.progress * 100) + '%';
   if (st.media === 4) return 'Partly available';
   if (st.request === 1) return 'Waiting for approval';
-  if (st.request === 2) return st.media === 3 ? 'Being found' : 'Approved';
+  if (st.request === 2) return st.media === 3 ? 'Searching' : 'Approved';
   if (st.request === 3) return st.media === 1 || st.media === 7 ? 'Declined' : '';
   if (st.request === 4) return 'Request failed';
   return st.media === 2 || st.media === 3 ? 'Requested' : '';
