@@ -22,6 +22,7 @@ import { initScreensaver, wake, showScreensaver } from './ui/screensaver.js';
 import { W, H, SCALE, applyScreenSize } from './util/screen.js';
 import { themeState } from './ui/themeMusic.js';
 import { shelfFor } from './util/shelves.js';
+import { notifyUpdate } from './ui/update.js';
 
 function goHome() {
   router.reset(HomeScreen());
@@ -66,6 +67,7 @@ function fitWindow() {
 }
 
 let pickedUser = false; // Who's watching? was shown (or skipped) this launch
+let updateLooked = false; // a newer Velox looked for this launch
 
 function start() {
   // A release build installed over a dev build must not inherit its LAN shortcut.
@@ -103,6 +105,7 @@ function start() {
     goHome();
     verify();
     openDeepLink();
+    if (!updateLooked) { updateLooked = true; notifyUpdate(); }
   } else {
     goLogin();
   }

@@ -86,6 +86,10 @@ export function setModal(m) {
   modal = m;
 }
 
+export function hasModal() {
+  return !!modal;
+}
+
 // The screen under the top one (what Back returns to).
 export function below() {
   return stack[stack.length - 2] || null;

@@ -2,6 +2,7 @@
 import { TABS } from '../ui/libtabs.js';
 import { DEV, VERSION } from '../config.js';
 import qrcode from '../vendor/qrcode.js';
+import { isNewer, newerRelease, knownRelease, showUpdate } from '../ui/update.js';
 import { h, toggleClass, setTransform, setText } from '../util/dom.js';
 import { pref, setPref, ORIGINAL_TITLES, originalTitleMode, shuffleShows, DENSITY_STEPS, AUDIO_CHANNELS, TEXT_SIZES, SKIP_STEPS, AUTOPLAY_STEPS, HOME_REFRESH_STEPS, SCREENSAVER_STEPS, STILL_WATCHING_STEPS, STILL_WATCHING_EPISODES } from '../util/prefs.js';
 import { session, signOut, useServer, signIn } from '../session.js';
@@ -278,6 +279,8 @@ export function SettingsScreen() {
     // Focusing a row with qr shows that link as a code on the left, for a phone to scan.
     { name: 'About', icon: icons.info, blurb: 'The version, the source code and supporting Velox.', single: true, rows: () => [
       tip({ label: 'Version', value: VERSION + (DEV ? ' (dev)' : ''), run: () => {} }, 'Velox for Samsung TV.'),
+      tip({ label: 'Updates', value: updateLabel(), run: checkUpdate }, 'OK looks on GitHub for a newer Velox and shows what\'s new in it.'),
+      tip(toggleRow('Check for updates', 'updateCheck'), 'Look for a newer Velox when it starts, at most twice a day, and say once when there is one.'),
       tip({ label: 'Source code', value: 'github.com/SuperDOS/velox', run: () => {}, qr: 'https://github.com/SuperDOS/velox' },
         'Velox is free and open source. Releases, changes and bug reports are on GitHub.'),
       tip({ label: 'Support Velox', value: 'ko-fi.com/superdos', run: () => {}, qr: 'https://ko-fi.com/superdos' },
@@ -925,6 +928,28 @@ export function SettingsScreen() {
       if (changed) changed();
       build();
     } };
+  }
+
+  // Settings → About → Updates: what the last look found; OK looks now.
+  let updateState = '';
+  function updateLabel() {
+    if (updateState) return updateState;
+    const known = knownRelease();
+    if (!known) return 'Check now';
+    return isNewer(known.version, VERSION) ? known.version + ' is out' : 'Up to date';
+  }
+  async function checkUpdate() {
+    updateState = 'Checking…';
+    build();
+    try {
+      const info = await newerRelease(true);
+      updateState = '';
+      if (el.isConnected) build();
+      if (info && el.isConnected) showUpdate(info);
+    } catch (e) {
+      updateState = 'Couldn\'t reach GitHub';
+      if (el.isConnected) build();
+    }
   }
 
   function toggleRow(label, key) {
