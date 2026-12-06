@@ -233,6 +233,7 @@ function direct(t) {
 
 // The title whose trailer plays: a film, or an episode's or season's show.
 function keyOf(item) {
+  if (item.seerr || item.remote || item.missing) return ''; // not on the server (Requests row, Discover): Plex has no trailer to give
   if (item.type === 'movie' || item.type === 'show') return String(item.ratingKey);
   if (item.type === 'episode') return item.grandparentRatingKey ? String(item.grandparentRatingKey) : '';
   if (item.type === 'season') return item.parentRatingKey ? String(item.parentRatingKey) : '';

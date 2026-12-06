@@ -43,7 +43,10 @@ export class Row {
 
     this.captionH = caption ? 70 : 0;
     clip.style.height = (this.size.h + this.captionH + 24) + 'px';
-    this.height = (title ? 64 : 0) + this.size.h + this.captionH + 24;
+    // Pop and Magnify grow the focused poster 10%: room under it, or it
+    // reaches the next row's title.
+    const grows = pref('focusStyle') === 'pop' || pref('focusStyle') === 'magnify';
+    this.height = (title ? 64 : 0) + this.size.h + this.captionH + 24 + (grows ? 20 : 0);
 
     // Enough tiles to cover the screen edge to edge, plus one on each side.
     this.poolSize = Math.ceil(W / this.step) + 3;
