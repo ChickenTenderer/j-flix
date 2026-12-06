@@ -6,13 +6,21 @@ function ms(h, m, s, frac) {
   return ((+h * 60 + +m) * 60 + +s) * 1000 + Math.round(+('0.' + (frac || '0')) * 1000);
 }
 
-function clean(text) {
-  return text
-    .replace(/\{\\[^}]*\}/g, '')
-    .replace(/<[^>]+>/g, '')
+// A line's text without its tags. A break can come as <br> (the TV's own
+// text for an embedded track often does), ASS \N or a CR: kept as a newline,
+// not dropped with the other tags (that gave "wordnext word").
+export function cleanSubtitle(text) {
+  return String(text || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/\{\\[^}]*\}/g, '')       // ASS override tags
+    .replace(/<[^>]+>/g, '')           // <i>, <font> ...
     .replace(/\\N/gi, '\n')
+    .replace(/\\h/g, '\u00a0')
+    .replace(/[ \t]*\n[ \t]*/g, '\n')
     .trim();
 }
+const clean = cleanSubtitle;
 
 // --- Placement ------------------------------------------------------------
 // A cue may carry place: { x, y } on the picture (0…1 each way) and which part

@@ -12,7 +12,7 @@ import { CONVERT, streamLimit, connectionKind, rungsFor, originalLabel, convertC
 import * as icons from '../ui/icons.js';
 import * as router from '../router.js';
 import { log, warn, error } from '../util/log.js';
-import { parseSubtitles, AssReader, assTags, CueTrack } from '../player/subtitles.js';
+import { parseSubtitles, AssReader, assTags, CueTrack, cleanSubtitle } from '../player/subtitles.js';
 import { SUB_SIZES, SUB_COLOURS, SUB_POSITIONS, SUB_BACKS, SUB_BACK_CLASS, SUB_FONTS, SUB_WEIGHTS, loadSubStyle, saveSubStyle } from '../player/substyle.js';
 import * as store from '../util/store.js';
 import { pref, setPref, overChannelLimit, AUDIO_CHANNELS } from '../util/prefs.js';
@@ -172,13 +172,6 @@ function subtitleLabel(s) {
   const title = s.displayTitle && s.displayTitle !== 'Unknown' ? s.displayTitle : (s.language || '');
   const kind = (s.codec || '').toUpperCase() + (s.key ? ' · external' : '');
   return title ? title + (s.key ? ' · external' : '') : kind || 'Subtitle';
-}
-
-function cleanSubtitle(text) {
-  return String(text || '')
-    .replace(/\{\\[^}]*\}/g, '')        // ASS override tags
-    .replace(/<[^>]+>/g, '')            // <i>, <font> ...
-    .replace(/\\N/g, '\n');
 }
 
 // queue: what plays after this (shuffle), instead of the next episode.
