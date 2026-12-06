@@ -803,11 +803,11 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       .then(async res => {
         if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
         log('subtitles streaming as text', subStream && subStream.displayTitle);
-        const reader = res.body.getReader();
+        const body = res.body.getReader();
         const decoder = new TextDecoder('utf-8');
         let rest = '';
         for (;;) {
-          const chunk = await reader.read();
+          const chunk = await body.read();
           if (chunk.done || cueTrack !== track) break;
           rest += decoder.decode(chunk.value, { stream: true });
           const lines = rest.split(/\r?\n/);
