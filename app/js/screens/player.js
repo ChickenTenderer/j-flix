@@ -739,6 +739,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     paused = false;
     started = true;
     position = atMs;
+    if (mode === 'direct') applyTracks();
     toggleClass(el, 'paused', false);
     toggleClass(spinner, 'on', false);
     errorEl.classList.add('hidden');
@@ -761,17 +762,30 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // AVPlay leaves out audio it can't decode, like TrueHD). False when the
   // chosen subtitle isn't there: AVPlay lists at most 32 tracks, so files
   // with dozens of subtitles lose the later ones.
+  // A track asked for before play() is ignored (seen on Tizen 10: the file's
+  // default audio and first subtitle play) though AVPlay keeps it, so asking
+  // again for the same one later did nothing. So tracks are picked only while
+  // playing (openStream calls this again after play()), and only when AVPlay
+  // is on another one.
   function applyTracks() {
     const t = player.tracks();
     const audio = playedAudio();
-    if (audio && t.audio.length > 1) {
+    if (started && audio && t.audio.length > 1) {
       const pos = streamsOf(part, 2).filter(s => DIRECT.audio[s.codec]).indexOf(audio);
-      if (pos >= 0 && t.audio[pos] != null) player.selectAudio(t.audio[pos]);
+      const idx = t.audio[pos];
+      if (pos >= 0 && idx != null && player.current('AUDIO') !== idx) {
+        player.selectAudio(idx);
+        log('audio track', idx, audio.displayTitle);
+      }
     }
     if (isEmbeddedText(subStream)) {
       const pos = streamsOf(part, 3).filter(isEmbeddedText).indexOf(subStream);
-      if (pos < 0 || t.text[pos] == null) return false;
-      player.selectText(t.text[pos]);
+      const idx = t.text[pos];
+      if (pos < 0 || idx == null) return false;
+      if (started && player.current('TEXT') !== idx) {
+        player.selectText(idx);
+        log('subtitle track', idx, subStream.displayTitle);
+      }
     } else {
       player.selectText(null);
       clearSubs();

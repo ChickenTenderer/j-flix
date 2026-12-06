@@ -81,6 +81,13 @@ function avplayBackend(container, listener) {
     selectAudio(avIndex) {
       try { av.setSelectTrack('AUDIO', avIndex); return true; } catch (e) { return false; }
     },
+    // The AUDIO or TEXT track AVPlay is on (its index), or null.
+    current(type) {
+      try {
+        const a = (av.getCurrentStreamInfo() || []).find(t => t.type === type);
+        return a ? a.index : null;
+      } catch (e) { return null; }
+    },
     selectText(avIndex) {
       try {
         if (avIndex == null) { av.setSilentSubtitle(true); return true; }
@@ -135,6 +142,7 @@ function videoBackend(container, listener) {
     time() { return v.currentTime * 1000; },
     tracks() { return { audio: [], text: [] }; },
     selectAudio() { return false; },
+    current() { return null; },
     selectText() { return false; },
     setSubtitleDelay() {},
     suspend() {},
