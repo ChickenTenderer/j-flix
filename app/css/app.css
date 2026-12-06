@@ -573,6 +573,7 @@ html.mono-ratings .rating-oscar svg { -webkit-filter: grayscale(1) brightness(1.
 .rows-status { position: absolute; left: 96px; top: 160px; font: 500 26px var(--body); color: var(--dim); }
 .rows-clip { position: absolute; left: 0; width: var(--W); bottom: 0; overflow: hidden; }
 .rows-body { position: absolute; left: 0; top: 0; width: var(--W); transition: transform 380ms var(--ease); }
+.rows-page.settling, .rows-page.settling * { transition: none !important; } /* first layout, rows.js */
 
 /* ---------- person ---------- */
 

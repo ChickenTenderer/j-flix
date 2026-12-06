@@ -12,6 +12,8 @@ import { Row } from '../ui/row.js';
 import { openItem, playItem, itemMenu } from '../nav.js';
 import { error } from '../util/log.js';
 import { LibTabs } from '../ui/libtabs.js';
+import { slimHub } from '../util/shelves.js';
+import * as store from '../util/store.js';
 import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
 
 const TOP = 200;
@@ -22,7 +24,8 @@ const HERO_TOP = 600; // as Home's rows
 // title, tab the one this page is (ui/libtabs.js).
 // hero: laid out as Home, the focused title's details and backdrop above the
 // rows (a library's Recommended).
-export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, hero: withHero = false } = {}) {
+// cache: a store key to keep the rows under and show them from at once (below).
+export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, hero: withHero = false, cache = '' } = {}) {
   const el = h('div', 'screen rows-page' + (withHero ? ' rows-hero' : ''));
   const ambience = useAmbience();
   const art = withHero ? new HeroArt(el, 'hero-art home-art') : null;
@@ -97,14 +100,32 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     setTransform(body, 'translateY(' + (base - (row && rowIndex > 0 ? row.top : 0)) + 'px)');
   }
 
-  load().then(groups => {
-    if (!alive) return;
+  // groups → rows. A list the same shape as the rows already up (same titles,
+  // same kinds) only swaps their items, keeping focus; anything else builds
+  // the rows afresh.
+  function show(groups) {
+    groups = groups.filter(g => g.items.length);
+    const same = rows.length && groups.length === rows.length
+      && groups.every((g, i) => rows[i].title === g.title && rows[i].kind === (g.wide ? 'wide' : 'poster'));
+    if (same) {
+      groups.forEach((g, i) => {
+        const cur = i === rowIndex && rows[i].current();
+        rows[i].setItems(g.items, cur ? cur.ratingKey : null);
+      });
+      render();
+      return;
+    }
+    rows.forEach(r => { if (r.el.parentNode) r.el.parentNode.removeChild(r.el); });
+    rows = [];
     let y = 0;
-    groups.filter(g => g.items.length).forEach(g => {
+    groups.forEach(g => {
+      const kind = g.wide ? 'wide' : 'poster';
       const row = new Row({
-        title: g.title, kind: g.wide ? 'wide' : 'poster', caption: true, items: g.items,
+        title: g.title, kind, caption: true, items: g.items,
         onFocus: onFocusItem, onSelect: g.onSelect || openItem,
       });
+      row.title = g.title;
+      row.kind = kind;
       row.onMenu = g.onMenu || (it => itemMenu(it));
       row.onPlay = g.onPlay || playItem;
       row.top = y;
@@ -113,11 +134,29 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       body.appendChild(row.el);
       rows.push(row);
     });
+    rowIndex = Math.min(rowIndex, Math.max(0, rows.length - 1));
     setText(status, rows.length ? '' : 'Nothing here.');
+    // The rows land in place: without this they would slide down from the
+    // top to where they sit (below the details, with the hero).
+    el.classList.add('settling');
     render();
+    void el.offsetHeight; // laid out without transitions before they're back
+    el.classList.remove('settling');
+  }
+
+  // cache: the last rows are kept under this key and shown at once next time,
+  // while the server is asked again (as Home does). Only for pages whose
+  // groups are plain lists (no onSelect and so on).
+  const cached = cache && store.get(cache);
+  if (cached && cached.length) show(cached.map(g => ({ title: g.title, wide: g.wide, items: g.items })));
+
+  load().then(groups => {
+    if (!alive) return;
+    show(groups);
+    if (cache) store.set(cache, groups.filter(g => g.items.length).map(g => ({ title: g.title, wide: !!g.wide, items: slimHub({ Metadata: g.items }).Metadata })));
   }, e => {
     error('rows page failed', e);
-    setText(status, 'Couldn\'t load this page.');
+    if (!rows.length) setText(status, 'Couldn\'t load this page.');
   });
 
   return {

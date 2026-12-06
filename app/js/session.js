@@ -39,8 +39,14 @@ export function signOut() {
   store.set('token', undefined);
   store.set('user', undefined);
   store.set('server', undefined);
-  store.set('homeCache', undefined);
+  forgetRows();
   store.set('homeToken', undefined);
+}
+
+// Rows kept to show at once (Home's and each library's): never another user's.
+export function forgetRows() {
+  store.set('homeCache', undefined);
+  store.keys('libRows:').forEach(k => store.set(k, undefined));
 }
 
 // The saved URI can go stale (DHCP, remote vs. home). Re-resolve it from plex.tv.

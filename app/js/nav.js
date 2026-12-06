@@ -163,7 +163,7 @@ function recommendedScreen(section) {
     // Settings → Hide watched → Everywhere: left out here too (not Continue Watching).
     const hide = hidesWatched();
     return hubs.map(hb => ({ title: hb.title, items: hide && !/continue|ondeck/i.test(hb.hubIdentifier) ? hb.Metadata.filter(m => !isWatched(m)) : hb.Metadata }));
-  }, { tabs: section, tab: 'recommended', hero: true });
+  }, { tabs: section, tab: 'recommended', hero: true, cache: session.server ? 'libRows:' + session.server.id + ':' + section.key : '' });
 }
 
 // The plex.tv Watchlist, split into what this server has and what it hasn't.

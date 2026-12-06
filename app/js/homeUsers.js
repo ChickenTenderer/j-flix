@@ -1,6 +1,6 @@
 // Plex Home users: listing them and switching between them, shared by
 // Settings → Account → User and the "Who's watching?" screen at start.
-import { session, signIn, useServer } from './session.js';
+import { session, signIn, useServer, forgetRows } from './session.js';
 import { getServers, connect, homeUsers, switchHomeUser } from './plex/auth.js';
 import * as store from './util/store.js';
 
@@ -34,7 +34,7 @@ export async function switchToUser(u, pin) {
   store.set('homeToken', token);
   signIn(user.authToken, user);
   useServer(resource, uri);
-  store.set('homeCache', undefined);
+  forgetRows();
 }
 
 // Whether the signed-in user is the Home's admin. Everyone is, without a
