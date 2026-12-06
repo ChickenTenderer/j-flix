@@ -2,7 +2,7 @@
 import { TABS } from '../ui/libtabs.js';
 import { DEV, VERSION } from '../config.js';
 import { h, toggleClass, setTransform, setText } from '../util/dom.js';
-import { pref, setPref, shuffleShows, DENSITY_STEPS, AUDIO_CHANNELS, TEXT_SIZES, SKIP_STEPS, AUTOPLAY_STEPS, HOME_REFRESH_STEPS, SCREENSAVER_STEPS, STILL_WATCHING_STEPS, STILL_WATCHING_EPISODES } from '../util/prefs.js';
+import { pref, setPref, ORIGINAL_TITLES, originalTitleMode, shuffleShows, DENSITY_STEPS, AUDIO_CHANNELS, TEXT_SIZES, SKIP_STEPS, AUTOPLAY_STEPS, HOME_REFRESH_STEPS, SCREENSAVER_STEPS, STILL_WATCHING_STEPS, STILL_WATCHING_EPISODES } from '../util/prefs.js';
 import { session, signOut, useServer, signIn } from '../session.js';
 import { getServers, connect } from '../plex/auth.js';
 import { loadHomeUsers, switchToUser, isAdmin } from '../homeUsers.js';
@@ -200,7 +200,8 @@ export function SettingsScreen() {
       tip(cycleRow('Ratings & Reviews row', 'reviews', { both: 'Plex users and critics', users: 'Plex users', critics: 'Rotten Tomatoes critics', off: 'Off' }),
         'Reviews on a title\'s page: from Plex users, Rotten Tomatoes critics, both, or none.'),
       { heading: 'Story' },
-      tip(toggleRow('Original title', 'originalTitle'), 'A movie\'s or show\'s name in its own language under its title, when the server has one that differs.'),
+      tip({ label: 'Original title', value: ORIGINAL_TITLES[originalTitleMode()], run: () => moveOriginalTitle(1), adjust: moveOriginalTitle },
+        'A title\'s name in its own language under its title, when the server has one that differs: as written, in Latin letters (千と千尋の神隠し → Sen to Chihiro no Kamikakushi, from Wikipedia or worked out here), or both.'),
       tip(toggleRow('Hide unwatched summaries', 'hideSpoilers'), 'Hide the story of episodes you haven\'t seen, against spoilers.'),
       tip(toggleRow('Missing seasons and episodes', 'showMissing'), 'Seasons and episodes that have aired but aren\'t in your library, greyed in their places.'),
       { heading: 'Recaps' },
@@ -482,6 +483,11 @@ export function SettingsScreen() {
     const keys = Object.keys(map);
     const i = Math.max(0, keys.indexOf(String(pref(key))));
     setPref(key, keys[(i + dir + keys.length) % keys.length]);
+    build();
+  }
+  function moveOriginalTitle(dir) {
+    const keys = Object.keys(ORIGINAL_TITLES);
+    setPref('originalTitle', keys[(keys.indexOf(originalTitleMode()) + dir + keys.length) % keys.length]);
     build();
   }
   function cycleRow(label, key, map) {

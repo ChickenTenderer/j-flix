@@ -20,7 +20,8 @@ import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
 import { spoiler, ago } from '../ui/tile.js';
 import { showMenu } from '../ui/menu.js';
-import { pref, hidesWatched, isWatched } from '../util/prefs.js';
+import { pref, hidesWatched, isWatched, originalTitleMode } from '../util/prefs.js';
+import { latinTitle, cachedLatin } from '../plex/latin.js';
 import { H } from '../util/screen.js';
 import { recordChoice } from '../player/tracks.js';
 import { onTitleChange } from '../plex/events.js';
@@ -87,16 +88,36 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   const isShowLike = () => item.type === 'show';
 
+  // Settings → Title pages → Original title: as IMDb has it, under the title
+  // (often a logo with the title drawn in), when the server's differs; as
+  // written, in Latin letters (plex/latin.js, looked up once), or both.
+  function renderOriginal() {
+    const mode = originalTitleMode();
+    const o = (item.originalTitle || '').trim();
+    const name = (item.title || '').toLowerCase();
+    if (mode === 'off' || item.type === 'episode' || !o || o.toLowerCase() === name) { setText(original, ''); return; }
+    if (mode === 'original') { setText(original, 'Original title: ' + o); return; }
+    const show = latin => {
+      const useful = latin && latin.toLowerCase() !== name && latin !== o;
+      if (mode === 'latin') setText(original, 'Original title: ' + (latin || o));
+      else setText(original, 'Original title: ' + o + (useful ? '  (' + latin + ')' : ''));
+      if (mode === 'latin' && latin && latin.toLowerCase() === name) setText(original, '');
+    };
+    const cached = cachedLatin(item);
+    if (cached !== undefined) { show(cached); return; }
+    // Not looked up yet: nothing in Latin mode until it's known, the original in Both.
+    setText(original, mode === 'both' ? 'Original title: ' + o : '');
+    const asked = item;
+    latinTitle(item).then(latin => { if (item === asked) show(latin); });
+  }
+
   function renderHeader() {
     const server = session.server;
     const logoPath = clearLogo(item);
     const showTitle = item.type === 'episode' ? item.grandparentTitle : item.title;
     showLogo(logo, title, logoPath ? server.image(logoPath, 720, 240, { format: 'png' }) : '', showTitle, () => fitText(title, 70, 42));
     setText(sub, item.type === 'episode' ? episodeLabel(item) + '   ' + item.title + (item.missing ? '   ·   Not in your library' : '') : (item.tagline || ''));
-    // Settings → Title pages → Original title: as IMDb has it, under the title
-    // (often a logo with the title drawn in), when the server's differs.
-    const o = (item.originalTitle || '').trim();
-    setText(original, pref('originalTitle') && item.type !== 'episode' && o && o.toLowerCase() !== (item.title || '').toLowerCase() ? 'Original title: ' + o : '');
+    renderOriginal();
     setText(meta, metaLine(item, { score: false, edition: false }));
     renderRatings(ratingsEl, item);
     flagsEl.innerHTML = '';

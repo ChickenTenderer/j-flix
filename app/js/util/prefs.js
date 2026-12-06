@@ -46,7 +46,7 @@ const DEFAULTS = {
   smartRows: true,      // Home: Velox's own rows (plex/smartrows.js)
   libraryTabMovies: 'recommended', // the tab a movie library opens on (ui/libtabs.js): 'recommended', 'library', 'collections' or 'genres'
   libraryTabShows: 'recommended',  // ...and a TV library
-  originalTitle: true,   // title pages: a movie's or show's name in its own language, when it differs ("Original title: …")
+  originalTitle: 'original', // title pages: a title's name in its own language, when it differs: 'off', 'original' (as written), 'latin' (plex/latin.js) or 'both'
   showActivity: true,   // title pages: you and your friends who watched it or put it on their Watchlist (Plex's activity feed)
   showMissing: true,    // title pages: aired seasons and episodes the library hasn't, greyed in their places (from plex.tv)
   hideSpoilers: false,   // unwatched episodes: summaries hidden until revealed
@@ -134,6 +134,13 @@ export const SPACING = { tight: 24, normal: 41, spacious: 60 };
 export function shuffleShows() {
   const s = pref('homeShuffle');
   return (s && s.shows) || [];
+}
+
+// Settings → Title pages → Original title (true and false from before it had four ways).
+export const ORIGINAL_TITLES = { original: 'As written', latin: 'In Latin letters', both: 'Both', off: 'Off' };
+export function originalTitleMode() {
+  const v = pref('originalTitle');
+  return v === true ? 'original' : v === false ? 'off' : ORIGINAL_TITLES[v] ? v : 'original';
 }
 
 export function setPref(key, value) {

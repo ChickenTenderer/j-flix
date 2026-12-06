@@ -187,7 +187,8 @@ are the app's own code, rendered in headless Chrome.</sub>
 - **Activity by you and friends:** under the buttons, who watched the title or put it on
   their Watchlist (their pictures, "Activity by you and …"); OK lists them, newest first.
 - **Original title:** a film's name in its own language under its title, when the server
-  has one that differs (Settings → Title pages).
+  has one that differs: as written, in Latin letters (千と千尋の神隠し → Sen to Chihiro no
+  Kamikakushi, from Wikipedia or worked out by Velox), or both (Settings → Title pages).
 - **Oscars:** a statuette with the number a film won.
 - **Media flags:** 4K, HDR10 / Dolby Vision, Atmos, DTS, 5.1, subtitles.
 - **Cast & crew**, a **Trailer** button and the full synopsis.
