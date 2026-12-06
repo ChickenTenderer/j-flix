@@ -5,13 +5,14 @@ import { useAmbience } from '../ui/backdrop.js';
 import { Grid } from '../ui/grid.js';
 import { W, H } from '../util/screen.js';
 import { pref, SPACING } from '../util/prefs.js';
-import { session } from '../session.js';
+import { serverOf } from '../session.js';
 import { metaLine } from '../util/format.js';
 import { error } from '../util/log.js';
 
 const PAGE = 60;
 
 // hub: { title, key }; select(item) and menu(item) as the row had them.
+// Or hub.loadAll(): the whole list at once (a library merged across servers).
 // tools: buttons above the grid (▲ from the top row), [{ icon, label, run }];
 // label can be a function, read again by refresh(). run({ reload, refresh, el }):
 // reload refetches the list (after a removal), el is the button.
@@ -71,7 +72,19 @@ export function HubScreen(hub, { select, menu, play, tools = [] }) {
     if (loading.has(p) || (grid.total && p * PAGE >= grid.total)) return;
     loading.add(p);
     try {
-      const { total, items: got } = await session.server.page(hub.key, p * PAGE, PAGE);
+      if (hub.loadAll) {
+        if (p > 0) return;
+        setText(count, 'Loading…');
+        items = await hub.loadAll();
+        if (!alive) return;
+        // Every page is here now: the grid doesn't ask again.
+        for (let q = 0; q * PAGE < items.length; q++) loading.add(q);
+        grid.setTotal(items.length);
+        setText(count, items.length + (items.length === 1 ? ' title' : ' titles'));
+        grid.focusIndex(0);
+        return;
+      }
+      const { total, items: got } = await serverOf(hub).page(hub.key, p * PAGE, PAGE);
       if (!alive) return;
       got.forEach((m, i) => { items[p * PAGE + i] = m; });
       if (grid.total !== total) {

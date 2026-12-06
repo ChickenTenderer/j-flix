@@ -4,7 +4,8 @@ import { showLogo } from '../ui/logo.js';
 import { h, setText, setTransform, toggleClass, fitText } from '../util/dom.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { Row } from '../ui/row.js';
-import { session } from '../session.js';
+import { session, serverOf } from '../session.js';
+import { otherCopies, serverDot, setWatchedEverywhere } from '../plex/shared.js';
 import { metaLine, clock, episodeLabel, mediaFlags, duration, edition } from '../util/format.js';
 import { clearLogo } from './home.js';
 import { renderRatings } from '../ui/ratings.js';
@@ -31,6 +32,8 @@ const SHIFT = 400; // how far the body slides up to reveal seasons/episodes
 
 export function DetailScreen(initial, { autoplay = false } = {}) {
   const el = h('div', 'screen detail');
+  // All of it is someone else's (its episodes, its related titles): no dot on each tile.
+  if (serverOf(initial) !== session.server) el.classList.add('shared-lib');
   const ambience = useAmbience(initial.UltraBlurColors);
   const art = new HeroArt(el, 'hero-art detail-art');
   const body = h('div', 'detail-body', el);
@@ -67,6 +70,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   h('div', 'detail-more-hint', moreBox).textContent = '▲▼ Scroll · OK or Back to close';
 
   let item = initial;
+  // Everything on this page comes from the server the title is on.
+  const srv = serverOf(initial);
   let buttons = [];
   let buttonIndex = 0;
   let seasons = [];
@@ -77,6 +82,9 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   let shelves = [];         // [{ row, wrap }]: extras, collections, related; zones 'shelf0'…
   let shelvesFor = null;    // ratingKey the shelves were built for
   let watchlisted = null;   // plex.tv Watchlist membership; null until known
+  // The same title on your other servers ({ server, item }), for the version picker.
+  let copies = [];
+  let copiesFor = null;
   let zone = 'buttons';
   let alive = true;
   let shown = false;
@@ -112,7 +120,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   function renderHeader() {
-    const server = session.server;
+    const server = srv;
     const logoPath = clearLogo(item);
     const showTitle = item.type === 'episode' ? item.grandparentTitle : item.title;
     showLogo(logo, title, logoPath ? server.image(logoPath, 720, 240, { format: 'png' }) : '', showTitle, () => fitText(title, 70, 42));
@@ -121,6 +129,13 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     setText(meta, metaLine(item, { score: false, edition: false }));
     renderRatings(ratingsEl, item);
     flagsEl.innerHTML = '';
+    // From someone else's server: whose, first (its dot as on the posters).
+    const from = serverOf(item);
+    if (from !== session.server && pref('serverDot')) {
+      const f = h('span', 'flag flag-stream flag-server', flagsEl);
+      f.innerHTML = serverDot(from);
+      h('span', '', f).textContent = (from.owner || from.name) + '\u2019s server';
+    }
     // The edition (Director's Cut, IMAX…) first, as a chip of its own.
     const ed = item.type === 'movie' ? edition(item) : '';
     if (ed) {
@@ -326,7 +341,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     }
     if (!hidden() && summary.scrollHeight > summary.clientHeight + 2) add(icons.info, 'Synopsis', openMore);
     // More than one file for this title: pick which to play.
-    const versions = !isShowLike() && item.Media || [];
+    const versions = isShowLike() ? [] : allVersions();
     if (versions.length > 1) add(icons.film, versions.length + ' versions', pickVersion);
     const trailer = item.type === 'movie' && item.Extras && (item.Extras.Metadata || []).find(x => x.subtype === 'trailer');
     if (trailer) add(icons.film, 'Trailer', () => playItem(trailer, { offset: 0 }));
@@ -338,7 +353,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       });
     }
     // Add to a playlist or (admins) a collection, without holding OK.
-    const colTarget = isAdmin() ? collectionTarget(item) : null;
+    const colTarget = isAdmin() && srv === session.server ? collectionTarget(item) : null;
     if ((item.type === 'movie' || item.type === 'show' || item.type === 'episode') && !item.missing) {
       add(icons.list, 'Add to…', () => {
         const el = buttons[buttonIndex] && buttons[buttonIndex].el;
@@ -353,7 +368,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     // show with missing seasons or episodes.
     if (wantsRequest()) add(icons.plusCircle, reqLabel || 'Request', () => openRequest(item, refreshRequest));
     if (item.type === 'episode' && item.grandparentRatingKey) {
-      add(icons.tv, 'Go to show', () => router.push(DetailScreen({ ratingKey: item.grandparentRatingKey, type: 'show', title: item.grandparentTitle })));
+      add(icons.tv, 'Go to show', () => router.push(DetailScreen({ ratingKey: item.grandparentRatingKey, type: 'show', title: item.grandparentTitle, $srv: item.$srv })));
     }
     // ⋯: everything else (the same menu as holding OK), with audio and
     // subtitles first.
@@ -403,7 +418,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       list.forEach(x => { x.selected = x === s; });
       recordChoice(item, type === 2 ? { audio: s } : { subtitle: s }); // the next episodes start with it too
       const ids = type === 2 ? { audioStreamID: s.id } : { subtitleStreamID: s ? s.id : 0 };
-      session.server.selectStreams(part.id, ids).then(() => session.server.invalidate());
+      srv.selectStreams(part.id, ids).then(() => srv.invalidate());
       renderHeader();
     };
     const items = list.map(s => ({ label: streamName(s), on: s === cur, run: choose(s) }));
@@ -480,12 +495,55 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     return parts.filter(Boolean).join('  ·  ') + (extra ? '  —  ' + extra : '');
   }
 
+  // This title's files, then its copies on your other servers: { it, m, i }
+  // (it: the title on that server, m: the version, i: its place in it.Media).
+  function allVersions() {
+    const own = (item.Media || []).map((m, i) => ({ it: item, m, i }));
+    if (copiesFor !== item) return own;
+    return own.concat(...copies.map(c => c.item.Media.map((m, i) => ({ it: c.item, m, i }))));
+  }
+
+  // Where a version is, when there's more than one server to say: "Your
+  // server" or the owner's ("friend's server").
+  function whereLabel(it) {
+    const s = serverOf(it);
+    return s === session.server ? 'Your server' : (s.owner || s.name) + '\u2019s server';
+  }
+
+  // A copy elsewhere plays from there, at the place shown here (each server
+  // keeps its own progress; this one's is what the page says).
   function pickVersion() {
     const offset = item.viewOffset || 0;
+    const all = allVersions();
+    const servers = new Set(all.map(v => serverOf(v.it)));
     showMenu({
       title: 'Play version',
       subtitle: offset ? 'Resumes at ' + clock(offset) : '',
-      items: item.Media.map((m, i) => ({ icon: icons.play, label: versionLabel(m, item.Media), run: () => playItem(item, { offset, mediaIndex: i }) })),
+      items: all.map(v => ({
+        icon: icons.play,
+        end: serverOf(v.it) !== session.server ? serverDot(serverOf(v.it)) : undefined,
+        label: versionLabel(v.m, v.it.Media) + (servers.size > 1 ? '  ·  ' + whereLabel(v.it) : ''),
+        run: () => playItem(v.it, { offset, mediaIndex: v.i }),
+      })),
+    });
+  }
+
+  function lookForCopies() {
+    if (item.missing || (item.type !== 'movie' && item.type !== 'episode') || !session.shared.length) return;
+    const asked = item;
+    otherCopies(asked).then(found => {
+      if (!alive || item !== asked) return;
+      copies = found;
+      copiesFor = asked;
+      if (!found.length) return;
+      // Watched on another server counts here too, and the place shown is
+      // the one in the copy you watched last.
+      const last = found.map(c => c.item).filter(c => (c.lastViewedAt || 0) > (item.lastViewedAt || 0))
+        .sort((a, b) => b.lastViewedAt - a.lastViewedAt)[0];
+      if (last) { item.lastViewedAt = last.lastViewedAt; item.viewOffset = last.viewOffset; }
+      found.forEach(c => { if ((c.item.viewCount || 0) > (item.viewCount || 0)) item.viewCount = c.item.viewCount; });
+      renderHeader();
+      renderButtons();
     });
   }
 
@@ -529,7 +587,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   async function loadShelves() {
     if (shelvesFor === item.ratingKey || item.type === 'episode') return;
     shelvesFor = item.ratingKey;
-    const server = session.server;
+    const server = srv;
     const extras = ((item.Extras && item.Extras.Metadata) || [])
       .map(x => Object.assign({}, x, { sub: EXTRA_KINDS[x.subtype] || '' }));
     const collections = await Promise.all((item.Collection || []).map(c =>
@@ -578,7 +636,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   const unseen = eps => (hidesWatched() ? eps.filter(e => !isWatched(e)) : eps);
 
   async function loadEpisodes(season) {
-    const kids = await session.server.children(season.ratingKey);
+    const kids = await srv.children(season.ratingKey);
     if (!alive) return;
     if (seasonRow) { episodes = { row: null, items: kids, all: kids }; return; }
     const shownKids = unseen(kids);
@@ -645,7 +703,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   // its siblings and Discover's missing ones.
   function seasonOf(ep) {
     return ep.missingSeason || {
-      type: 'season', ratingKey: ep.parentRatingKey, guid: ep.parentGuid, parentGuid: ep.grandparentGuid, index: ep.parentIndex,
+      type: 'season', ratingKey: ep.parentRatingKey, $srv: ep.$srv, guid: ep.parentGuid, parentGuid: ep.grandparentGuid, index: ep.parentIndex,
       parentTitle: ep.grandparentTitle, parentRatingKey: ep.grandparentRatingKey, parentArt: ep.grandparentArt,
       parentThumb: ep.grandparentThumb, parentTheme: ep.grandparentTheme, UltraBlurColors: ep.UltraBlurColors,
     };
@@ -653,7 +711,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   async function loadSiblings() {
     const season = seasonOf(item);
-    let kids = season.missing || !season.ratingKey ? [] : await session.server.children(season.ratingKey);
+    let kids = season.missing || !season.ratingKey ? [] : await srv.children(season.ratingKey);
     // A missing season has only Discover's episodes: wait for them.
     if (!kids.length) kids = await missingIn(season, []).catch(() => []);
     if (!alive || item.type !== 'episode') return;
@@ -691,10 +749,11 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   async function switchEpisode(ep) {
-    const full = ep.missing ? ep : await session.server.metadata(ep.ratingKey, { extras: true }).catch(() => null);
+    const full = ep.missing ? ep : await srv.metadata(ep.ratingKey, { extras: true }).catch(() => null);
     if (!alive || !full || !episodes || episodes.row.current() !== ep) return;
     item = full;
     revealed = false;
+    lookForCopies();
     renderHeader();
     renderCast();
     renderActivity();
@@ -716,9 +775,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       let key = item.ratingKey;
       let preferSeason = null;
       if (item.type === 'season') { preferSeason = item.ratingKey; key = item.parentRatingKey; }
-      const full = await session.server.metadata(key, { extras: true });
+      const full = await srv.metadata(key, { extras: true });
       if (!alive || !full) return;
       item = full;
+      lookForCopies();
       if (visible) playTheme(item);
       renderHeader();
       renderCast();
@@ -729,7 +789,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       const wlId = item.type !== 'episode' && discoverId(item);
       if (wlId && watchlisted == null) onWatchlist(wlId).then(on => { watchlisted = on; if (alive) renderButtons(); }, () => {});
       if (isShowLike()) {
-        seasons = (await session.server.children(item.ratingKey)).filter(s => s.type === 'season');
+        seasons = (await srv.children(item.ratingKey)).filter(s => s.type === 'season');
         // Specials (season 0) after the last season rather than before the first.
         seasons = seasons.filter(s => s.index > 0).concat(seasons.filter(s => !(s.index > 0)));
         if (!alive) return;
@@ -755,11 +815,12 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   async function toggleWatched() {
-    const server = session.server;
+    const server = srv;
     const watched = isShowLike() ? item.viewedLeafCount >= item.leafCount : !!item.viewCount;
     try {
-      if (watched) await server.unscrobble(item.ratingKey);
-      else await server.scrobble(item.ratingKey);
+      // Every copy on your other servers too (the ones this page found).
+      const known = copiesFor === item ? copies.map(c => ({ server: c.server, ratingKey: c.item.ratingKey })) : null;
+      await setWatchedEverywhere(item, !watched, known);
       server.invalidate();
       await load();
     } catch (e) {
@@ -779,7 +840,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const mine = [item.ratingKey, item.grandparentRatingKey, item.parentRatingKey].concat(seasons.map(s => s.ratingKey))
       .some(k => k != null && ids.has(String(k)));
     if (!mine || item.missing) return;
-    if (visible) { session.server.invalidate(); load(); } else stale = true;
+    if (visible) { srv.invalidate(); load(); } else stale = true;
   });
 
   function moveZone(dir) {
@@ -808,12 +869,12 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       // Back from the player (maybe via a season page): refresh resume
       // points and watched state.
       if (shown && router.pushCount('player') !== plays) {
-        session.server.invalidate();
+        srv.invalidate();
         load();
       }
       plays = router.pushCount('player');
       shown = true;
-      if (stale) { stale = false; session.server.invalidate(); load(); }
+      if (stale) { stale = false; srv.invalidate(); load(); }
     },
     onKey(action) {
       if (!more.classList.contains('hidden')) {

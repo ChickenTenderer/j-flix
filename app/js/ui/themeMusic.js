@@ -1,7 +1,7 @@
 // Theme music: a show's theme tune, quietly, while its show, season or
 // episode page is up. Moving between pages of the same show keeps it playing;
 // leaving them fades it out. Settings → Theme music turns it off.
-import { session } from '../session.js';
+import { serverOf } from '../session.js';
 import { pref } from '../util/prefs.js';
 import { warn } from '../util/log.js';
 
@@ -33,7 +33,7 @@ export function playTheme(item) {
   if (path === current) return;
   if (!audio) { audio = new Audio(); audio.loop = false; }
   current = path;
-  audio.src = session.server.url(path);
+  audio.src = serverOf(item).url(path); // a shared show's theme is on its own server
   audio.volume = 0;
   // Stopped (or switched) before play() resolved: don't fade back in.
   audio.play().then(() => { if (current === path) fade(VOLUME); }, e => warn('theme music failed', e && e.message));

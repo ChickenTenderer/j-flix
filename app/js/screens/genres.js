@@ -4,7 +4,8 @@ import { h, setText, toggleClass } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { Grid } from '../ui/grid.js';
 import { H } from '../util/screen.js';
-import { session } from '../session.js';
+import { serverOf } from '../session.js';
+import { sectionLabel } from '../plex/shared.js';
 import { error } from '../util/log.js';
 import { LibTabs } from '../ui/libtabs.js';
 
@@ -14,7 +15,7 @@ export function GenresScreen(section, { onPick, tabs: withTabs = false }) {
   const ambience = useAmbience();
   const head = h('header', 'lib-head', el);
   const libTabs = withTabs ? LibTabs(head, section, 'genres') : null;
-  if (!libTabs) h('h1', 'lib-title', head).textContent = section.title + ' · Genres';
+  if (!libTabs) h('h1', 'lib-title', head).textContent = sectionLabel(section) + ' · Genres';
   let inTabs = false;
   const setTabs = on => { inTabs = on; libTabs.setActive(on); toggleClass(el, 'in-tools', on); };
   const count = h('div', 'lib-count', head);
@@ -30,7 +31,7 @@ export function GenresScreen(section, { onPick, tabs: withTabs = false }) {
   el.appendChild(grid.el);
 
   async function load() {
-    const server = session.server;
+    const server = serverOf(section);
     try {
       const mc = await server.get('/library/sections/' + section.key + '/genre', { type });
       if (!alive) return;

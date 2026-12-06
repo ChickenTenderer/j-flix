@@ -15,7 +15,7 @@
 // trailers with black bars in the picture.
 import { h } from '../util/dom.js';
 import { pref } from '../util/prefs.js';
-import { session, onUserChange } from '../session.js';
+import { session, onUserChange, serverOf } from '../session.js';
 import { log, warn } from '../util/log.js';
 import { ambienceAt } from './backdrop.js';
 import { W, H } from '../util/screen.js';
@@ -58,7 +58,10 @@ export class Trailer {
 
   // The focus is on item now (null: nothing, or not to play).
   want(item) {
-    const key = item && keyOf(item);
+    // The title's own server: a shared one's ratingKeys are its own.
+    const server = item && serverOf(item);
+    const rk = item && keyOf(item);
+    const key = rk && (server && server !== session.server ? server.id + '/' : '') + rk;
     if (key && key === this.key) return; // the same title (or its show): keep it going
     this.stop();
     if (!key || !pref('homeTrailers') || saverUp || document.hidden) return;
@@ -69,14 +72,15 @@ export class Trailer {
     // Looked up and loaded (hidden, paused) as soon as the focus settles;
     // played once it has rested.
     this.timer = setTimeout(() => {
-      lookUp(key).then(t => {
+      lookUp(key, rk, server).then(t => {
         if (token === this.token && t) return this.start(t, token, at + REST_MS);
       }).catch(fail);
     }, found.has(key) ? 0 : LOOK_MS);
   }
 
   async start(t, token, playAt) {
-    const server = session.server;
+    const server = serverOf(t);
+    this.server = server;
     const full = { title: t.parentTitle || t.title };
     const v = this.video || (this.video = h('video', 'hero-trailer'));
     const edges = this.edges || (this.edges = h('canvas', 'trailer-edges'));
@@ -176,7 +180,7 @@ export class Trailer {
       try { v.load(); } catch (e) { /* nothing loaded */ }
       if (this.clip && this.clip.parentNode) this.clip.parentNode.removeChild(this.clip);
     }
-    if (this.session) { session.server.stopTranscode(this.session); this.session = ''; }
+    if (this.session) { (this.server || session.server).stopTranscode(this.session); this.session = ''; }
   }
 
   destroy() { this.stop(); all.delete(this); }
@@ -211,9 +215,9 @@ function paintEdges(canvas) {
 }
 
 // A title's trailer, from its extras (remembered).
-async function lookUp(key) {
+async function lookUp(key, ratingKey, server) {
   if (found.has(key)) return found.get(key);
-  const full = await session.server.metadata(key, { extras: true });
+  const full = await server.metadata(ratingKey, { extras: true });
   const t = (full && full.Extras && (full.Extras.Metadata || []).find(m => m.subtype === 'trailer')) || null;
   if (t) t.parentTitle = full.title;
   else log('home: no trailer for ' + (full && full.title));
@@ -228,7 +232,7 @@ function direct(t) {
   const part = m && (m.Part || [])[0];
   if (!part || !part.key) return '';
   if (!/^(mp4|mov|m4v)$/i.test(m.container || part.container || '') || !/^h264$/i.test(m.videoCodec || '')) return '';
-  return /^https?:/.test(part.key) ? part.key : session.server.url(part.key);
+  return /^https?:/.test(part.key) ? part.key : serverOf(t).url(part.key);
 }
 
 // The title whose trailer plays: a film, or an episode's or season's show.

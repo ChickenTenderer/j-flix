@@ -17,13 +17,12 @@ import { request } from './client.js';
 import { session, onUserChange } from '../session.js';
 import { pref } from '../util/prefs.js';
 import { log, warn } from '../util/log.js';
-import { DEV } from '../config.js';
 
 const DISCOVER = 'https://discover.provider.plex.tv';
 export const ROW_ID = 'velox.requests';
 
 // Tests (tools/tveval.sh) set __ss.muteTimeline: nothing is asked for then.
-const muted = () => DEV && window.__ss && window.__ss.muteTimeline;
+const muted = () => !!(window.__ss && window.__ss.muteTimeline);
 
 // --- Where a title stands --------------------------------------------------
 // media: 1 unknown, 2 pending, 3 processing, 4 partly available, 5 available,

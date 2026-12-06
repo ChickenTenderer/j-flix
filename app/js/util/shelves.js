@@ -146,9 +146,9 @@ export function slimHub(hub) {
     'viewCount', 'leafCount', 'viewedLeafCount', 'childCount', 'contentRating', 'audienceRating', 'summary',
     'rating', 'ratingImage', 'audienceRatingImage',
     'originallyAvailableAt', 'UltraBlurColors', 'grandparentRatingKey', 'parentRatingKey', 'Image', 'guid',
-    'librarySectionID', 'subtype', 'editionTitle'];
+    'librarySectionID', 'subtype', 'editionTitle', '$srv'];
   return {
-    hubIdentifier: hub.hubIdentifier, title: hub.title, type: hub.type, key: hub.key, more: hub.more,
+    hubIdentifier: hub.hubIdentifier, title: hub.title, type: hub.type, key: hub.key, more: hub.more, $srv: hub.$srv,
     Metadata: hub.Metadata.map(m => {
       const o = {};
       for (const k of keep) if (m[k] !== undefined) o[k] = m[k];

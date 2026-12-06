@@ -6,7 +6,7 @@ import { renderRatings } from '../ui/ratings.js';
 import { spoiler } from '../ui/tile.js';
 import { metaLine } from '../util/format.js';
 import { isFast } from '../input.js';
-import { session } from '../session.js';
+import { serverOf } from '../session.js';
 import { clearLogo, heroArtPath } from './home.js';
 import { Row } from '../ui/row.js';
 import { openItem, playItem, itemMenu } from '../nav.js';
@@ -45,7 +45,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
   function showHero(item) {
     if (!item || item === heroItem) return;
     heroItem = item;
-    const server = session.server;
+    const server = serverOf(item);
     const logoPath = clearLogo(item);
     showLogo(heroLogo, heroTitle, logoPath ? server.image(logoPath, 640, 200, { format: 'png' }) : '',
       item.type === 'episode' ? item.grandparentTitle : item.title, () => fitText(heroTitle, 64, 40));

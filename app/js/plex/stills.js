@@ -3,7 +3,7 @@
 // episode's still from Plex's Discover. Compared by
 // what the pictures show: a small grey 8×8 of each, the same within a few of
 // its 64 bits. Checked once a season per run, after the page shows.
-import { session, onUserChange } from '../session.js';
+import { onUserChange, serverOf } from '../session.js';
 import { listed } from './discover.js';
 import { warn } from '../util/log.js';
 
@@ -41,7 +41,7 @@ async function hash(url) {
 const distance = (a, b) => { let n = 0; for (let i = 0; i < 64; i++) if (a[i] !== b[i]) n++; return n; };
 
 async function find(eps, season) {
-  const server = session.server;
+  const server = serverOf(eps[0] || season); // the episodes' own server
   const hashes = {};
   await Promise.all(eps.filter(e => !e.missing && e.thumb).map(e =>
     hash(server.image(e.thumb, 64, 36)).then(h => { if (h) hashes[e.ratingKey] = h; }, () => {})));

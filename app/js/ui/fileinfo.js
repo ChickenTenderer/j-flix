@@ -4,7 +4,7 @@
 // ▲▼ scroll, Back or OK closes.
 import { h, setTransform } from '../util/dom.js';
 import * as router from '../router.js';
-import { session } from '../session.js';
+import { serverOf } from '../session.js';
 import { error } from '../util/log.js';
 
 const mb = n => (n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : (n / 1e6).toFixed(1) + ' MB');
@@ -75,7 +75,7 @@ export async function showFileInfo(item) {
   let full = item;
   const hasStreams = (item.Media || []).some(m => (m.Part || []).some(p => p.Stream));
   if (!hasStreams) {
-    try { full = await session.server.metadata(item.ratingKey); } catch (e) { error('file info failed', e); return; }
+    try { full = await serverOf(item).metadata(item.ratingKey); } catch (e) { error('file info failed', e); return; }
   }
   const media = full.Media || [];
   if (!media.length) return;

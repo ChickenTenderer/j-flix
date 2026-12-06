@@ -7,6 +7,7 @@ import { h, toggleClass, setTransform, setText } from '../util/dom.js';
 import { pref, setPref, ORIGINAL_TITLES, originalTitleMode, shuffleShows, DENSITY_STEPS, AUDIO_CHANNELS, TEXT_SIZES, SKIP_STEPS, AUTOPLAY_STEPS, HOME_REFRESH_STEPS, SCREENSAVER_STEPS, STILL_WATCHING_STEPS, STILL_WATCHING_EPISODES } from '../util/prefs.js';
 import { session, signOut, useServer, signIn } from '../session.js';
 import { getServers, connect } from '../plex/auth.js';
+import { listShared, sharedOn, setSharedOn, connectShared } from '../plex/shared.js';
 import { loadHomeUsers, switchToUser, isAdmin } from '../homeUsers.js';
 import { setHud, hudEnabled } from '../ui/hud.js';
 import * as router from '../router.js';
@@ -271,6 +272,7 @@ export function SettingsScreen() {
           run: () => { setPref('allowDelete', !pref('allowDelete')); build(); } },
         '“Delete…” in the item menu of movies and episodes. It deletes their files from the server too.'),
       ] : []),
+      ...sharedRows(),
       { heading: 'Reset' },
       tip({ label: 'Reset all settings', value: 'Back to the defaults', run: confirmResetSettings }, 'Everything in Settings as it came. You stay signed in.'),
       tip({ label: 'Reset top bar and Home rows', value: 'For ' + (session.user ? session.user.title : 'this user'), run: confirmResetLayout },
@@ -950,6 +952,34 @@ export function SettingsScreen() {
       updateState = 'Couldn\'t reach GitHub';
       if (el.isConnected) build();
     }
+  }
+
+  // Account → Shared with you: servers other people share with this account,
+  // each on or off. On, its titles join Home and search, and a title on both
+  // servers offers its copy there as a version. Asked of plex.tv once per visit.
+  let sharedList = null;
+  let sharedAsked = false;
+  function sharedRows() {
+    if (!sharedAsked) {
+      sharedAsked = true;
+      listShared().then(list => { sharedList = list; if (el.isConnected) build(); });
+    }
+    if (sharedList && !sharedList.length) return [];
+    const rows = [{ heading: 'Shared with you' }];
+    if (!sharedList) return rows.concat([{ label: 'Servers shared with you', value: 'Looking…', run: () => {} }]);
+    return rows.concat(sharedList.map(r => {
+      const id = r.clientIdentifier;
+      const owner = r.sourceTitle || '';
+      const reached = session.shared.some(sv => sv.id === id);
+      const value = !sharedOn(id) ? 'Off' : reached ? 'On' : 'On · not reached';
+      return tip({ label: r.name + (owner ? ' · ' + owner : ''), value, run: () => {
+        setSharedOn(id, !sharedOn(id));
+        build();
+        connectShared().then(() => { if (el.isConnected) build(); });
+      } }, 'Show ' + (owner ? owner + '\u2019s' : 'this') + ' server beside yours: its titles on Home and in search, '
+        + 'and its copy of a title as a version on that title\u2019s page. Off at first.');
+    }), [tip(toggleRow('Server colour dot', 'serverDot'),
+      'A small dot in the shared server\u2019s colour on the posters of its titles, and whose server it is on their pages, so you can tell them from yours.')]);
   }
 
   function toggleRow(label, key) {

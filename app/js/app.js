@@ -23,6 +23,7 @@ import { W, H, SCALE, applyScreenSize } from './util/screen.js';
 import { themeState } from './ui/themeMusic.js';
 import { shelfFor } from './util/shelves.js';
 import { notifyUpdate } from './ui/update.js';
+import { connectShared, anySharedOn, setSharedOn, FAKE_ID } from './plex/shared.js';
 
 function goHome() {
   router.reset(HomeScreen());
@@ -104,6 +105,8 @@ function start() {
     pickedUser = true;
     goHome();
     verify();
+    // Servers shared with you, turned on in Settings → Server: their rows join Home when reached.
+    if (anySharedOn() || session.shared.length) connectShared();
     openDeepLink();
     if (!updateLooked) { updateLooked = true; notifyUpdate(); }
   } else {
@@ -140,7 +143,31 @@ export function boot() {
   applyBadgeStyle();
   applyTextSize();
   warmDiscover(); // plex.tv TLS takes seconds on the TV; open it early
-  if (DEV) window.__ss = { router, session, nav, showScreensaver, themeState, PlayerScreen, seerr, setPref };
+  // Dev builds, and a desktop browser (only ever used to develop Velox).
+  if (DEV || !isTizen) window.__ss = { router, session, nav, showScreensaver, themeState, PlayerScreen, seerr, setPref,
+    // tools/fakeserver.py as a server shared with you ('' takes it away).
+    fakeShared: uri => {
+      store.set('devFakeServer', uri || undefined);
+      setSharedOn(FAKE_ID, !!uri);
+      return connectShared().then(list => list.map(s => s.name + ' ' + s.uri));
+    },
+    // tools/fakeserver.py --mine as your own server ('' goes back to the real address).
+    fakeMine: uri => {
+      const saved = store.get('server');
+      if (!saved) return 'not signed in';
+      saved.realUri = saved.realUri || saved.uri;
+      saved.uri = uri || saved.realUri;
+      if (!uri) delete saved.realUri;
+      store.set('server', saved);
+      store.set('homeCache', undefined);
+      location.reload();
+    } };
+  // muteTimeline (no progress or watched state sent) stays set across reloads,
+  // so a test can't play a few seconds unmuted before it's set again.
+  if (window.__ss) Object.defineProperty(window.__ss, 'muteTimeline', {
+    get: () => !!store.get('devMuteTimeline'),
+    set: on => store.set('devMuteTimeline', on ? true : undefined),
+  });
   log('boot', VERSION, navigator.userAgent);
   registerKeys();
   // On the TV only needed for a smaller interface size.

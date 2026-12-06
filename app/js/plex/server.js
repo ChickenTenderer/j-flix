@@ -20,13 +20,42 @@ function fixContainers(list) {
   }));
 }
 
+// Marks titles (and their versions) with the server they came from, so the
+// rest of the app asks that server about them (session.js serverOf). Kept as a
+// plain field so it survives Home's cache and Object.assign copies.
+function mark(list, id) {
+  if (!Array.isArray(list)) return;
+  list.forEach(m => {
+    if (!m || typeof m !== 'object') return;
+    m.$srv = id;
+    (m.Media || []).forEach(media => { media.$srv = id; });
+    if (m.OnDeck && m.OnDeck.Metadata) mark(m.OnDeck.Metadata, id);
+    if (m.Extras && m.Extras.Metadata) mark(m.Extras.Metadata, id);
+  });
+}
+
 export class Server {
-  constructor({ uri, token, name, id }) {
+  // owner: the plex.tv name of whoever shared it with you (none: it's yours).
+  constructor({ uri, token, name, id, owner = '' }) {
     this.uri = uri;
     this.token = token;
     this.name = name;
     this.id = id;
+    this.owner = owner;
     this.cache = new Map();
+  }
+
+  // What's saved to reach it again.
+  info() {
+    return { uri: this.uri, token: this.token, name: this.name, id: this.id, owner: this.owner || undefined };
+  }
+
+  mark(data) {
+    if (!data) return data;
+    mark(data.Metadata, this.id);
+    (data.Hub || []).forEach(hb => { hb.$srv = this.id; mark(hb.Metadata, this.id); });
+    if (data.OnDeck && data.OnDeck.Metadata) mark(data.OnDeck.Metadata, this.id);
+    return data;
   }
 
   async get(path, params, { maxAge = 0 } = {}) {
@@ -36,7 +65,7 @@ export class Server {
       if (hit && Date.now() - hit.t < maxAge) return hit.data;
     }
     const json = await request(this.uri + path, { token: this.token, params });
-    const data = json.MediaContainer || json;
+    const data = this.mark(json.MediaContainer || json);
     fixContainers(data.Metadata);
     if (maxAge) this.cache.set(key, { t: Date.now(), data });
     return data;
@@ -62,7 +91,7 @@ export class Server {
 
   async sections() {
     const mc = await this.get('/library/sections', null, { maxAge: 300000 });
-    return (mc.Directory || []).filter(d => d.type === 'movie' || d.type === 'show');
+    return (mc.Directory || []).filter(d => d.type === 'movie' || d.type === 'show').map(d => Object.assign({}, d, { $srv: this.id }));
   }
 
   // Home's rows. Continue Watching comes from /hubs/continueWatching: started
@@ -177,7 +206,7 @@ export class Server {
       type: 'video', uri: 'server://' + this.id + '/com.plexapp.plugins.library/library/metadata/' + ratingKey,
       extrasPrefixCount: count, continuous: 0,
     } });
-    const items = (json && json.MediaContainer && json.MediaContainer.Metadata) || [];
+    const items = (json && json.MediaContainer && this.mark(json.MediaContainer).Metadata) || [];
     const at = items.findIndex(m => String(m.ratingKey) === String(ratingKey));
     return at > 0 ? items.slice(0, at) : [];
   }

@@ -2,7 +2,8 @@
 // recycled; fill() only touches the DOM for fields that changed.
 import { h, setText, show, setTransform, toggleClass } from '../util/dom.js';
 import { load } from './images.js';
-import { session } from '../session.js';
+import { serverOf, isShared } from '../session.js';
+import { serverColour } from '../plex/shared.js';
 import { progress, episodeLabel, metaLine } from '../util/format.js';
 import { check, collection as collectionIcon } from './icons.js';
 import { pref, prefsVersion } from '../util/prefs.js';
@@ -172,7 +173,7 @@ export function fillTile(tile, item) {
     return;
   }
   const kind = tile.kind;
-  const server = session.server;
+  const server = serverOf(item);
   const path = artFor(item, kind);
   // The web layer is 1920x1080, so tile size is exactly the pixels we need.
   load(tile.img, server ? server.image(path, tile.pic.w, tile.pic.h) : '');
@@ -207,6 +208,16 @@ export function fillTile(tile, item) {
     else setText(tile.badge, badge);
   }
   toggleClass(tile.badge, 'done', badge === '✓');
+
+  // From a server someone shared with you: that server's colour, a dot in
+  // the bottom corner (above a progress bar).
+  const colour = pref('serverDot') && !item.missing && item.type !== 'person' && isShared(item) ? serverColour(serverOf(item)) : '';
+  if (colour && !tile.owner) tile.owner = h('i', 'tile-owner', tile.frame);
+  if (tile.owner) {
+    show(tile.owner, !!colour);
+    if (colour) tile.owner.style.background = colour;
+    toggleClass(tile.owner, 'over-bar', p > 0.01);
+  }
 
   // "S1 · E2" on episode pictures (tiles with captions already say it there).
   const epText = item.missing ? 'Missing' : item.type === 'episode' && !tile.cap && pref('showEpisodeNumber') ? episodeLabel(item) : '';

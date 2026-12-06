@@ -3,7 +3,7 @@
 // Playback → Fill in from IntroDB): it sends the show's IMDb id and the
 // season and episode numbers to that site. Answers are kept on this TV.
 import * as store from '../util/store.js';
-import { session } from '../session.js';
+import { serverOf, isShared } from '../session.js';
 import { warn } from '../util/log.js';
 
 const SEGMENTS = 'https://api.introdb.app/segments';
@@ -15,10 +15,10 @@ const KEEP_EMPTY_MS = 86400000;    // nothing yet: ask again tomorrow
 const TYPES = { intro: 'intro', recap: 'recap', outro: 'credits' };
 
 async function showImdb(ep) {
-  const key = 'imdb:' + ep.grandparentRatingKey;
+  const key = 'imdb:' + (isShared(ep) ? serverOf(ep).id + ':' : '') + ep.grandparentRatingKey;
   const known = store.get(key);
   if (known !== undefined) return known;
-  const show = await session.server.metadata(ep.grandparentRatingKey);
+  const show = await serverOf(ep).metadata(ep.grandparentRatingKey);
   const g = ((show && show.Guid) || []).find(x => /^imdb:\/\/tt\d+/.test(x.id));
   const id = g ? g.id.slice(7) : null;
   store.set(key, id);

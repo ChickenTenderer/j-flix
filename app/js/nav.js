@@ -10,10 +10,11 @@ import { SettingsScreen } from './screens/settings.js';
 import { PersonScreen } from './screens/person.js';
 import { RowsScreen } from './screens/rows.js';
 import { HubScreen } from './screens/hub.js';
+import { mergedLibrary, sectionLabel, setWatchedEverywhere } from './plex/shared.js';
 import { InsightsScreen } from './screens/insights.js';
 import { ArtworkScreen } from './screens/artwork.js';
 import { isAdmin } from './homeUsers.js';
-import { session, onUserChange } from './session.js';
+import { session, onUserChange, serverOf, isShared } from './session.js';
 import { error } from './util/log.js';
 import { clock, episodeLabel, duration } from './util/format.js';
 import { showMenu, relabel } from './ui/menu.js';
@@ -97,7 +98,7 @@ export async function recapSeason(show, n) {
 // on the season before the first one not yet watched.
 export async function recapPicker(show) {
   const [have, all] = await Promise.all([
-    session.server.children(show.ratingKey).catch(() => []),
+    serverOf(show).children(show.ratingKey).catch(() => []),
     discoverSeasons(show).catch(() => []),
   ]);
   const year = new Date().getFullYear();
@@ -151,6 +152,22 @@ export function libraryTab(section, tab) {
   return LibraryScreen(section, { tabs: true });
 }
 
+// Movies or TV Shows from every server at once (top bar → All movies): one
+// grid, each title once, by title or newest first.
+export function openMergedLibrary(title, sections) {
+  let sort = 'title';
+  router.push(HubScreen({ title, loadAll: () => mergedLibrary(sections, sort) }, {
+    select: item => openItem(item),
+    menu: (item, reload) => itemMenu(item, { onChange: reload }),
+    play: item => playItem(item),
+    tools: [{
+      icon: icons.sort,
+      label: () => (sort === 'title' ? 'By title' : 'Recently added'),
+      run: ({ reload, refresh }) => { sort = sort === 'title' ? 'added' : 'title'; refresh(); reload(); },
+    }],
+  }));
+}
+
 // A row's View all: the whole hub as a grid.
 export function openHub(hub, actions) {
   router.push(HubScreen(hub, actions));
@@ -158,15 +175,18 @@ export function openHub(hub, actions) {
 
 // A library's own hubs (what the official app calls Recommended).
 function recommendedScreen(section) {
-  return RowsScreen(section.title + ' · Recommended', async () => {
-    const hubs = await session.server.sectionHubs(section.key);
+  const server = serverOf(section);
+  const screen = RowsScreen(sectionLabel(section) + ' · Recommended', async () => {
+    const hubs = await server.sectionHubs(section.key);
     // Settings → Hide watched → Everywhere: left out here too (not Continue Watching).
     const hide = hidesWatched();
     return hubs.map(hb => {
       const resumable = /continue|ondeck/i.test(hb.hubIdentifier);
       return { title: hb.title, continueWatching: resumable, items: hide && !resumable ? hb.Metadata.filter(m => !isWatched(m)) : hb.Metadata };
     });
-  }, { tabs: section, tab: 'recommended', hero: true, cache: session.server ? 'libRows:' + session.server.id + ':' + section.key : '' });
+  }, { tabs: section, tab: 'recommended', hero: true, cache: server ? 'libRows:' + server.id + ':' + section.key : '' });
+  if (isShared(section)) screen.el.classList.add('shared-lib'); // every title is theirs: no owner on each tile
+  return screen;
 }
 
 // The plex.tv Watchlist, split into what this server has and what it hasn't.
@@ -342,7 +362,7 @@ export async function playSaga(collection) {
 // The show's episode order, as the server offers it (its showOrdering
 // setting); a new one has Plex refresh the show into its new seasons.
 async function episodeOrderMenu(item, changed) {
-  const server = session.server;
+  const server = serverOf(item);
   const s = (await server.titlePrefs(item.ratingKey).catch(() => [])).find(x => x.id === 'showOrdering');
   const choices = String((s && s.enumValues) || '').split('|').filter(Boolean).map(pair => {
     const i = pair.indexOf(':');
@@ -373,9 +393,9 @@ function deleteMenu(item, { onPage, changed }) {
     items: [
       { icon: icons.restart, label: 'Keep it', run: () => {} },
       { icon: icons.close, label: 'Delete ' + item.type, run: () => {
-        session.server.deleteTitle(item.ratingKey).then(() => {
+        serverOf(item).deleteTitle(item.ratingKey).then(() => {
           // Its own page goes; the screen under it loads afresh when shown.
-          if (onPage) { session.server.invalidate(); router.back(); } else changed();
+          if (onPage) { serverOf(item).invalidate(); router.back(); } else changed();
         }, e => {
           const refused = e && (e.status === 401 || e.status === 403);
           showMenu({ title: 'Couldn\'t delete “' + name + '”', items: [{ label: 'OK', run: () => {} }],
@@ -388,7 +408,7 @@ function deleteMenu(item, { onPage, changed }) {
 
 // A show's or season's episodes, in order or shuffled, played back to back.
 export async function playEpisodes(item, { random = false } = {}) {
-  const server = session.server;
+  const server = serverOf(item);
   let eps = [];
   try {
     eps = item.type === 'season' ? await server.children(item.ratingKey) : await server.allLeaves(item.ratingKey);
@@ -531,7 +551,7 @@ async function pickCollectionGroup(col, done) {
 
 async function sectionOf(item) {
   if (item.librarySectionID) return String(item.librarySectionID);
-  const full = await session.server.metadata(item.ratingKey).catch(() => null);
+  const full = await serverOf(item).metadata(item.ratingKey).catch(() => null);
   return full && full.librarySectionID ? String(full.librarySectionID) : null;
 }
 
@@ -570,10 +590,10 @@ function deleteCollectionConfirm(col, done) {
 export function collectionTarget(item) {
   if (item.type === 'movie' || item.type === 'show') return item;
   if (item.type === 'episode' && item.grandparentRatingKey) {
-    return { ratingKey: item.grandparentRatingKey, title: item.grandparentTitle, type: 'show', librarySectionID: item.librarySectionID };
+    return { ratingKey: item.grandparentRatingKey, title: item.grandparentTitle, type: 'show', librarySectionID: item.librarySectionID, $srv: item.$srv };
   }
   if (item.type === 'season' && item.parentRatingKey) {
-    return { ratingKey: item.parentRatingKey, title: item.parentTitle, type: 'show', librarySectionID: item.librarySectionID };
+    return { ratingKey: item.parentRatingKey, title: item.parentTitle, type: 'show', librarySectionID: item.librarySectionID, $srv: item.$srv };
   }
   return null;
 }
@@ -581,7 +601,7 @@ export function collectionTarget(item) {
 // Item menu → Add to collection: this library's collections (not smart
 // ones, which fill themselves), or a new one.
 export async function addToCollectionMenu(item, changed = () => {}) {
-  const server = session.server;
+  const server = serverOf(item);
   const sec = await sectionOf(item);
   if (!sec) return;
   let cols = [];
@@ -605,7 +625,8 @@ export async function addToCollectionMenu(item, changed = () => {}) {
 
 // Item menu → Add to playlist: the user's playlists, or a new one.
 export async function addToPlaylistMenu(item) {
-  const server = session.server;
+  // Playlists are per server: a shared title goes in your playlists there.
+  const server = serverOf(item);
   let lists = [];
   try {
     lists = (await server.playlists()).filter(pl => !pl.smart);
@@ -649,15 +670,15 @@ const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
 
 function rateMenu(item, act) {
   const current = Math.round((item.userRating || 0) / 2);
-  const items = [5, 4, 3, 2, 1].map(n => ({ label: stars(n), on: n === current, run: act(() => session.server.rate(item.ratingKey, n * 2)) }));
-  if (current) items.push(null, { icon: icons.close, label: 'Clear rating', run: act(() => session.server.rate(item.ratingKey, -1)) });
+  const items = [5, 4, 3, 2, 1].map(n => ({ label: stars(n), on: n === current, run: act(() => serverOf(item).rate(item.ratingKey, n * 2)) }));
+  if (current) items.push(null, { icon: icons.close, label: 'Clear rating', run: act(() => serverOf(item).rate(item.ratingKey, -1)) });
   showMenu({ title: 'Rate', subtitle: item.title, items });
 }
 
 // The title to search for when fixing a match: the file or folder name (the
 // current title is the wrong match), cleaned of year, quality and dots.
 async function matchQuery(item) {
-  const server = session.server;
+  const server = serverOf(item);
   let path = '';
   try {
     const full = await server.metadata(item.ratingKey);
@@ -703,7 +724,9 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
     return;
   }
   if (!item || item.remote || item.missing || item.type === 'person' || item.type === 'review') return;
-  const server = session.server;
+  const server = serverOf(item);
+  // Changing the library for everyone is the owner's: not on someone else's server.
+  const admin = isAdmin() && !isShared(item);
   const changed = () => { server.invalidate(); if (onChange) onChange(); };
   const act = fn => () => fn().then(changed, e => error('item action failed', e));
   const playable = item.type === 'movie' || item.type === 'episode';
@@ -725,13 +748,14 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   if (item.type === 'episode' || item.type === 'season') {
     const show = item.type === 'episode' ? item.grandparentRatingKey : item.parentRatingKey;
     const title = item.type === 'episode' ? item.grandparentTitle : item.parentTitle;
-    if (show) nav.push({ icon: icons.tv, label: 'Go to show', run: () => router.push(DetailScreen({ ratingKey: show, type: 'show', title })) });
+    if (show) nav.push({ icon: icons.tv, label: 'Go to show', run: () => router.push(DetailScreen({ ratingKey: show, type: 'show', title, $srv: item.$srv })) });
   }
 
   const showLike = item.type === 'show' || item.type === 'season';
   const watched = showLike ? item.leafCount && item.viewedLeafCount >= item.leafCount : !!item.viewCount && !item.viewOffset;
-  const markUnwatched = { icon: icons.uncheck, label: 'Mark as unwatched', run: act(() => server.unscrobble(item.ratingKey)) };
-  state.push(watched ? markUnwatched : { icon: icons.check, label: 'Mark as watched', run: act(() => server.scrobble(item.ratingKey)) });
+  // On every server with a copy of it, not just this one.
+  const markUnwatched = { icon: icons.uncheck, label: 'Mark as unwatched', run: act(() => setWatchedEverywhere(item, false)) };
+  state.push(watched ? markUnwatched : { icon: icons.check, label: 'Mark as watched', run: act(() => setWatchedEverywhere(item, true)) });
   // Started and stopped: forget where it got to, so it plays from the start
   // and leaves Continue Watching. Watched before, it stays watched (scrobble
   // clears the progress too); never watched, it stays unwatched.
@@ -754,7 +778,7 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   if (playable || item.type === 'show' || item.type === 'season') {
     state.push({ icon: icons.list, label: 'Add to playlist…', run: () => addToPlaylistMenu(item) });
   }
-  if (isAdmin() && collectionTarget(item)) {
+  if (admin && collectionTarget(item)) {
     const t = collectionTarget(item);
     state.push({ icon: icons.collection, label: t === item ? 'Add to collection…' : 'Add show to collection…', run: () => addToCollectionMenu(t, changed) });
     if (collection && !collection.smart) {
@@ -762,30 +786,30 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
     }
   }
   if (playlist && item.playlistItemID) {
-    state.push({ icon: icons.close, label: 'Remove from playlist', run: act(() => session.server.removeFromPlaylist(playlist.ratingKey, item.playlistItemID)) });
+    state.push({ icon: icons.close, label: 'Remove from playlist', run: act(() => server.removeFromPlaylist(playlist.ratingKey, item.playlistItemID)) });
   }
   if (item.type !== 'season') {
     state.push({ icon: icons.star, label: item.userRating ? 'Your rating: ' + stars(item.userRating / 2) : 'Rate…', run: () => rateMenu(item, act) });
   }
-  if ((item.type === 'movie' || item.type === 'show') && isAdmin()) { // changes the library for everyone
+  if ((item.type === 'movie' || item.type === 'show') && admin) { // changes the library for everyone
     state.push({ icon: icons.search, label: 'Fix match…', run: () => fixMatch(item, changed) });
   }
   // Its poster and background, for everyone: the admin only.
-  if ((item.type === 'movie' || item.type === 'show' || item.type === 'season') && isAdmin()) {
+  if ((item.type === 'movie' || item.type === 'show' || item.type === 'season') && admin) {
     state.push({ icon: icons.film, label: 'Change poster…', run: () => router.push(ArtworkScreen(item, 'poster', { onDone: changed })) });
     if (item.type !== 'season') state.push({ icon: icons.film, label: 'Change background…', run: () => router.push(ArtworkScreen(item, 'background', { onDone: changed })) });
   }
   // A show's episode order (aired, DVD, absolute…), for everyone: the admin only.
-  if (item.type === 'show' && isAdmin()) state.push({ icon: icons.list, label: 'Episode order…', run: () => episodeOrderMenu(item, changed) });
+  if (item.type === 'show' && admin) state.push({ icon: icons.list, label: 'Episode order…', run: () => episodeOrderMenu(item, changed) });
   // Deleting the files: the admin, with Settings → Account → Delete in the
   // item menu on (off by default), and only if the server allows it.
-  if (isAdmin() && pref('allowDelete') && ['movie', 'episode', 'season', 'show'].indexOf(item.type) >= 0) {
+  if (admin && pref('allowDelete') && ['movie', 'episode', 'season', 'show'].indexOf(item.type) >= 0) {
     state.push({ icon: icons.close, label: 'Delete ' + item.type + '…', run: () => deleteMenu(item, { onPage, changed }) });
   }
   // Seerr: a show in the library can still be missing seasons, so it offers
   // Request…; a movie, season or episode that's here has nothing to ask for
   // (missing ones have their own menu, above).
-  if (seerrEnabled() && item.type === 'show') {
+  if (seerrEnabled() && item.type === 'show' && !isShared(item)) {
     state.push({ icon: icons.plusCircle, label: 'Request…', run: () => openRequest(item, onChange) });
   }
   // Open at once; the watchlist row says Add until plex.tv answers (Add is

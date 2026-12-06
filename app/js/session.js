@@ -14,6 +14,26 @@ export const session = {
 const saved = store.get('server');
 if (saved) session.server = new Server(saved);
 
+// Servers other people share with you, browsed beside your own (plex/shared.js
+// connects them). Kept so a restart shows their tiles before they're reached.
+session.shared = (store.get('sharedServers') || []).map(s => new Server(s));
+
+// The server an item (a title, a hub, a version) came from: Server.get marks
+// what it returns with its id. Unmarked things are your own server's.
+export function serverOf(x) {
+  const id = x && x.$srv;
+  if (!id || !session.server || id === session.server.id) return session.server;
+  return session.shared.find(s => s.id === id) || session.server;
+}
+
+// Is it from a server someone shared with you (so owner-only actions are out)?
+export const isShared = x => serverOf(x) !== session.server;
+
+export function setShared(list) {
+  session.shared = list;
+  store.set('sharedServers', list.length ? list.map(s => s.info()) : undefined);
+}
+
 // What one user saw mustn't show for the next (a kid's account after the
 // admin's): caches kept in memory register here and are emptied on sign-in.
 const forgetters = [];
@@ -24,6 +44,7 @@ export function signIn(token, user) {
   session.user = { title: user.title || user.username, username: user.username, thumb: user.thumb, uuid: user.uuid };
   store.set('token', token);
   store.set('user', session.user);
+  setShared([]); // each user has their own shares
   forgetters.forEach(fn => fn());
 }
 
@@ -36,6 +57,8 @@ export function signOut() {
   session.token = null;
   session.user = null;
   session.server = null;
+  session.shared = [];
+  store.set('sharedServers', undefined);
   store.set('token', undefined);
   store.set('user', undefined);
   store.set('server', undefined);
@@ -46,6 +69,7 @@ export function signOut() {
 // Rows kept to show at once (Home's and each library's): never another user's.
 export function forgetRows() {
   store.set('homeCache', undefined);
+  store.set('homeSharedSections', undefined);
   store.keys('libRows:').forEach(k => store.set(k, undefined));
 }
 

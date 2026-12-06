@@ -8,7 +8,7 @@
 // Each track on its own. Kept on this TV, per server (and user for choices).
 import * as store from '../util/store.js';
 import { pref } from '../util/prefs.js';
-import { session } from '../session.js';
+import { session, serverOf, isShared } from '../session.js';
 import { log } from '../util/log.js';
 
 // The languages on offer (ISO 639-2, as Plex names streams).
@@ -63,7 +63,8 @@ export function setLibraryRule(section, r) {
 // --- Your choices -----------------------------------------------------------
 
 function choiceKey(item) {
-  const who = 'tracks:' + (session.server ? session.server.id : '') + ':' + ((session.user && session.user.uuid) || '') + ':';
+  const srv = serverOf(item);
+  const who = 'tracks:' + (srv ? srv.id : '') + ':' + ((session.user && session.user.uuid) || '') + ':';
   if (item.type === 'episode' && item.grandparentRatingKey) return who + item.grandparentRatingKey;
   if (item.type === 'movie' && item.ratingKey) return who + 'movie:' + item.ratingKey;
   return null;
@@ -114,7 +115,8 @@ export async function applyTrackChoice(item, part) {
   if (!part || (item.type !== 'episode' && item.type !== 'movie')) return false;
   const k = choiceKey(item);
   const saved = k ? store.get(k, null) : null;
-  const rule = item.librarySectionID ? libraryRule(item.librarySectionID) : { audio: '', subtitles: '' };
+  // The rules are for your own libraries (a shared server's are numbered its own way).
+  const rule = item.librarySectionID && !isShared(item) ? libraryRule(item.librarySectionID) : { audio: '', subtitles: '' };
   if (!saved && !rule.audio && !rule.subtitles) return false;
   const streams = part.Stream || [];
   const audios = streams.filter(s => s.streamType === 2);
@@ -147,7 +149,7 @@ export async function applyTrackChoice(item, part) {
     if (pick) { if (pick !== curSub) subId = pick.id; } else if (curSub) subId = 0;
   }
   if (audioId == null && subId == null) return false;
-  await session.server.selectStreams(part.id, { audioStreamID: audioId, subtitleStreamID: subId });
+  await serverOf(item).selectStreams(part.id, { audioStreamID: audioId, subtitleStreamID: subId });
   if (audioId != null) audios.forEach(s => { s.selected = s.id === audioId; });
   if (subId != null) subs.forEach(s => { s.selected = s.id === subId; });
   log('tracks: ' + (item.title || '') + (saved ? ' as you chose them' : ' by its library\'s rule') +

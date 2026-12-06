@@ -7,7 +7,8 @@ import { Grid } from '../ui/grid.js';
 import { KINDS } from '../ui/tile.js';
 import { W, H } from '../util/screen.js';
 import { useAmbience } from '../ui/backdrop.js';
-import { session } from '../session.js';
+import { session, serverOf, isShared } from '../session.js';
+import { sectionLabel } from '../plex/shared.js';
 import { prefetch } from '../ui/images.js';
 import { isFast } from '../input.js';
 import * as icons from '../ui/icons.js';
@@ -40,6 +41,12 @@ const SORTS = [
 export function LibraryScreen(section, { collection = null, collections = false, group = null, filter: startFilter = null, tabs: withTabs = false } = {}) {
   const el = h('div', 'screen library');
   const ambience = useAmbience();
+  // The library's own server, and its settings kept apart from a library with
+  // the same number on another server.
+  const srv = serverOf(section);
+  const sk = isShared(section) ? srv.id + ':' + section.key : section.key;
+  // In someone else's library every title is theirs: no owner on each tile.
+  if (isShared(section)) el.classList.add('shared-lib');
   const head = h('header', 'lib-head', el);
   // The tabs and the toolbar are one row: ◀▶ along both.
   const libTabs = withTabs && !collection ? LibTabs(head, section, collections ? 'collections' : 'library', {
@@ -49,7 +56,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   if (libTabs) {
     // The library's icon and its tabs.
   } else if (collection || collections || group) {
-    titleEl.textContent = collection ? collection.title : section.title + ' · ' + (group ? group.title : 'Collections');
+    titleEl.textContent = collection ? collection.title : sectionLabel(section) + ' · ' + (group ? group.title : 'Collections');
   } else {
     // A whole library: its kind's icon (film strip / TV), as in Plex. The
     // toolbar leaves no room for a long library name.
@@ -76,19 +83,19 @@ export function LibraryScreen(section, { collection = null, collections = false,
   const noun = collectionList ? 'collections' : movies ? 'movies' : 'shows';
   // The sort as Plex takes it ("titleSort", "audienceRating:desc", "random")
   // and its name; a whole library remembers it.
-  const savedSort = whole && !startFilter ? store.get('sort:' + section.key, null) : null;
+  const savedSort = whole && !startFilter ? store.get('sort:' + sk, null) : null;
   let sort = savedSort ? savedSort.key : 'titleSort';
   let sortLabel = savedSort ? savedSort.label : 'A–Z';
   let serverSorts = null;
   // Settings → Hide watched → Everywhere: a library opens on Unwatched (it can still be turned off).
-  let unwatched = whole && (hidesWatched() || !!store.get('unwatched:' + section.key, false));
+  let unwatched = whole && (hidesWatched() || !!store.get('unwatched:' + sk, false));
   // Active filters, by Plex filter key: { value, label, neg }. A screen opened
   // on a filter (a genre from Genres) starts with just that one and doesn't
   // remember changes; a whole library remembers its filters.
   const remember = whole && !startFilter;
   let filters = startFilter ? { [startFilter.key]: { value: startFilter.value, label: startFilter.label } }
-    : remember ? store.get('filters:' + section.key, {}) || {} : {};
-  let view = (whole && store.get('view:' + section.key)) || pref('libraryView');
+    : remember ? store.get('filters:' + sk, {}) || {} : {};
+  let view = (whole && store.get('view:' + sk)) || pref('libraryView');
   const listView = () => view === 'list' && !collections;
   let pages = new Map();     // page -> 'loading' | true
   let items = [];
@@ -135,7 +142,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       if (!isFast()) {
         const start = (Math.floor(index / grid.cols) + grid.poolRows - 1) * grid.cols;
         for (let i = start; i < start + grid.cols; i++) {
-          if (items[i]) prefetch(session.server.image(items[i].thumb, grid.size.w, grid.size.h));
+          if (items[i]) prefetch(srv.image(items[i].thumb, grid.size.w, grid.size.h));
         }
       }
       lightRail();
@@ -191,7 +198,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   // first four posters 2×2 (ui/tile.js). Plex has no collections in
   // collections; this is Velox's (labels set with Group… or in Plex Web).
   async function collectionGroups() {
-    const server = session.server;
+    const server = srv;
     const labels = await server.collectionLabels(section.key).catch(() => []);
     const out = [];
     for (const l of labels) {
@@ -207,7 +214,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   }
 
   function fetchPage(start, size) {
-    const server = session.server;
+    const server = srv;
     // Hiding watched ones in a collection: all of it at once, without them (no pages).
     if (collection && hidesWatched()) {
       if (start > 0) return Promise.resolve({ total: items.length, items: [] });
@@ -290,7 +297,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
     if (!whole || sort !== 'titleSort') return;
     const gen = generation;
     try {
-      const mc = await session.server.get('/library/sections/' + section.key + '/firstCharacter', Object.assign({ type, unwatched: unwatched ? 1 : undefined }, filterQuery()));
+      const mc = await srv.get('/library/sections/' + section.key + '/firstCharacter', Object.assign({ type, unwatched: unwatched ? 1 : undefined }, filterQuery()));
       if (gen !== generation) return;
       let start = 0;
       letters = (mc.Directory || []).map(d => {
@@ -441,7 +448,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
     if (whole) {
       add(unwatched ? icons.check : icons.uncheck, 'Unwatched', () => {
         unwatched = !unwatched;
-        store.set('unwatched:' + section.key, unwatched);
+        store.set('unwatched:' + sk, unwatched);
         reload();
       });
       add(icons.sort, sortLabel, openSorts);
@@ -449,7 +456,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       add(icons.filter, n ? 'Filters (' + n + ')' : 'Filter', openFilters);
       add(listView() ? icons.gridView : icons.list, listView() ? 'Grid' : 'List', () => {
         view = listView() ? 'grid' : 'list';
-        store.set('view:' + section.key, view);
+        store.set('view:' + sk, view);
         renderTools();
         rebuildGrid(true); // list view needs summaries
       });
@@ -474,7 +481,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   async function openFilters() {
     if (!filterKinds) {
       try {
-        const mc = await session.server.get('/library/sections/' + section.key + '/filters', { type }, { maxAge: 600000 });
+        const mc = await srv.get('/library/sections/' + section.key + '/filters', { type }, { maxAge: 600000 });
         const byKey = {};
         (mc.Directory || []).forEach(d => { byKey[d.filter] = d; });
         filterKinds = FILTER_KEYS.map(k => byKey[k]).filter(Boolean);
@@ -532,7 +539,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
     if (clearable) {
       items.unshift({ icon: icons.close, label: 'Clear all filters', run: () => { filters = {}; applyFilters(); } }, null); // runs after the menu closed
     }
-    showMenu({ title: 'Filter ' + section.title, subtitle: 'Applied when you close this', items, start: clearable ? 1 : 0,
+    showMenu({ title: 'Filter ' + sectionLabel(section), subtitle: 'Applied when you close this', items, start: clearable ? 1 : 0,
       onClose: () => { if (dirty) { dirty = false; applyFilters(); } } });
   }
 
@@ -558,14 +565,14 @@ export function LibraryScreen(section, { collection = null, collections = false,
   }
 
   function applyFilters() {
-    if (remember) store.set('filters:' + section.key, filters);
+    if (remember) store.set('filters:' + sk, filters);
     reload();
   }
 
   // A value list for one filter (genres, studios…); picking one goes back to Filters.
   async function pickValue(kind) {
     try {
-      const mc = await session.server.get('/library/sections/' + section.key + '/' + kind.filter, { type }, { maxAge: 600000 });
+      const mc = await srv.get('/library/sections/' + section.key + '/' + kind.filter, { type }, { maxAge: 600000 });
       const cur = filters[kind.filter];
       const values = (mc.Directory || []).map(d => ({
         label: d.title, on: !!cur && String(cur.value) === String(d.key),
@@ -586,7 +593,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   // doesn't list (offered when its first title differs each way round), and
   // Random last; the one in use again turns it around.
   async function openSorts() {
-    const server = session.server;
+    const server = srv;
     if (!serverSorts) {
       let list = [];
       try {
@@ -613,12 +620,12 @@ export function LibraryScreen(section, { collection = null, collections = false,
         const desc = inUse ? !isDesc : c.desc; // the one in use: the other way; another: its own way first
         sort = desc ? c.descKey : c.key;
         sortLabel = c.key === 'random' ? 'Random' : c.title + (desc ? ' ↓' : ' ↑');
-        if (whole && !startFilter) store.set('sort:' + section.key, { key: sort, label: sortLabel });
+        if (whole && !startFilter) store.set('sort:' + sk, { key: sort, label: sortLabel });
         renderTools();
         reload();
       } };
     });
-    showMenu({ title: 'Sort ' + section.title, subtitle: 'The one in use again turns it around', items });
+    showMenu({ title: 'Sort ' + sectionLabel(section), subtitle: 'The one in use again turns it around', items });
   }
 
   function doShuffle() {
@@ -656,7 +663,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
         // Settings → Library changed the grid; a new default view applies unless
         // this library has its own.
         const listBefore = listView();
-        view = (whole && store.get('view:' + section.key)) || pref('libraryView');
+        view = (whole && store.get('view:' + sk)) || pref('libraryView');
         rebuildGrid(listBefore !== listView());
       }
       if (titleEl && !whole) fitText(titleEl, 58, 36);

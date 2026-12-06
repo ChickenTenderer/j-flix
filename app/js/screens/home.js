@@ -7,7 +7,8 @@ import { addClock } from '../ui/clock.js';
 import { showLogo } from '../ui/logo.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
-import { session } from '../session.js';
+import { session, serverOf, isShared } from '../session.js';
+import { sharedHubs, mergeHubs, onSharedChange, sharedSections, sectionLabel, serverDot } from '../plex/shared.js';
 import { metaLine } from '../util/format.js';
 import { spoiler } from '../ui/tile.js';
 import { renderRatings } from '../ui/ratings.js';
@@ -15,7 +16,7 @@ import { isFast } from '../input.js';
 import * as store from '../util/store.js';
 import { pref, shuffleShows, prefsVersion } from '../util/prefs.js';
 import * as icons from '../ui/icons.js';
-import { openItem, playItem, selectEpisode, openLibrary, openSearch, openSettings, openWatchlist, openExplore, openInsights, openHub, homeShuffle, itemMenu, removedFromContinueWatching, openShelf, openPlaylists, openAllCollections } from '../nav.js';
+import { openItem, playItem, selectEpisode, openLibrary, openSearch, openSettings, openWatchlist, openExplore, openInsights, openHub, homeShuffle, itemMenu, removedFromContinueWatching, openShelf, openPlaylists, openAllCollections, openMergedLibrary } from '../nav.js';
 import { shelves, barShelves, arrangeHubs, withShelfRows, shelvesVersion, slimHub } from '../util/shelves.js';
 import { smartRows, EARLY } from '../plex/smartrows.js';
 import { homeRow as seerrRow, onRowChange as onSeerrRow, ROW_ID as SEERR_ROW } from '../plex/seerr.js';
@@ -83,6 +84,10 @@ export function HomeScreen() {
   let featuredLabel = '';    // e.g. Theme of the day's "Thriller night"
   let featuredPending = false; // a server pick on its way: the hero waits for it
   let homeSections = [];
+  // The shared servers' libraries: in a menu under the top bar's library of
+  // the same kind (Movies ▾), or a top bar entry of their own when you have
+  // no library of that kind.
+  let extraSections = [];
   let dead = false;
   const unwatchSeerr = onSeerrRow(() => { if (!dead) load(); }); // the Requests row came in or changed
   let slide = 0;
@@ -118,7 +123,14 @@ export function HomeScreen() {
     navTrack.innerHTML = '';
     // Settings → Home → Top bar: this user's order; Home stays first. The
     // shelves are one block, opened up here into names and the Shelves list.
-    const entries = sections.map(s => ({ navId: 'section:' + s.key, items: [{ label: s.title, id: 'section', section: s }] }))
+    const extra = session.shared.length ? extraSections : [];
+    const firstOfKind = {};
+    const entries = sections.map(s => {
+      const also = firstOfKind[s.type] ? [] : extra.filter(x => x.type === s.type);
+      firstOfKind[s.type] = true;
+      return { navId: 'section:' + s.key, items: [{ label: s.title, id: 'section', section: s, also }] };
+    }).concat(extra.filter(x => !sections.some(s => s.type === x.type))
+      .map(x => ({ navId: 'section:' + x.$srv + ':' + x.key, items: [{ label: sectionLabel(x), id: 'section', section: x, also: [] }] })))
       .concat(all.length ? [{ navId: 'shelves', items: inline.map(sh => ({ label: sh.title, id: 'shelf', shelf: sh }))
         .concat(all.length > inline.length ? [{ label: 'Pinned', id: 'shelves' }] : []) }] : [])
       .concat([{ navId: 'explore', items: [{ label: 'Explore', id: 'explore', icon: icons.compass }] }])
@@ -140,7 +152,7 @@ export function HomeScreen() {
       if (i > 0 && (!!n.icon !== !!navItems[i - 1].icon || pinned(n) !== pinned(navItems[i - 1]))) h('i', 'nav-sep', navTrack);
       n.el = h('div', 'nav-item' + (n.icon ? ' nav-icon' : '') + (n.id === 'shelf' ? ' nav-shelf' : ''), navTrack);
       if (n.icon) n.el.innerHTML = n.icon;
-      else h('span', '', n.el).textContent = n.label + (n.id === 'shelves' ? '  ▾' : '');
+      else h('span', '', n.el).textContent = n.label + (n.id === 'shelves' || (n.also && n.also.length) ? '  ▾' : '');
     });
     fitNav();
     renderNav();
@@ -196,7 +208,7 @@ export function HomeScreen() {
     if (!item) return;
     heroItem = item;
     const logoPath = clearLogo(item);
-    const server = session.server;
+    const server = serverOf(item);
     // An episode's clearLogo is its show's (Plex hands it over with the episode).
     showLogo(heroLogo, heroTitle, logoPath ? server.image(logoPath, 640, 200, { format: 'png' }) : '',
       item.type === 'episode' ? item.grandparentTitle : item.title, () => fitText(heroTitle, 64, 40));
@@ -342,7 +354,7 @@ export function HomeScreen() {
         const menu = item => itemMenu(item, { continueWatching: resumable, onChange: load });
         // Plex says there's more than the row holds: a View all tile at the end.
         const more = hb.more && hb.key
-          ? { onSelect: () => openHub({ title: hb.title, key: hb.key }, { select, menu, play: item => playItem(item) }) }
+          ? { onSelect: () => openHub({ title: hb.title, key: hb.key, $srv: hb.$srv }, { select, menu, play: item => playItem(item) }) }
           : null;
         const row = new Row({
           // Posters by default, Continue Watching included (an episode shows its
@@ -381,6 +393,21 @@ export function HomeScreen() {
   async function load() {
     const server = session.server;
     loadedAt = Date.now();
+    // Shared servers' rows, asked at the same time; slow ones are put in later.
+    let others = null;
+    const sharedAsked = session.shared.length ? sharedHubs().then(o => { others = o; return o; }) : null;
+    if (session.shared.length) {
+      sharedSections().then(list => {
+        if (dead) return;
+        const changed = list.map(x => x.$srv + x.key).join() !== extraSections.map(x => x.$srv + x.key).join();
+        extraSections = list;
+        store.set('homeSharedSections', list.length ? list : undefined);
+        if (changed) buildNav(homeSections);
+      });
+    } else if (extraSections.length) {
+      extraSections = [];
+      store.set('homeSharedSections', undefined);
+    }
     try {
       const [sections, hubs, lists, shelfHubs] = await Promise.all([
         server.sections(), server.hubs(), server.playlists().catch(() => null), loadShelfHubs(server),
@@ -405,10 +432,15 @@ export function HomeScreen() {
       const late = smart.filter(hb => EARLY.indexOf(hb.hubIdentifier) < 0);
       // Seerr's Requests row (Settings → Library → Requests) goes with them.
       const requests = seerrRow();
-      const shown = setHubs(arrangeHubs(withShelfRows(hubs, shelfHubs.concat(early, requests ? [requests] : [])).concat(late)));
-      const plain = shown.filter(hb => hb.hubIdentifier !== SEERR_ROW); // not cached: its tiles aren't Plex's
-      publishPreview(server, plain);
-      store.set('homeCache', { server: server.id, sections, hubs: plain.map(slimHub) });
+      const show = list => {
+        const shown = setHubs(arrangeHubs(withShelfRows(mergeHubs(hubs, list || []), shelfHubs.concat(early, requests ? [requests] : [])).concat(late)));
+        const plain = shown.filter(hb => hb.hubIdentifier !== SEERR_ROW); // not cached: its tiles aren't Plex's
+        // The TV's home bar opens titles on your own server only.
+        publishPreview(server, plain.map(hb => Object.assign({}, hb, { Metadata: hb.Metadata.filter(m => serverOf(m) === server) })));
+        store.set('homeCache', { server: server.id, sections, hubs: plain.map(slimHub) });
+      };
+      show(others);
+      if (sharedAsked && !others) sharedAsked.then(list => { if (!dead && list.length) show(list); });
     } catch (e) {
       error('home load failed', e);
       if (!rows.length) setText(empty, 'Couldn\'t load from ' + server.name + '. Press OK to retry.');
@@ -430,6 +462,7 @@ export function HomeScreen() {
   }
 
   const cached = store.get('homeCache');
+  extraSections = store.get('homeSharedSections') || [];
   if (cached && session.server && cached.server === session.server.id) {
     buildNav(cached.sections || []);
     setHubs(cached.hubs || []);
@@ -447,6 +480,8 @@ export function HomeScreen() {
   document.addEventListener('visibilitychange', onWake);
   // The server says a scan finished: refresh now (or when we're next shown).
   const unwatch = onLibraryChange(() => { if (visible) load(); else loadedAt = 0; });
+  // A shared server was turned on or off, or reached at last.
+  const unwatchShared = onSharedChange(() => { if (visible) load(); else loadedAt = 0; });
   // A title on Home changed on the server (new artwork, edited details).
   const onHome = id => rows.some(r => r.items.some(m => m && (String(m.ratingKey) === id || String(m.grandparentRatingKey) === id || String(m.parentRatingKey) === id)));
   const unwatchTitles = onTitleChange(ids => {
@@ -458,7 +493,8 @@ export function HomeScreen() {
   load();
 
   function activateNav(n) {
-    if (n.id === 'section') openLibrary(n.section);
+    if (n.id === 'section' && n.also && n.also.length) libraryMenu(n);
+    else if (n.id === 'section') openLibrary(n.section);
     else if (n.id === 'shelf') openShelf(n.shelf);
     else if (n.id === 'shelves') {
       showMenu({ title: 'Pinned', anchor: n.el, oneLine: true, items: barShelves().map(sh => ({
@@ -475,10 +511,23 @@ export function HomeScreen() {
     else if (n.id === 'settings') openSettings();
   }
 
+  // Movies ▾: every movie library at once, or one of them (yours, then the
+  // shared ones, named with their owner).
+  function libraryMenu(n) {
+    const type = n.section.type;
+    const own = homeSections.filter(s => s.type === type);
+    const libs = own.concat(n.also);
+    const all = type === 'show' ? 'All TV shows' : 'All movies';
+    showMenu({ title: n.label, anchor: n.el, oneLine: true, items: [
+      { icon: type === 'show' ? icons.tv : icons.film, label: all, run: () => openMergedLibrary(all, libs) },
+      null,
+    ].concat(libs.map(s => ({ end: isShared(s) ? serverDot(serverOf(s)) : undefined, label: sectionLabel(s), run: () => openLibrary(s) }))) });
+  }
+
   return {
     el,
     name: 'home',
-    destroy() { dead = true; unwatchSeerr(); clock.stop(); clearInterval(refreshTimer); clearInterval(slideTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchTitles(); hero.destroy(); },
+    destroy() { dead = true; unwatchSeerr(); clock.stop(); clearInterval(refreshTimer); clearInterval(slideTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchShared(); unwatchTitles(); hero.destroy(); },
     onHide() { visible = false; armSlides(); hero.stopTrailer(); },
     onShow() {
       visible = true;

@@ -2,7 +2,8 @@
 import * as store from './store.js';
 
 const DEFAULTS = {
-  updateCheck: true,     // Settings → About: look on GitHub for a newer Velox (ui/update.js)
+  updateCheck: true,
+  serverDot: true,       // a shared server's colour dot on its titles' posters (ui/tile.js)     // Settings → About: look on GitHub for a newer Velox (ui/update.js)
   skipBack: 10,          // seconds, the control left of play/pause
   skipForward: 30,       // seconds, the control right of it
   introSkip: 'button',   // intro markers: 'button' (Skip Intro), 'auto' or 'off' (older setting: autoSkipIntro)

@@ -6,7 +6,7 @@ import { h, setText, setTransform, toggleClass, fitText } from '../util/dom.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { Grid } from '../ui/grid.js';
 import { H } from '../util/screen.js';
-import { session } from '../session.js';
+import { session, serverOf } from '../session.js';
 import { clock, episodeLabel } from '../util/format.js';
 import * as icons from '../ui/icons.js';
 import * as router from '../router.js';
@@ -26,6 +26,8 @@ const SLIDE = 500;      // how far everything slides up when the grid is focused
 
 export function SeasonScreen(initial) {
   const el = h('div', 'screen detail season');
+  // All of it is someone else's (its episodes, its related titles): no dot on each tile.
+  if (serverOf(initial) !== session.server) el.classList.add('shared-lib');
   const ambience = useAmbience(initial.UltraBlurColors);
   const art = new HeroArt(el, 'hero-art detail-art');
   const body = h('div', 'season-body', el);
@@ -41,6 +43,8 @@ export function SeasonScreen(initial) {
   const count = h('h2', 'season-count', body);
 
   let season = initial;
+  // Everything on this page comes from the server the season is on.
+  const srv = serverOf(initial);
   let episodes = [];   // the grid: the library's episodes with missing ones in their places
   let gaps = [];       // the missing ones (Settings → Appearance → Missing seasons and episodes)
   let mine = [];       // the library's episodes, watched ones too
@@ -77,7 +81,7 @@ export function SeasonScreen(initial) {
   }
 
   function renderHeader() {
-    const server = session.server;
+    const server = srv;
     setText(title, season.parentTitle || '');
     fitText(title, 70, 42);
     setText(sub, season.title || '');
@@ -121,7 +125,7 @@ export function SeasonScreen(initial) {
         // Back to the show page if that's where we came from, else open it.
         const below = router.below();
         if (below && below.name === 'detail' && below.ratingKey === season.parentRatingKey) router.back();
-        else router.push(DetailScreen({ ratingKey: season.parentRatingKey, type: 'show', title: season.parentTitle }));
+        else router.push(DetailScreen({ ratingKey: season.parentRatingKey, type: 'show', title: season.parentTitle, $srv: season.$srv }));
       });
     }
     buttonIndex = Math.max(0, Math.min(buttonIndex, buttons.length - 1));
@@ -171,7 +175,7 @@ export function SeasonScreen(initial) {
         renderButtons();
         return;
       }
-      const server = session.server;
+      const server = srv;
       const [full, kids] = await Promise.all([server.metadata(season.ratingKey), server.children(season.ratingKey)]);
       if (!alive) return;
       season = full || season;
@@ -190,7 +194,7 @@ export function SeasonScreen(initial) {
   }
 
   async function toggleWatched() {
-    const server = session.server;
+    const server = srv;
     const watched = season.leafCount && season.viewedLeafCount >= season.leafCount;
     try {
       if (watched) await server.unscrobble(season.ratingKey);
@@ -220,7 +224,7 @@ export function SeasonScreen(initial) {
     if (season.missing) return;
     const mine = [season.ratingKey, season.parentRatingKey].concat(have().map(e => e.ratingKey)).some(k => k != null && ids.has(String(k)));
     if (!mine) return;
-    if (visible) { session.server.invalidate(); load(); } else stale = true;
+    if (visible) { srv.invalidate(); load(); } else stale = true;
   });
 
   return {
@@ -231,10 +235,10 @@ export function SeasonScreen(initial) {
       playTheme(season);
       ambience.restore();
       // Back from the player: resume points and watched state changed.
-      if (shown && !season.missing && router.pushCount('player') !== plays) { session.server.invalidate(); load(); }
+      if (shown && !season.missing && router.pushCount('player') !== plays) { srv.invalidate(); load(); }
       plays = router.pushCount('player');
       shown = true;
-      if (stale) { stale = false; session.server.invalidate(); load(); }
+      if (stale) { stale = false; srv.invalidate(); load(); }
     },
     onKey(action) {
       if (zone === 'buttons') {

@@ -4,6 +4,7 @@ import { enabled as seerrEnabled, search as seerrSearch } from '../plex/seerr.js
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { Row } from '../ui/row.js';
 import { session } from '../session.js';
+import { searchAll } from '../plex/shared.js';
 import { openItem, playItem, itemMenu, openPerson } from '../nav.js';
 import { error } from '../util/log.js';
 import * as icons from '../ui/icons.js';
@@ -114,7 +115,7 @@ export function SearchScreen() {
       // Seerr (Settings → Library → Requests): what isn't in the library, as
       // a last row once it answers.
       const outside = seerrEnabled() ? seerrSearch(q).catch(() => []) : null;
-      const hubs = await session.server.search(q);
+      const hubs = await searchAll(q); // your server and the shared ones
       if (gen !== generation) return;
       setRows(hubs);
       setText(status, hubs.length ? '' : outside ? 'Asking Seerr…' : 'Nothing found for “' + q + '”');

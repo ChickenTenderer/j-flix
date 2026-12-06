@@ -6,7 +6,8 @@ import { DEV } from '../config.js';
 import { h, setText, setTransform, toggleClass, fitText } from '../util/dom.js';
 import { createPlayer } from '../platform/player.js';
 import { setScreenSaver, supports4K } from '../platform/tizen.js';
-import { session } from '../session.js';
+import { session, serverOf } from '../session.js';
+import { copiesOf } from '../plex/shared.js';
 import { clock, episodeLabel, timeOfDay, uuid } from '../util/format.js';
 import { CONVERT, streamLimit, connectionKind, rungsFor, originalLabel, convertCap } from '../util/quality.js';
 import * as icons from '../ui/icons.js';
@@ -279,6 +280,9 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   let infoTimer = 0;
 
   let item = initial;
+  // What's playing comes from its own server: progress, conversions and
+  // pictures all go there.
+  const srv = () => serverOf(item);
   let media = null;
   let part = null;
   let partStart = 0;        // stacked movies: where this part starts in the whole title
@@ -471,7 +475,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     cast.forEach((r, i) => {
       const p = h('div', 'osd-person', list);
       const face = h('div', 'osd-face', p);
-      if (r.thumb) h('img', '', face).src = session.server.image(r.thumb, 220, 220);
+      if (r.thumb) h('img', '', face).src = srv().image(r.thumb, 220, 220);
       else face.textContent = (r.tag || '?').charAt(0);
       h('div', 'osd-person-name', p).textContent = r.tag || '';
       h('div', 'osd-person-role', p).textContent = r.role || '';
@@ -511,16 +515,24 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     toggleClass(el, 'osd-sum-paused', summaryWhen === 'paused');
     const poster = pref('osdPoster') ? (item.type === 'episode' ? item.grandparentThumb || item.parentThumb || item.thumb : item.thumb) : '';
     toggleClass(osdTop, 'with-poster', !!poster);
-    if (poster) osdPoster.src = session.server.image(poster, 150, 225); else osdPoster.removeAttribute('src');
+    if (poster) osdPoster.src = srv().image(poster, 150, 225); else osdPoster.removeAttribute('src');
     fitText(osdTitle, 50, 32);
   }
 
   // --- Timeline ---------------------------------------------------------
 
+  let markedFor = null;
   function report(state) {
     if (!item.ratingKey || preroll) return; // trailers before a movie aren't reported
-    if (DEV && window.__ss && window.__ss.muteTimeline) return;
-    session.server.timeline({
+    if (window.__ss && window.__ss.muteTimeline) return; // dev builds and desktop browsers only
+    // Watched to the end here: its copies on your other servers are watched too.
+    if (state === 'stopped' && duration && position >= duration * 0.9 && markedFor !== item.ratingKey) {
+      markedFor = item.ratingKey;
+      const done = item;
+      copiesOf(done).then(list => list.forEach(c => c.server.scrobble(c.ratingKey).then(() => c.server.invalidate(),
+        e => warn('copy not marked watched', c.server.name, e.message))), () => {});
+    }
+    srv().timeline({
       ratingKey: item.ratingKey,
       key: '/library/metadata/' + item.ratingKey,
       state,
@@ -577,7 +589,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   // --- Opening ----------------------------------------------------------
 
-  const limitNow = () => streamLimit(quality, session.server.uri, convertKbps);
+  const limitNow = () => streamLimit(quality, srv().uri, convertKbps);
 
   // Stacked movies: one title over several files (Part), played in turn.
   // Times run over the whole title; each part starts where the last ended.
@@ -658,7 +670,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   }
 
   async function openStream(atMs, gen) {
-    const server = session.server;
+    const server = srv();
     const t0 = Date.now();
     started = false;
     toggleClass(spinner, 'on', true);
@@ -813,7 +825,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const reader = new AssReader();
     cueTrack = track;
     cueFor = subStream;
-    fetch(session.server.subtitlesUrl(startUrl), { signal: ctrl ? ctrl.signal : undefined })
+    fetch(srv().subtitlesUrl(startUrl), { signal: ctrl ? ctrl.signal : undefined })
       .then(async res => {
         if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
         log('subtitles streaming as text', subStream && subStream.displayTitle);
@@ -852,7 +864,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     cueFor = subStream;
     const stream = subStream;
     cueTrack = null;
-    fetch(session.server.url(stream.key, { encoding: 'utf-8' }))
+    fetch(srv().url(stream.key, { encoding: 'utf-8' }))
       .then(r => r.text())
       .then(text => {
         if (cueFor !== stream || !alive) return;
@@ -876,7 +888,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       pictureSubs.stop();
       return;
     }
-    const server = session.server;
+    const server = srv();
     const sub = subStream;
     const open = sub.key
       ? () => fetch(server.url(sub.key)).then(r => {
@@ -921,7 +933,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       // pre-roll video) first.
       const count = pref('cinemaTrailers');
       if (!preroll && !afterTrailers && count > 0 && initial.type === 'movie' && offset === 0 && !queue.length) {
-        const before = await session.server.prerolls(initial.ratingKey, count).catch(e => { warn('prerolls failed', e); return []; });
+        const before = await srv().prerolls(initial.ratingKey, count).catch(e => { warn('prerolls failed', e); return []; });
         if (!alive) return;
         if (before.length) {
           log('player: ' + before.length + ' before the movie');
@@ -929,7 +941,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
           return;
         }
       }
-      const full = await session.server.metadata(item.ratingKey, { markers: true, chapters: true });
+      const full = await srv().metadata(item.ratingKey, { markers: true, chapters: true });
       if (!alive) return;
       item = full;
       duration = item.duration || duration;
@@ -973,7 +985,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       warn('converted stream failed (' + msg + '), retrying once');
       retriedHls = true;
       stopSubStream();
-      session.server.stopTranscode(playSession).then(() => {
+      srv().stopTranscode(playSession).then(() => {
         if (alive) open(position).catch(e => failed(e.message));
       });
       return;
@@ -1037,7 +1049,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     clearTimeout(thumbTimer);
     thumbTimer = setTimeout(() => {
       toggleClass(seekThumb, 'on', false);
-      seekThumb.src = session.server.url('/library/parts/' + p.id + '/indexes/sd/' + Math.floor(ms - partStartOf(p)));
+      seekThumb.src = srv().url('/library/parts/' + p.id + '/indexes/sd/' + Math.floor(ms - partStartOf(p)));
     }, 120);
   }
 
@@ -1166,7 +1178,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         const t = h('div', 'chapter', chapterTrack);
         const img = h('img', '', t);
         img.alt = '';
-        if (c.thumb) img.src = session.server.image(c.thumb, 352, 198);
+        if (c.thumb) img.src = srv().image(c.thumb, 352, 198);
         h('div', 'chapter-name', t).textContent = chapterName(c, i);
         h('div', 'chapter-time', t).textContent = clock(c.startTimeOffset, long());
         return t;
@@ -1230,7 +1242,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     try {
       if (queue.length) upcoming = queue.slice(0, 30);
       else if (item.type === 'episode') {
-        const eps = await session.server.children(item.parentRatingKey);
+        const eps = await srv().children(item.parentRatingKey);
         const i = eps.findIndex(e => e.ratingKey === item.ratingKey);
         upcoming = i >= 0 ? eps.slice(i + 1, i + 31) : [];
         if (!upcoming.length) { const n = await loadNext(); upcoming = n ? [n] : []; }
@@ -1250,7 +1262,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         img.alt = '';
         const ep = it.type === 'episode';
         const art = ep ? it.thumb : it.art || it.thumb;
-        if (art) img.src = session.server.image(art, 352, 198);
+        if (art) img.src = srv().image(art, 352, 198);
         h('div', 'chapter-name', t).textContent = ep ? episodeLabel(it) + '  ' + it.title : it.title;
         h('div', 'chapter-time', t).textContent = ep ? it.grandparentTitle || '' : String(it.year || '');
         return t;
@@ -1537,10 +1549,10 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       (audio !== audioStream ? '  (TV can\'t play ' + String(audioStream.codec).toUpperCase() + ')' : '') : 'None');
     add('Subtitles', subStream ? subtitleLabel(subStream) : 'Off');
     add('Quality', limitNow().label);
-    add('Server', { local: 'Your network', remote: 'Remote', relay: 'Plex relay' }[connectionKind(session.server.uri)]);
+    add('Server', { local: 'Your network', remote: 'Remote', relay: 'Plex relay' }[connectionKind(srv().uri)]);
     if (mode === 'hls') {
       try {
-        const mc = await session.server.get('/transcode/sessions');
+        const mc = await srv().get('/transcode/sessions');
         const t = (mc.TranscodeSession || []).find(s => s.key && s.key.indexOf(playSession) !== -1);
         if (t) {
           add('Video stream', (t.videoDecision === 'copy' ? 'Copied' : 'Converted') + (t.videoCodec ? ' to ' + t.videoCodec.toUpperCase() : '') + (t.width ? '  ·  ' + t.width + '×' + t.height : ''));
@@ -1576,7 +1588,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     });
     showMenu({
       title: 'Quality',
-      items: [choice('original', originalLabel(media)), choice(CONVERT, streamLimit(CONVERT, session.server.uri, convertKbps).label)]
+      items: [choice('original', originalLabel(media)), choice(CONVERT, streamLimit(CONVERT, srv().uri, convertKbps).label)]
         .concat(rungsFor(media).map(q => choice(q.id, q.label))),
     });
   }
@@ -1594,7 +1606,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       started = false;
       toggleClass(spinner, 'on', true);
       player.close();
-      const link = await session.server.linkSpeed(part);
+      const link = await srv().linkSpeed(part);
       if (!alive || gen !== openGen) return;
       convertKbps = convertCap(media, link);
       log('link', link, 'kbps → ' + limitNow().label);
@@ -1656,7 +1668,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     renderPanel();
     let results = null;
     try {
-      results = await session.server.searchSubtitles(item.ratingKey, opt.lang);
+      results = await srv().searchSubtitles(item.ratingKey, opt.lang);
     } catch (e) {
       warn('subtitle search failed', e.message);
     }
@@ -1672,7 +1684,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // stream; reload the metadata until it shows up, then select it.
   async function download(opt) {
     const token = ++searchToken;
-    const server = session.server;
+    const server = srv();
     const before = streamsOf(part, 3).map(s => s.id);
     setText(panel.querySelector('.tracks-opt.focus'), 'Downloading…');
     try {
@@ -1745,7 +1757,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   }
 
   async function choose(col, opt) {
-    const server = session.server;
+    const server = srv();
     if (col === 1) endRewindSubs(true); // your pick stands
     if (col === 0) audioStream = opt.stream;
     else subStream = opt.stream;
@@ -1823,7 +1835,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // --- Ending -----------------------------------------------------------
 
   async function nextEpisode() {
-    const server = session.server;
+    const server = srv();
     const eps = await server.children(item.parentRatingKey);
     const i = eps.findIndex(e => e.ratingKey === item.ratingKey);
     if (i >= 0 && i < eps.length - 1) return eps[i + 1];
@@ -1871,7 +1883,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const img = h('img', 'upnext-img', upnext);
     img.alt = '';
     const art = ep ? nextItem.thumb : nextItem.art || nextItem.thumb;
-    if (art) img.src = session.server.image(art, 384, 216);
+    if (art) img.src = srv().image(art, 384, 216);
     const text = h('div', 'upnext-text', upnext);
     const label = h('div', 'upnext-label', text);
     h('div', 'upnext-title', text).textContent = ep ? nextItem.grandparentTitle || nextItem.title : nextItem.title;
@@ -1996,7 +2008,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     stopSubStream();
     clearInterval(sleepTimer);
     player.destroy();
-    if (burned !== undefined) session.server.stopTranscode(playSession);
+    if (burned !== undefined) srv().stopTranscode(playSession);
     document.documentElement.classList.remove('playing');
     setScreenSaver(true);
     document.removeEventListener('visibilitychange', onVisibility);
