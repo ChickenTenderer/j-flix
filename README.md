@@ -487,6 +487,12 @@ modules directly with `<link rel="modulepreload">`.
   the other performance work this app inherits.
 </details>
 
+## Support
+
+Velox is free. If it's useful to you, you can
+[buy me a coffee on Ko-fi](https://ko-fi.com/superdos). It's also in the app, as a code
+to scan in Settings → About.
+
 ## Credits
 
 Based on [SamSUCKS](https://github.com/rfaile313/samsucks) by rfaile313, itself inspired
