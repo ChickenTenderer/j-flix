@@ -7,12 +7,12 @@ function ms(h, m, s, frac) {
 }
 
 // A line's text without its tags. A break can come as <br> (the TV's own
-// text for an embedded track often does), ASS \N or a CR: kept as a newline,
-// not dropped with the other tags (that gave "wordnext word").
+// text for an embedded track does: "line\r<br>line\r"), ASS \N or a CR: one
+// newline each, not dropped with the other tags (that gave "wordnext word").
 export function cleanSubtitle(text) {
   return String(text || '')
+    .replace(/[\r\n]*<br\s*\/?>[\r\n]*/gi, '\n')
     .replace(/\r\n?/g, '\n')
-    .replace(/<br\s*\/?>/gi, '\n')
     .replace(/\{\\[^}]*\}/g, '')       // ASS override tags
     .replace(/<[^>]+>/g, '')           // <i>, <font> ...
     .replace(/\\N/gi, '\n')
