@@ -98,6 +98,7 @@ export function HomeScreen() {
   let navIndex = 0;
   let navScroll = 0;
   let loadedAt = 0;
+  let lastShared = null; // the shared servers' rows at the last load
   let visible = true; // this screen is on top (not behind another screen or playback)
   let heroTimer = 0;
   let artTimer = 0;
@@ -395,7 +396,7 @@ export function HomeScreen() {
     loadedAt = Date.now();
     // Shared servers' rows, asked at the same time; slow ones are put in later.
     let others = null;
-    const sharedAsked = session.shared.length ? sharedHubs().then(o => { others = o; return o; }) : null;
+    const sharedAsked = session.shared.length ? sharedHubs().then(o => { others = o; lastShared = o; return o; }) : null;
     if (session.shared.length) {
       sharedSections().then(list => {
         if (dead) return;
@@ -439,8 +440,10 @@ export function HomeScreen() {
         publishPreview(server, plain.map(hb => Object.assign({}, hb, { Metadata: hb.Metadata.filter(m => serverOf(m) === server) })));
         store.set('homeCache', { server: server.id, sections, hubs: plain.map(slimHub) });
       };
-      show(others);
-      if (sharedAsked && !others) sharedAsked.then(list => { if (!dead && list.length) show(list); });
+      // Theirs not here yet: the last ones meanwhile, so Home keeps its rows
+      // (rows that came and went made it rebuild twice, jumping focus).
+      show(others || (sharedAsked ? lastShared : null));
+      if (sharedAsked && !others) sharedAsked.then(list => { if (!dead && (list.length || lastShared)) show(list); });
     } catch (e) {
       error('home load failed', e);
       if (!rows.length) setText(empty, 'Couldn\'t load from ' + server.name + '. Press OK to retry.');
