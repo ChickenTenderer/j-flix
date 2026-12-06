@@ -24,6 +24,7 @@ import { PersonScreen } from './person.js';
 import { showMenu } from '../ui/menu.js';
 import { introDbMarkers } from '../plex/introdb.js';
 import { applyTrackChoice, recordChoice, sameLang, isForced } from '../player/tracks.js';
+import { PictureSubs, embeddedSource, sidecarSource } from '../player/picturesubs.js';
 
 // What Samsung TVs (Tizen 6.0+) decode natively. No DTS on 2018+ models.
 const DIRECT = {
@@ -95,6 +96,78 @@ function isSidecarText(sub) {
   return !!sub && !!sub.key && !!TEXT_SUBS[sub.codec];
 }
 
+// Picture subtitles: PGS or VobSub inside an MKV, or a DVD's .idx/.sub pair
+// beside the video. Velox reads them from the files and draws them itself
+// (player/picturesubs.js), so Plex never re-encodes the picture for them.
+// Ones that turn out unreadable (an MKV track not in the file's index) are
+// burned in by Plex as before; `unreadable` remembers them for this session.
+const unreadable = new Set();
+function isPicture(sub, media) {
+  if (!sub || !media || unreadable.has(sub.id)) return false;
+  if (sub.key) return sub.codec === 'idx';
+  return (sub.codec === 'pgs' || sub.codec === 'vobsub') && media.container === 'mkv';
+}
+
+// Byte ranges of a file on the server (for picture subtitles). Refuses a
+// whole-file answer rather than downloading a film.
+function rangeReader(server, key) {
+  const url = server.url(key);
+  return async (start, end) => {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const res = await fetch(url, { headers: { Range: 'bytes=' + start + '-' + (end - 1) }, signal: ctrl ? ctrl.signal : undefined });
+    if (res.status !== 206) {
+      if (ctrl) ctrl.abort();
+      throw new Error('range request answered ' + res.status);
+    }
+    return new Uint8Array(await res.arrayBuffer());
+  };
+}
+
+// A whole file fetched once, readable as ranges while it arrives: for a DVD
+// .sub, as Plex's answers to range requests there carry two Content-Length
+// headers, which the TV's browser refuses. Too big a file fails instead.
+const SUB_FILE_MAX = 64 * 1024 * 1024;
+function wholeFileReader(server, key) {
+  let data = null;
+  let have = 0;
+  let done = false;
+  let failure = null;
+  let waiting = [];
+  const settle = () => {
+    waiting = waiting.filter(w => {
+      if (failure) { w.reject(failure); return false; }
+      if (data && (have >= w.end || done)) { w.resolve(data.slice(w.start, Math.min(w.end, have))); return false; }
+      return true;
+    });
+  };
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  fetch(server.url(key), { signal: ctrl ? ctrl.signal : undefined }).then(async res => {
+    if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+    // Plex gzips these for a browser, so Content-Length is the packed size: grow as it comes.
+    data = new Uint8Array(Math.max(1 << 20, Number(res.headers.get('Content-Length')) || 0));
+    const reader = res.body.getReader();
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      if (have + chunk.value.length > data.length) {
+        if (have + chunk.value.length > SUB_FILE_MAX) throw new Error('file too big');
+        const bigger = new Uint8Array(Math.min(SUB_FILE_MAX, Math.max(data.length * 2, have + chunk.value.length)));
+        bigger.set(data.subarray(0, have));
+        data = bigger;
+      }
+      data.set(chunk.value, have);
+      have += chunk.value.length;
+      settle();
+    }
+    data = data.subarray(0, have);
+    done = true;
+    settle();
+  }).catch(e => { failure = e; settle(); });
+  const read = (start, end) => new Promise((resolve, reject) => { waiting.push({ start, end, resolve, reject }); settle(); });
+  read.abort = () => { if (ctrl) ctrl.abort(); };
+  return read;
+}
+
 function subtitleLabel(s) {
   const title = s.displayTitle && s.displayTitle !== 'Unknown' ? s.displayTitle : (s.language || '');
   const kind = (s.codec || '').toUpperCase() + (s.key ? ' · external' : '');
@@ -122,6 +195,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   const subsText = h('span', 'subs-text', subs);
   // Lines the file places itself (ASS \an / \pos, an SRT {\an8}, WebVTT line/position).
   const subsPlaced = h('div', 'subs-placed', el);
+  const pictureSubs = PictureSubs(el, reason => pictureFailed(reason));
+  let pictureTimer = 0;
   const spinner = h('div', 'spinner', el);
   if (preroll) {
     const n = preroll.list.length > 1 ? ' ' + (preroll.index + 1) + ' of ' + preroll.list.length : '';
@@ -472,6 +547,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     warn('stream stopped by the server', text);
     clearInterval(timelineTimer);
     clearInterval(cueTimer);
+    clearInterval(pictureTimer);
+    pictureSubs.stop();
     stopSubStream();
     clearInterval(upnextTimer);
     started = false;
@@ -559,7 +636,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     if (part.key.indexOf('/services/') === 0) return 'hls';
     const directOk = DIRECT.container[media.container] && DIRECT.video[media.videoCodec] &&
       (!audioStream || (!!playedAudio() && !overChannelLimit(playedAudio().channels, pref('audioChannels'))));
-    const subsOk = !subStream || isEmbeddedText(subStream) || isSidecarText(subStream);
+    const subsOk = !subStream || isEmbeddedText(subStream) || isSidecarText(subStream) || isPicture(subStream, media);
     // Over the quality cap: Plex converts it down.
     const limit = limitNow();
     const fits = !limit.kbps || !media.bitrate || media.bitrate <= limit.kbps;
@@ -614,7 +691,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       // never starts), so 4K comes down to 1080p for it.
       let limit = limitNow();
       textSub = isEmbeddedText(subStream);
-      const burn = subStream && !isSidecarText(subStream) && !textSub;
+      const burn = subStream && !isSidecarText(subStream) && !textSub && !isPicture(subStream, media);
       if (burn && !limit.kbps && media.videoResolution === '4k') limit = Object.assign({}, limit, BURN_4K);
       const hlsUrl = offsetMs => server.transcodeUrl(item, {
         session: playSession, offsetMs,
@@ -664,6 +741,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     }
     applySync();
     if (textSub) streamSubs(url); else syncSidecar();
+    syncPicture();
     player.play();
     paused = false;
     started = true;
@@ -779,6 +857,47 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     cueTimer = setInterval(() => {
       if (cueTrack && started) showCues(cueTrack.showing(base + player.time() - partStart - subDelay));
     }, 120);
+  }
+
+  // Start/stop drawing a picture subtitle (PGS). Read from the file either
+  // way: playing directly, or while Plex converts the sound (DTS, TrueHD),
+  // where the times are the file's own as for a sidecar.
+  function syncPicture() {
+    if (!isPicture(subStream, media) || burned) {
+      clearInterval(pictureTimer);
+      pictureTimer = 0;
+      pictureSubs.stop();
+      return;
+    }
+    const server = session.server;
+    const sub = subStream;
+    const open = sub.key
+      ? () => fetch(server.url(sub.key)).then(r => {
+        if (!r.ok) throw new Error('idx HTTP ' + r.status);
+        return r.text();
+      }).then(text => sidecarSource(text, wholeFileReader(server, sub.key + '.sub'), sub.languageTag || (sub.languageCode || '').slice(0, 2)))
+      : () => embeddedSource(rangeReader(server, part.key), sub.index);
+    const v = streamsOf(part, 1)[0];
+    pictureSubs.load(sub, open, displayAspect() || (v && v.width && v.height ? v.width / v.height : 0));
+    if (!pictureTimer) {
+      pictureTimer = setInterval(() => {
+        if (started) pictureSubs.show(base + player.time() - partStart - subDelay);
+      }, 120);
+    }
+  }
+
+  // The file has no index of the subtitle's packets: Plex burns it in.
+  function pictureFailed(reason) {
+    const stream = pictureSubs.stream || subStream;
+    if (!alive || !stream) return;
+    unreadable.add(stream.id);
+    if (subStream !== stream) return;
+    warn('picture subtitle needs burning in (' + reason + ')');
+    clearInterval(pictureTimer);
+    pictureTimer = 0;
+    mode = decideMode();
+    triedFallback = false;
+    open(position).catch(e => failed(e.message));
   }
 
   // The next trailer, or the movie after the last (or now: all).
@@ -1632,8 +1751,10 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const wanted = decideMode();
     if (wanted === 'direct' && mode === 'direct' && applyTracks()) {
       syncSidecar();
-    } else if (mode === 'hls' && wanted === 'hls' && col === 1 && isSidecarText(subStream) && !burned) {
+      syncPicture();
+    } else if (mode === 'hls' && wanted === 'hls' && col === 1 && (isSidecarText(subStream) || isPicture(subStream, media)) && !burned) {
       syncSidecar();
+      syncPicture();
     } else {
       // A subtitle the TV doesn't list (see applyTracks): Plex burns it in.
       mode = wanted === 'direct' && mode === 'direct' ? 'hls' : wanted;
@@ -1792,6 +1913,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     report('stopped');
     clearInterval(timelineTimer);
     clearInterval(cueTimer);
+    clearInterval(pictureTimer);
+    pictureSubs.stop();
     stopSubStream();
     clearTimeout(subTimer);
     clearSubs();
@@ -1861,6 +1984,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     clearInterval(timelineTimer);
     clearInterval(upnextTimer);
     clearInterval(cueTimer);
+    clearInterval(pictureTimer);
+    pictureSubs.destroy();
     stopSubStream();
     clearInterval(sleepTimer);
     player.destroy();
