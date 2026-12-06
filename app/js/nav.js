@@ -162,7 +162,10 @@ function recommendedScreen(section) {
     const hubs = await session.server.sectionHubs(section.key);
     // Settings → Hide watched → Everywhere: left out here too (not Continue Watching).
     const hide = hidesWatched();
-    return hubs.map(hb => ({ title: hb.title, items: hide && !/continue|ondeck/i.test(hb.hubIdentifier) ? hb.Metadata.filter(m => !isWatched(m)) : hb.Metadata }));
+    return hubs.map(hb => {
+      const resumable = /continue|ondeck/i.test(hb.hubIdentifier);
+      return { title: hb.title, continueWatching: resumable, items: hide && !resumable ? hb.Metadata.filter(m => !isWatched(m)) : hb.Metadata };
+    });
   }, { tabs: section, tab: 'recommended', hero: true, cache: session.server ? 'libRows:' + session.server.id + ':' + section.key : '' });
 }
 

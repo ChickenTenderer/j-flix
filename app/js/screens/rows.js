@@ -19,7 +19,7 @@ import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
 const TOP = 200;
 const HERO_TOP = 600; // as Home's rows
 
-// load(): Promise<[{ title, items, wide?, onSelect?, onMenu? }]>
+// load(): Promise<[{ title, items, wide?, continueWatching?, onSelect?, onMenu? }]>
 // tabs: a library (section) whose tabs go across the top instead of the
 // title, tab the one this page is (ui/libtabs.js).
 // hero: laid out as Home, the focused title's details and backdrop above the
@@ -126,7 +126,9 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       });
       row.title = g.title;
       row.kind = kind;
-      row.onMenu = g.onMenu || (it => itemMenu(it));
+      // Whatever the menu changes (progress cleared, marked watched…), the
+      // rows are asked for again, as Home does.
+      row.onMenu = g.onMenu || (it => itemMenu(it, { continueWatching: !!g.continueWatching, onChange: refresh }));
       row.onPlay = g.onPlay || playItem;
       row.top = y;
       row.el.style.top = y + 'px';
@@ -148,16 +150,19 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
   // while the server is asked again (as Home does). Only for pages whose
   // groups are plain lists (no onSelect and so on).
   const cached = cache && store.get(cache);
-  if (cached && cached.length) show(cached.map(g => ({ title: g.title, wide: g.wide, items: g.items })));
+  if (cached && cached.length) show(cached.map(g => ({ title: g.title, wide: g.wide, continueWatching: g.continueWatching, items: g.items })));
 
-  load().then(groups => {
-    if (!alive) return;
-    show(groups);
-    if (cache) store.set(cache, groups.filter(g => g.items.length).map(g => ({ title: g.title, wide: !!g.wide, items: slimHub({ Metadata: g.items }).Metadata })));
-  }, e => {
-    error('rows page failed', e);
-    if (!rows.length) setText(status, 'Couldn\'t load this page.');
-  });
+  function refresh() {
+    load().then(groups => {
+      if (!alive) return;
+      show(groups);
+      if (cache) store.set(cache, groups.filter(g => g.items.length).map(g => ({ title: g.title, wide: !!g.wide, continueWatching: !!g.continueWatching, items: slimHub({ Metadata: g.items }).Metadata })));
+    }, e => {
+      error('rows page failed', e);
+      if (!rows.length) setText(status, 'Couldn\'t load this page.');
+    });
+  }
+  refresh();
 
   return {
     el,
