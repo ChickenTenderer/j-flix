@@ -272,8 +272,8 @@ are the app's own code, rendered in headless Chrome.</sub>
   - Magnify: the focused poster grows, like the macOS Dock
   - Pop (the default): only the focused poster grows, in a blink
 - **Screensaver:** the bouncing Velox or DVD logo, a slideshow of your artwork, 3D Pipes,
-  Starfield, Bezier curves, or ambient scenes (northern lights, nebula, plasma,
-  fireflies).
+  Starfield, Bezier curves, or ambient scenes (northern lights, nebula, silk,
+  fireflies over a meadow).
 
 ### Insights
 
