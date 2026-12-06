@@ -872,6 +872,9 @@ html.no-glow .whos-user.focus .whos-pic { box-shadow: 0 0 0 6px var(--accent); }
 }
 .settings-stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform: scale(0.278125); transform-origin: 0 0; }
 .settings-preview-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+/* About: a code to scan, on white with its quiet zone, as phones read it best. */
+.settings-qr { width: 260px; height: 260px; margin: 20px auto 0; padding: 20px; border-radius: 16px; background: #fff; }
+.settings-qr svg { width: 100%; height: 100%; display: block; }
 .settings-side-text { width: 560px; margin: 40px auto 0; font: 500 24px/1.45 var(--body); color: var(--dim); }
 .settings-side-text:empty { display: none; }
 .settings-foot { position: absolute; left: 90px; bottom: 64px; width: 640px; text-align: center; font: 500 18px var(--body); color: rgba(var(--cream-rgb), 0.45); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

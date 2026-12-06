@@ -1,6 +1,5 @@
-// Perf overlay: fps, worst frame and key-to-frame latency. On in dev builds
-// (and reported to the devserver), toggleable from Settings in release builds.
-import { DEV } from '../config.js';
+// Perf overlay: fps, worst frame and key-to-frame latency, switched on in
+// Settings → About (dev builds also report it to the devserver).
 import { h, setText } from '../util/dom.js';
 import { stats } from '../input.js';
 import { perf } from '../util/log.js';
@@ -59,6 +58,5 @@ export function hudEnabled() {
 
 export function initHud(getScreenName) {
   screenName = getScreenName;
-  // Release builds have no toggle for it, so never show it there.
-  setHud(DEV && store.get('hud', false), false);
+  setHud(!!store.get('hud', false), false);
 }

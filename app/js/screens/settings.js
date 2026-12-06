@@ -1,6 +1,7 @@
 // Account, server and diagnostics.
 import { TABS } from '../ui/libtabs.js';
 import { DEV, VERSION } from '../config.js';
+import qrcode from '../vendor/qrcode.js';
 import { h, toggleClass, setTransform, setText } from '../util/dom.js';
 import { pref, setPref, ORIGINAL_TITLES, originalTitleMode, shuffleShows, DENSITY_STEPS, AUDIO_CHANNELS, TEXT_SIZES, SKIP_STEPS, AUTOPLAY_STEPS, HOME_REFRESH_STEPS, SCREENSAVER_STEPS, STILL_WATCHING_STEPS, STILL_WATCHING_EPISODES } from '../util/prefs.js';
 import { session, signOut, useServer, signIn } from '../session.js';
@@ -80,6 +81,7 @@ export function SettingsScreen() {
   const previewImg = h('img', 'settings-preview-img', stage);
   const previewSubs = h('div', 'subs', stage);
   h('span', 'subs-text', previewSubs).textContent = 'Subtitles will look like this,\nhere and in the player';
+  const sideQr = h('div', 'settings-qr', side);
   const sideText = h('div', 'settings-side-text', side);
   const foot = h('div', 'settings-foot', el); // fixed at the bottom, under the left side
   foot.textContent = 'Velox ' + VERSION + (DEV ? ' (dev)' : '') + ' for Samsung TV  ·  ' + (session.server ? session.server.uri.replace(/X-Plex-Token=.*/, '') : '');
@@ -96,8 +98,8 @@ export function SettingsScreen() {
   let seerrCheck = ''; // Library → Requests: who Seerr knows us as, or why not
   let sonarrCheck = '';
 
-  // Playback, Home, Library, Title pages, Look, Screensaver
-  // and Account. A category's headings are its sections (sub headings stay
+  // Playback, Home, Library, Title pages, Look, Screensaver,
+  // Account and About. A category's headings are its sections (sub headings stay
   // inside one); single: one section, its settings straight away.
   const tip = (row, help) => Object.assign(row, { help });
   const sample = tip; // a subtitle look row (the section shows the preview)
@@ -273,9 +275,17 @@ export function SettingsScreen() {
       tip({ label: 'Reset top bar and Home rows', value: 'For ' + (session.user ? session.user.title : 'this user'), run: confirmResetLayout },
         'The usual top bar and Home rows, nothing hidden. What you pinned stays pinned.'),
     ] },
-  ].concat(DEV ? [{ name: 'Developer', icon: icons.code, blurb: 'For working on Velox.', single: true, rows: () => [
-    { label: 'Performance overlay', value: hudEnabled() ? 'On' : 'Off', run: () => { setHud(!hudEnabled()); build(); } },
-  ] }] : []);
+    // Focusing a row with qr shows that link as a code on the left, for a phone to scan.
+    { name: 'About', icon: icons.info, blurb: 'The version, the source code and supporting Velox.', single: true, rows: () => [
+      tip({ label: 'Version', value: VERSION + (DEV ? ' (dev)' : ''), run: () => {} }, 'Velox for Samsung TV.'),
+      tip({ label: 'Source code', value: 'github.com/SuperDOS/velox', run: () => {}, qr: 'https://github.com/SuperDOS/velox' },
+        'Velox is free and open source. Releases, changes and bug reports are on GitHub.'),
+      tip({ label: 'Support Velox', value: 'ko-fi.com/superdos', run: () => {}, qr: 'https://ko-fi.com/superdos' },
+        'If Velox is useful to you, you can buy me a coffee on Ko-fi. Thank you!'),
+      tip({ label: 'Performance overlay', value: hudEnabled() ? 'On' : 'Off', run: () => { setHud(!hudEnabled()); build(); } },
+        'Frames per second, the slowest frame and how fast a key press shows, in a corner of the screen.'),
+    ] },
+  ];
 
   // Each section's icon, by its heading (a category's own icon otherwise).
   const SECTION_ICONS = {
@@ -939,8 +949,17 @@ export function SettingsScreen() {
     else if (level === 'sections') { const sec = sections[index]; icon = sec && sec.icon; }
     else { const sec = sections[secIndex]; icon = sec && sec.icon; text = it && it.help || ''; }
     const showPreview = level === 'rows' && sections[secIndex] && sections[secIndex].name === 'Subtitles';
+    const qr = level === 'rows' && it && it.qr;
     preview.style.display = showPreview ? '' : 'none';
-    sideIcon.style.display = showPreview ? 'none' : '';
+    sideIcon.style.display = showPreview || qr ? 'none' : '';
+    sideQr.style.display = qr ? '' : 'none';
+    if (qr && sideQr._url !== qr) {
+      sideQr._url = qr;
+      const code = qrcode(0, 'M');
+      code.addData(qr);
+      code.make();
+      sideQr.innerHTML = code.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
+    }
     if (!showPreview && sideIcon._icon !== icon) { sideIcon._icon = icon; sideIcon.innerHTML = icon || ''; }
     if (showPreview) showSubPreview();
     setText(sideText, text);
