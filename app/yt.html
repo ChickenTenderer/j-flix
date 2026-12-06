@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!--
+  Velox's YouTube player page (season recaps, js/ui/youtube.js). On the TV,
+  Velox runs from a local file and YouTube's embedded player won't play without
+  a website to name (error 153), so Velox's service serves this page on
+  127.0.0.1 (service/youtube.js) and Velox shows it. The page holds the player
+  and passes messages both ways, so Velox drives the player with YouTube's
+  postMessage API as if it held it itself.
+  yt.html?v=<video id>[&mute=1]
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Velox · YouTube</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  /* Taller than the screen: the 16:9 picture still fills it exactly, while
+     what YouTube draws along the player's edges (title bar, share, More
+     videos, the logo) falls outside it. */
+  iframe { position: absolute; left: 0; top: -22vh; width: 100%; height: 144vh; border: 0; }
+</style>
+</head>
+<body>
+<script>
+  var q = new URLSearchParams(location.search);
+  var id = (q.get('v') || '').replace(/[^\w-]/g, '');
+  var yt = 'https://www.youtube.com';
+  var f = document.createElement('iframe');
+  f.allow = 'autoplay; encrypted-media';
+  f.src = yt + '/embed/' + id + '?autoplay=1&controls=0&disablekb=1&fs=0&rel=0&iv_load_policy=3&playsinline=1&enablejsapi=1'
+    + (q.get('mute') === '1' ? '&mute=1' : '') + '&origin=' + encodeURIComponent(location.origin);
+  document.body.appendChild(f);
+  window.addEventListener('message', function (e) {
+    if (e.source === f.contentWindow) { if (parent !== window) parent.postMessage(e.data, '*'); }
+    else if (e.source === parent) f.contentWindow.postMessage(e.data, yt);
+  });
+</script>
+</body>
+</html>

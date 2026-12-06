@@ -25,6 +25,14 @@
         <tizen:description>Velox home bar tiles</tizen:description>
         <tizen:category name="http://tizen.org/category/service"/>
     </tizen:service>
+    <!-- Season recaps: serves the YouTube player page on 127.0.0.1 (service/youtube.js). -->
+    <tizen:service id="VeloxApp01.youtube" auto-restart="false" on-boot="false">
+        <tizen:content src="service/youtube.js"/>
+        <tizen:name>youtube</tizen:name>
+        <tizen:icon src="icon.png"/>
+        <tizen:description>Velox YouTube player page</tizen:description>
+        <tizen:category name="http://tizen.org/category/service"/>
+    </tizen:service>
     <access origin="*" subdomains="true"/>
     <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
 </widget>

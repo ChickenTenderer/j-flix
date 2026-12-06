@@ -75,6 +75,8 @@ const DEFAULTS = {
   osdPoster: false,      // ...and the poster next to it
   castOnPause: false,    // ...and while paused, who's starring (▲ focuses a face, OK opens their page)
   displayMode: 'fit',    // video: 'fit' (whole picture, black bars) or 'stretch' (fills the screen)
+  recapButton: true,    // a season's menu (season 2 on): Recap of the season before, a YouTube video (plex/recap.js)
+  youtubeKey: '',       // YouTube Data API key for finding recaps; empty: asked for on first use
   introDb: false,         // fill in missing intro/recap/credits markers from IntroDB (sends the show's IMDb id there)
   chapterMarkers: 'missing', // intro/credits from chapter names: 'missing' (when Plex has none), 'always' or 'off'
   introPattern: '(?:^|\\b)(?:intro(?:duction)?|opening)(?:\\b|$)|^op(?:\\s?\\d+)?$',

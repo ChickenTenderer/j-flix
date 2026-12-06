@@ -17,7 +17,7 @@ import { session, onUserChange } from './session.js';
 import { error } from './util/log.js';
 import { clock, episodeLabel, duration } from './util/format.js';
 import { showMenu, relabel } from './ui/menu.js';
-import { pref, shuffleShows, hidesWatched, isWatched } from './util/prefs.js';
+import { pref, setPref, shuffleShows, hidesWatched, isWatched } from './util/prefs.js';
 import * as icons from './ui/icons.js';
 import { showFileInfo } from './ui/fileinfo.js';
 import { showFixMatch } from './ui/fixmatch.js';
@@ -28,6 +28,8 @@ import { editSmartCollection } from './ui/smartedit.js';
 import { enabled as seerrEnabled } from './plex/seerr.js';
 import { openRequest } from './ui/request.js';
 import { RequestTitleScreen } from './screens/requesttitle.js';
+import { findRecaps, hasKey } from './plex/recap.js';
+import { playYouTube } from './ui/youtube.js';
 
 const SHUFFLE_SIZE = 40;
 
@@ -53,6 +55,43 @@ export function playItem(item, opts) {
     return;
   }
   router.push(PlayerScreen(item, opts || {}));
+}
+
+// Settings → Story → Recap of the season before: the season before `season`, as a YouTube
+// recap video ("<show> season N recap"). Up to three matches to pick from.
+export async function recapBefore(season) {
+  const n = season.index - 1;
+  const show = season.parentTitle || '';
+  if (!hasKey()) { askYouTubeKey(() => recapBefore(season)); return; }
+  const title = 'Recap of season ' + n;
+  let list;
+  try {
+    list = await findRecaps(show, n);
+  } catch (e) {
+    error('YouTube search failed', e);
+    const bad = e.status === 400 || e.status === 403;
+    showMenu({ title, subtitle: bad ? 'YouTube said: ' + e.message : 'YouTube couldn’t be reached.', items: [
+      bad ? { icon: icons.gear, label: 'Change the YouTube key…', run: () => askYouTubeKey(() => recapBefore(season)) } : { icon: icons.restart, label: 'Try again', run: () => recapBefore(season) },
+    ] });
+    return;
+  }
+  if (!list.length) {
+    showMenu({ title, subtitle: show + '  ·  no recap found on YouTube', items: [{ icon: icons.close, label: 'OK', run: () => {} }] });
+    return;
+  }
+  const mins = s => (s ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : '');
+  // Channel and length only: YouTube titles are too long for a menu row.
+  showMenu({ title, subtitle: show + '  ·  from YouTube', items: list.map(v => ({
+    icon: icons.play, label: [v.official ? 'Official' : '', v.channel, mins(v.seconds)].filter(Boolean).join('  ·  '),
+    run: () => playYouTube(v.id, v.title),
+  })) });
+}
+
+export async function askYouTubeKey(then) {
+  const key = await showPrompt({ title: 'YouTube API key (Google Cloud → YouTube Data API v3 → Credentials)', value: pref('youtubeKey') || '' });
+  if (key == null) return;
+  setPref('youtubeKey', key.trim());
+  if (key.trim() && then) then();
 }
 
 // OK on an episode tile (Settings → Home → Episode action): play it, or open
@@ -643,6 +682,7 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
     nav.push({ icon: icons.play, label: 'Play ' + what, run: () => playEpisodes(item) });
     nav.push({ icon: icons.shuffle, label: 'Shuffle ' + (item.type === 'show' ? 'show' : 'season'), run: () => playEpisodes(item, { random: true }) });
   }
+  if (item.type === 'season' && item.index > 1 && pref('recapButton')) nav.push({ icon: icons.playRect, label: 'Recap of season ' + (item.index - 1), run: () => recapBefore(item) });
   if (item.type === 'episode' || item.type === 'season') {
     const show = item.type === 'episode' ? item.grandparentRatingKey : item.parentRatingKey;
     const title = item.type === 'episode' ? item.grandparentTitle : item.parentTitle;
