@@ -40,6 +40,7 @@ function fromHubs(source, hubs) {
   const out = [];
   const seen = new Set();
   const add = m => {
+    if (m.seerr || m.remote || m.missing) return; // not on the server (the Requests row): nothing to play
     const k = keyOf(m);
     if (out.length < SIZE && !seen.has(k)) { seen.add(k); out.push(m); }
   };
