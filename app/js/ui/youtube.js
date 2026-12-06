@@ -8,7 +8,7 @@
 // YouTube's postMessage API: OK / play-pause to pause, left/right (or
 // rewind/fast-forward) to skip 10 s, Back to close. The frame never takes
 // focus, so keys always reach Velox.
-import { h } from '../util/dom.js';
+import { h, toggleClass } from '../util/dom.js';
 import * as router from '../router.js';
 import { isTizen } from '../platform/tizen.js';
 import { wake } from './screensaver.js';
@@ -64,7 +64,7 @@ const clock = s => {
 
 // Starts muted (Chrome always lets a muted video start), then turns the sound
 // on; if Chrome keeps it muted, the bar says so and OK turns it on.
-function openEmbedded(id, title, page) {
+function openEmbedded(id, title, page, cc) {
   stopTheme(true); // the season page stays up underneath: its theme would play over the recap
   let time = 0, duration = 0, state = -1, hideTimer = 0, ended = 0, muted = true, heard = false, soundTried = false, checking = 0;
   const el = h('div', 'yt-overlay', document.body);
@@ -73,7 +73,10 @@ function openEmbedded(id, title, page) {
   // the TV lets it start with sound (and a muted start picks a lower quality).
   muted = !isTizen;
   const origin = page.slice(0, page.indexOf('/', 8));
-  frame.src = page + '?v=' + encodeURIComponent(id) + (muted ? '&mute=1' : '');
+  frame.src = page + '?v=' + encodeURIComponent(id) + (muted ? '&mute=1' : '') + (cc ? '&cc=' + encodeURIComponent(cc) : '');
+  // Covers what YouTube draws over the picture: its title bar while it starts,
+  // and title, share and More videos while paused.
+  h('div', 'yt-cover', el);
   frame.allow = 'autoplay; encrypted-media';
   frame.tabIndex = -1;
   frame.setAttribute('frameborder', '0');
@@ -86,11 +89,19 @@ function openEmbedded(id, title, page) {
   const row = h('div', 'yt-row', bar);
   const stateEl = h('span', 'yt-state', row);
   const timeEl = h('span', 'yt-time', row);
-  h('span', 'yt-keys', row).textContent = 'OK pause  ·  ◀ ▶ 10 s  ·  Back close';
+  const keysEl = h('span', 'yt-keys', row);
 
+  let startedAt = 0, coverTimer = 0;
+  const cover = () => {
+    toggleClass(el, 'yt-paused', state === 2 || state === 0);
+    toggleClass(el, 'yt-starting', state !== 2 && (state !== 1 || Date.now() - startedAt < 4000));
+  };
   const draw = () => {
+    if (state === 1 && !startedAt) { startedAt = Date.now(); coverTimer = setTimeout(cover, 4100); }
+    cover();
     fill.style.width = duration ? Math.min(100, time / duration * 100) + '%' : '0';
     timeEl.textContent = duration ? clock(time) + ' / ' + clock(duration) : '';
+    keysEl.textContent = (state === 2 ? 'OK play' : 'OK pause') + '  ·  ◀ ▶ 10 s  ·  Back close';
     stateEl.textContent = state === 2 ? 'Paused' : state === 3 || state === -1 ? 'Loading…' : state === 0 ? 'Ended' : muted && soundTried ? 'Sound off · OK for sound' : '';
   };
   const show = (keep) => {
@@ -148,6 +159,7 @@ function openEmbedded(id, title, page) {
     clearInterval(listening);
     clearTimeout(hideTimer);
     clearTimeout(ended);
+    clearTimeout(coverTimer);
     window.removeEventListener('message', onMessage);
     router.setModal(null);
     if (el.parentNode) el.parentNode.removeChild(el);
@@ -176,13 +188,14 @@ function openEmbedded(id, title, page) {
   show(true);
 }
 
-export async function playYouTube(id, title) {
+// cc: the caption language to ask for (plex/recap.js captionsFor), or none.
+export async function playYouTube(id, title, { cc = '' } = {}) {
   if (!isTizen) {
     // Called within OK's key press, so Chrome allows the new tab.
     const tab = window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(id), '_blank');
     if (tab) { stopTheme(true); return; }
     warn('YouTube tab blocked, playing here');
-    openEmbedded(id, title, new URL('yt.html', location.href).href);
+    openEmbedded(id, title, new URL('yt.html', location.href).href, cc);
     return;
   }
   try {
@@ -192,5 +205,5 @@ export async function playYouTube(id, title) {
     openInApp(id).catch(x => warn('YouTube app failed', x && (x.message || x.name)));
     return;
   }
-  openEmbedded(id, title, LOCAL_PAGE);
+  openEmbedded(id, title, LOCAL_PAGE, cc);
 }

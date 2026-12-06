@@ -152,6 +152,31 @@ are the app's own code, rendered in headless Chrome.</sub>
   for, the Watchlist, Explore, a person's filmography) open a page as Seerr has them:
   poster, backdrop, tagline, ratings, each season's state, and Request.
 
+### Season recaps (YouTube)
+
+- **Recap…** in a show's menu (hold OK, or ⋯ on its page): pick any aired season, even
+  one that isn't in your library, and get up to three YouTube recaps of it. A season's
+  menu has **Recap of season N** for the season before.
+- **The official recap first:** videos from the streaming service's or the show's own
+  channel (Netflix, Prime Video, Apple TV, HBO…) come first and are marked Official;
+  CC marks recaps with written captions.
+- **Plays inside Velox** with YouTube's controls hidden: OK pauses, ◀ ▶ skip 10 s, Back
+  closes, and it closes by itself at the end, before YouTube's suggestions.
+- **Subtitles** in your language, else English; written captions before YouTube's
+  automatic ones (Settings → Title pages → Recaps).
+- **Needs a free YouTube API key**, entered once in Settings → Title pages → Recaps (or
+  when you first pick a recap):
+  1. Go to [console.cloud.google.com](https://console.cloud.google.com/) and create a
+     project (any name).
+  2. APIs & Services → Library → **YouTube Data API v3** → Enable.
+  3. APIs & Services → Credentials → Create credentials → **API key**.
+  4. Optional but wise: edit the key and, under API restrictions, allow only the
+     YouTube Data API v3.
+
+  The key's free quota is 10,000 units a day: a search costs 100 (each season is searched
+  once a week), and with a subtitle language other than English the first play of a
+  recap costs 50 more. The key stays on the TV.
+
 ### Detail pages
 
 - **Ratings** from Rotten Tomatoes, IMDb and TMDB, in colour or grey.
@@ -363,7 +388,7 @@ go.
 | Arrows / OK | Move around / select |
 | ▲ from the top row of a library | The tabs, then Shuffle, Unwatched, Sort, Filter, List |
 | Play/Pause | Play whatever is focused, or pause and resume |
-| Hold OK on a tile | Item menu: resume or restart, mark watched or unwatched (also whole seasons and shows), rate, fix match, file info, add to Watchlist, remove from Continue Watching, Request… (Seerr) |
+| Hold OK on a tile | Item menu: resume or restart, mark watched or unwatched (also whole seasons and shows), rate, fix match, file info, add to Watchlist, remove from Continue Watching, Request… (Seerr), Recap… (YouTube) |
 | Hold an arrow | After a second, rows move five tiles at a time and library grids three rows |
 | Back | Go back (while watching, the first press hides the controls) |
 | ▲ at the top of a page two or more pages in | Home and Settings buttons (◀▶ between them): Home jumps straight there from however deep you are, Settings opens over the page; ▼ or Back dismisses them |
@@ -409,7 +434,7 @@ app/            the whole TV app; deploy.sh copies it to build/app and packages 
   js/plex/      plex.tv sign-in and Home users, Plex Media Server API, Plex Discover (people, Explore), Seerr and Sonarr
   js/platform/  Tizen keys and device info, AVPlay / <video> player, home-bar tiles
   js/util/      preferences, interface size, formatting, streaming quality, storage
-  service/      background service that hands the home-bar tiles to the TV
+  service/      background services: the home-bar tiles, and the YouTube recap page on 127.0.0.1
 scripts/        setup.sh (Tizen Studio, optional) and deploy.sh (build, bundle, install)
 tools/          dev server, TV eval, network remote; browser/ drives a desktop Chrome
 ```
@@ -445,6 +470,11 @@ modules directly with `<link rel="modulepreload">`.
   app runs from `file://`, so every call to Seerr is cross-site. After `/auth/plex` says
   who's asking, calls carry Seerr's API key and `X-API-User` with that person's id.
   The TV's web runtime lets the app call Seerr and Sonarr without CORS headers.
+- YouTube's embedded player won't play in a page from `file://` (error 153: it wants a
+  website to name). The app's second service serves `yt.html` on `127.0.0.1` and the
+  app shows that page, which holds the player and passes YouTube's postMessage API
+  through. The player fills the screen, since YouTube draws captions at its bottom edge;
+  the app covers YouTube's title bar and "More videos" itself while they show.
 - The home-bar service on Tizen 10 has `fetch` and Node's `fs`, so it keeps a recipe
   (server, token, each row's Plex key) and refreshes the tiles by itself; on Tizen 6
   it most likely has neither and only passes on what the app sends.

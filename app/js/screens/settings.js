@@ -202,10 +202,14 @@ export function SettingsScreen() {
       { heading: 'Story' },
       tip(toggleRow('Original title', 'originalTitle'), 'A movie\'s or show\'s name in its own language under its title, when the server has one that differs.'),
       tip(toggleRow('Hide unwatched summaries', 'hideSpoilers'), 'Hide the story of episodes you haven\'t seen, against spoilers.'),
-      tip(toggleRow('Recap of the season before', 'recapButton'), 'In a season\'s menu (hold OK; season 2 on): a YouTube recap of the season before, to pick from up to three.'),
-      ...(pref('recapButton') ? [tip({ label: 'YouTube API key', value: pref('youtubeKey') ? 'Set' : 'Not set', run: async () => { const k = await showPrompt({ title: 'YouTube API key', value: pref('youtubeKey') || '' }); if (k != null) { setPref('youtubeKey', k.trim()); build(); } } },
-        'Finding recaps needs a free key: Google Cloud → enable YouTube Data API v3 → Credentials → API key.')] : []),
       tip(toggleRow('Missing seasons and episodes', 'showMissing'), 'Seasons and episodes that have aired but aren\'t in your library, greyed in their places.'),
+      { heading: 'Recaps' },
+      tip(toggleRow('Recaps', 'recapButton'), 'YouTube recaps of a season, to pick from up to three. A show\'s menu (hold OK, or ⋯ on its page): Recap… of any season, even one you don\'t have. A season\'s menu: Recap of the season before.'),
+      ...(pref('recapButton') ? [tip({ label: 'YouTube API key', value: pref('youtubeKey') ? 'Set' : 'Not set', run: async () => { const k = await showPrompt({ title: 'YouTube API key', value: pref('youtubeKey') || '' }); if (k != null) { setPref('youtubeKey', k.trim()); build(); } } },
+        'Finding recaps needs a free key: Google Cloud → enable YouTube Data API v3 → Credentials → API key.'),
+        tip(toggleRow('Subtitles', 'recapSubs'), 'YouTube\'s captions on recaps: written ones when the recap has them (CC in the list), else YouTube\'s automatic ones.'),
+        tip({ label: 'Subtitle language', value: pref('recapSubLanguage') ? languageName(pref('recapSubLanguage')) : 'As Velox (' + languageName(pref('preferredLanguage')) + ')', run: pickRecapLanguage },
+          'English when a recap has no captions in this language.')] : []),
       { heading: 'People and sound' },
       tip({ label: 'Cast photos', value: pref('castShape') === 'rounded' ? 'Rounded squares' : 'Circles',
         run: () => { setPref('castShape', pref('castShape') === 'rounded' ? 'round' : 'rounded'); build(); } }, 'The shape of cast and crew photos.'),
@@ -278,7 +282,7 @@ export function SettingsScreen() {
     'Intro and credits marks': icons.marks, 'Up next': icons.upNext, 'When paused': icons.pauseRect,
     'Start and top bar': icons.menubar, Rows: icons.rowsIcon, Carousel: icons.stack, 'Pressing OK': icons.hand,
     'The TV\'s home bar': icons.tv, 'Opening and layout': icons.grid3, Watched: icons.eye,
-    'Ratings and awards': icons.star, Story: icons.book, 'People and sound': icons.people,
+    'Ratings and awards': icons.star, Story: icons.book, Recaps: icons.playRect, 'People and sound': icons.people,
     Theme: icons.palette, 'Size and text': icons.textSize, Focus: icons.scope, 'Posters and badges': icons.picture,
     'Starting up': icons.sparkles,
   };
@@ -629,6 +633,14 @@ export function SettingsScreen() {
           : 'Subtitles for titles in ' + lib.title + ' you haven\'t picked them for yourself.'));
     });
     return rows;
+  }
+  function pickRecapLanguage() {
+    const now = pref('recapSubLanguage') || '';
+    showMenu({
+      title: 'Recap subtitle language', subtitle: 'English when a recap hasn\'t it',
+      items: [{ label: 'As Velox (' + languageName(pref('preferredLanguage')) + ')', on: !now, run: () => { setPref('recapSubLanguage', ''); build(); } }]
+        .concat(LANGUAGES.map(([code, name]) => ({ label: name, on: code === now, run: () => { setPref('recapSubLanguage', code); build(); } }))),
+    });
   }
   function pickLanguage() {
     const now = pref('preferredLanguage');

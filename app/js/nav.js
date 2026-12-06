@@ -21,14 +21,14 @@ import { pref, setPref, shuffleShows, hidesWatched, isWatched } from './util/pre
 import * as icons from './ui/icons.js';
 import { showFileInfo } from './ui/fileinfo.js';
 import { showFixMatch } from './ui/fixmatch.js';
-import { discoverId, onWatchlist, setWatchlisted, watchlist, exploreHubs } from './plex/discover.js';
+import { discoverId, onWatchlist, setWatchlisted, watchlist, exploreHubs, listed as discoverSeasons } from './plex/discover.js';
 import { shelfFor, pinShelf, unpinShelf, forgetShelf, setShelfOnHome, renameShelf, inBar, onHome } from './util/shelves.js';
 import { showPrompt } from './ui/menu.js';
 import { editSmartCollection } from './ui/smartedit.js';
 import { enabled as seerrEnabled } from './plex/seerr.js';
 import { openRequest } from './ui/request.js';
 import { RequestTitleScreen } from './screens/requesttitle.js';
-import { findRecaps, hasKey } from './plex/recap.js';
+import { findRecaps, hasKey, captionsFor } from './plex/recap.js';
 import { playYouTube } from './ui/youtube.js';
 
 const SHUFFLE_SIZE = 40;
@@ -57,12 +57,15 @@ export function playItem(item, opts) {
   router.push(PlayerScreen(item, opts || {}));
 }
 
-// Settings → Story → Recap of the season before: the season before `season`, as a YouTube
-// recap video ("<show> season N recap"). Up to three matches to pick from.
-export async function recapBefore(season) {
-  const n = season.index - 1;
-  const show = season.parentTitle || '';
-  if (!hasKey()) { askYouTubeKey(() => recapBefore(season)); return; }
+// Settings → Title pages → Recaps: a season's menu has the season before as a
+// YouTube recap video ("<show> season N recap"); a show's menu picks any season.
+export function recapBefore(season) {
+  return recapSeason(season.parentTitle || '', season.index - 1);
+}
+
+// Up to three recap videos of season n to pick from.
+export async function recapSeason(show, n) {
+  if (!hasKey()) { askYouTubeKey(() => recapSeason(show, n)); return; }
   const title = 'Recap of season ' + n;
   let list;
   try {
@@ -71,7 +74,7 @@ export async function recapBefore(season) {
     error('YouTube search failed', e);
     const bad = e.status === 400 || e.status === 403;
     showMenu({ title, subtitle: bad ? 'YouTube said: ' + e.message : 'YouTube couldn’t be reached.', items: [
-      bad ? { icon: icons.gear, label: 'Change the YouTube key…', run: () => askYouTubeKey(() => recapBefore(season)) } : { icon: icons.restart, label: 'Try again', run: () => recapBefore(season) },
+      bad ? { icon: icons.gear, label: 'Change the YouTube key…', run: () => askYouTubeKey(() => recapSeason(show, n)) } : { icon: icons.restart, label: 'Try again', run: () => recapSeason(show, n) },
     ] });
     return;
   }
@@ -80,11 +83,43 @@ export async function recapBefore(season) {
     return;
   }
   const mins = s => (s ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : '');
-  // Channel and length only: YouTube titles are too long for a menu row.
+  // Channel and length only: YouTube titles are too long for a menu row. CC:
+  // written captions (YouTube's automatic ones don't count).
+  const play = async v => playYouTube(v.id, v.title, { cc: pref('recapSubs') ? await captionsFor(v.id) : '' });
   showMenu({ title, subtitle: show + '  ·  from YouTube', items: list.map(v => ({
-    icon: icons.play, label: [v.official ? 'Official' : '', v.channel, mins(v.seconds)].filter(Boolean).join('  ·  '),
-    run: () => playYouTube(v.id, v.title),
+    icon: icons.play, label: [v.official ? 'Official' : '', v.channel, mins(v.seconds), v.captions ? 'CC' : ''].filter(Boolean).join('  ·  '),
+    run: () => play(v),
   })) });
+}
+
+// A show's Recap…: every aired season, the library's and those it hasn't
+// (from Discover, as missing seasons are), to pick one to recap. Focus starts
+// on the season before the first one not yet watched.
+export async function recapPicker(show) {
+  const [have, all] = await Promise.all([
+    session.server.children(show.ratingKey).catch(() => []),
+    discoverSeasons(show).catch(() => []),
+  ]);
+  const year = new Date().getFullYear();
+  const byNumber = {};
+  have.forEach(s => { if (s.index > 0) byNumber[s.index] = s; });
+  all.forEach(s => { if (s.type === 'season' && s.index > 0 && !byNumber[s.index] && (s.year || 9999) <= year && s.leafCount !== 0) byNumber[s.index] = s; });
+  const seasons = Object.keys(byNumber).map(Number).sort((a, b) => a - b).map(i => byNumber[i]);
+  const yearOf = {}; // the library's seasons have no year; Discover's do
+  all.forEach(s => { if (s.type === 'season' && s.year) yearOf[s.index] = s.year; });
+  if (!seasons.length) {
+    showMenu({ title: 'Recap', subtitle: show.title + '  ·  no seasons found', items: [{ icon: icons.close, label: 'OK', run: () => {} }] });
+    return;
+  }
+  const next = have.filter(s => s.index > 0 && s.leafCount && (s.viewedLeafCount || 0) < s.leafCount).sort((a, b) => a.index - b.index)[0];
+  const at = next ? seasons.findIndex(s => s.index === next.index) - 1 : seasons.length - 1;
+  showMenu({
+    title: 'Recap of season…', subtitle: show.title, focus: Math.max(0, at),
+    items: seasons.map(s => {
+      const y = yearOf[s.index] || s.year;
+      return { icon: icons.playRect, label: 'Season ' + s.index + (y ? '  ·  ' + y : ''), run: () => recapSeason(show.title, s.index) };
+    }),
+  });
 }
 
 export async function askYouTubeKey(then) {
@@ -682,6 +717,7 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
     nav.push({ icon: icons.play, label: 'Play ' + what, run: () => playEpisodes(item) });
     nav.push({ icon: icons.shuffle, label: 'Shuffle ' + (item.type === 'show' ? 'show' : 'season'), run: () => playEpisodes(item, { random: true }) });
   }
+  if (item.type === 'show' && pref('recapButton')) nav.push({ icon: icons.playRect, label: 'Recap…', run: () => recapPicker(item) });
   if (item.type === 'season' && item.index > 1 && pref('recapButton')) nav.push({ icon: icons.playRect, label: 'Recap of season ' + (item.index - 1), run: () => recapBefore(item) });
   if (item.type === 'episode' || item.type === 'season') {
     const show = item.type === 'episode' ? item.grandparentRatingKey : item.parentRatingKey;

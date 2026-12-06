@@ -6,7 +6,7 @@
   127.0.0.1 (service/youtube.js) and Velox shows it. The page holds the player
   and passes messages both ways, so Velox drives the player with YouTube's
   postMessage API as if it held it itself.
-  yt.html?v=<video id>[&mute=1]
+  yt.html?v=<video id>[&mute=1][&cc=<two-letter language: captions on>]
 -->
 <html lang="en">
 <head>
@@ -15,10 +15,10 @@
 <title>Velox · YouTube</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  /* Taller than the screen: the 16:9 picture still fills it exactly, while
-     what YouTube draws along the player's edges (title bar, share, More
-     videos, the logo) falls outside it. */
-  iframe { position: absolute; left: 0; top: -22vh; width: 100%; height: 144vh; border: 0; }
+  /* The whole screen: YouTube's captions sit at the player's bottom edge, so
+     the player can't be cropped. Velox covers YouTube's title bar and More
+     videos itself while they show (js/ui/youtube.js). */
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 </style>
 </head>
 <body>
@@ -29,7 +29,9 @@
   var f = document.createElement('iframe');
   f.allow = 'autoplay; encrypted-media';
   f.src = yt + '/embed/' + id + '?autoplay=1&controls=0&disablekb=1&fs=0&rel=0&iv_load_policy=3&playsinline=1&enablejsapi=1'
-    + (q.get('mute') === '1' ? '&mute=1' : '') + '&origin=' + encodeURIComponent(location.origin);
+    + (q.get('mute') === '1' ? '&mute=1' : '')
+    + (q.get('cc') ? '&cc_load_policy=1&cc_lang_pref=' + encodeURIComponent(q.get('cc')) + '&hl=' + encodeURIComponent(q.get('cc')) : '')
+    + '&origin=' + encodeURIComponent(location.origin);
   document.body.appendChild(f);
   window.addEventListener('message', function (e) {
     if (e.source === f.contentWindow) { if (parent !== window) parent.postMessage(e.data, '*'); }
