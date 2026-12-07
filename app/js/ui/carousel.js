@@ -4,8 +4,10 @@
 // refreshes often, and a carousel that reshuffles under you isn't a carousel).
 // Surprise me picks one of the others each time the app starts; Theme of the
 // day picks a genre per day.
-import { onUserChange } from '../session.js';
+import { onUserChange, serverOf } from '../session.js';
 import { error } from '../util/log.js';
+import { pref } from '../util/prefs.js';
+import * as store from '../util/store.js';
 
 export const CAROUSEL_SOURCES = {
   mixed: 'Mixed', continue: 'Continue Watching', recent: 'Recently added',
@@ -20,6 +22,47 @@ onUserChange(() => picked.clear());
 
 const isContinue = hb => /continue|ondeck/i.test(hb.hubIdentifier);
 const keyOf = m => m.grandparentRatingKey || m.ratingKey;
+
+// Settings → Home → Carousel: Minimum score (the audience's, out of 10) and
+// Released within; titles marked Not interested (hold OK on a slide) stay out.
+// Continue Watching is yours and isn't filtered. Episodes go by their own
+// air date and have no score to go by.
+export const MIN_SCORES = { 0: 'Any', 6: '6 and up', 7: '7 and up', 8: '8 and up' };
+export const RELEASED = { '': 'Any time', '-90d': '3 months', '-180d': '6 months', '-1y': 'A year', '-2y': '2 years' };
+const DAYS = { '-90d': 90, '-180d': 180, '-1y': 365, '-2y': 730 };
+const HIDDEN = 'carouselHidden';
+const MAX_HIDDEN = 500;
+const hiddenKey = m => { const s = serverOf(m); return (s ? s.id : '') + '/' + keyOf(m); };
+const hidden = () => new Set(store.get(HIDDEN, []));
+
+export function notInterested(m) {
+  const list = store.get(HIDDEN, []).filter(k => k !== hiddenKey(m));
+  list.push(hiddenKey(m));
+  store.set(HIDDEN, list.slice(-MAX_HIDDEN));
+}
+export const hiddenCount = () => store.get(HIDDEN, []).length;
+export const clearHidden = () => store.set(HIDDEN, undefined);
+
+// The filters as the server's query, for the picks it's asked for.
+function serverQuery() {
+  const q = {};
+  if (+pref('carouselMinScore')) q['audienceRating>>'] = String(pref('carouselMinScore'));
+  if (DAYS[pref('carouselReleased')]) q['originallyAvailableAt>>'] = pref('carouselReleased');
+  return q;
+}
+const filterSig = () => (+pref('carouselMinScore') || 0) + '|' + (pref('carouselReleased') || '');
+
+function passes(m, gone) {
+  if (gone.has(hiddenKey(m))) return false;
+  const min = +pref('carouselMinScore') || 0;
+  if (min && m.type !== 'episode' && m.audienceRating != null && m.audienceRating < min) return false;
+  const days = DAYS[pref('carouselReleased')];
+  if (days) {
+    const d = m.originallyAvailableAt ? Date.parse(m.originallyAvailableAt) : m.year ? Date.UTC(m.year, 11, 31) : NaN;
+    if (!isNaN(d) && d < Date.now() - days * 86400000) return false;
+  }
+  return true;
+}
 
 function shuffle(list) {
   const a = list.slice();
@@ -39,19 +82,23 @@ function unique(list) {
 function fromHubs(source, hubs) {
   const out = [];
   const seen = new Set();
-  const add = m => {
+  const gone = hidden();
+  const add = (m, mine) => {
     if (m.seerr || m.remote || m.missing) return; // not on the server (the Requests row): nothing to play
+    if (!mine && !passes(m, gone)) return;
     const k = keyOf(m);
     if (out.length < SIZE && !seen.has(k)) { seen.add(k); out.push(m); }
   };
   const cw = hubs.filter(isContinue);
   const rest = hubs.filter(hb => !isContinue(hb));
-  if (source === 'continue') cw.forEach(hb => hb.Metadata.forEach(add));
+  if (source === 'continue') cw.forEach(hb => hb.Metadata.forEach(m => add(m, true)));
   else {
     // Mixed: up to three from Continue Watching first. Both: then the newest
     // from the other rows, taken in turn.
-    if (source === 'mixed') cw.forEach(hb => hb.Metadata.slice(0, 3).forEach(add));
-    for (let i = 0; out.length < SIZE && i < SIZE; i++) rest.forEach(hb => { if (hb.Metadata[i]) add(hb.Metadata[i]); });
+    if (source === 'mixed') cw.forEach(hb => hb.Metadata.slice(0, 3).forEach(m => add(m, true)));
+    // Deeper into the rows when the filters leave few.
+    const depth = Math.max(0, ...rest.map(hb => hb.Metadata.length));
+    for (let i = 0; out.length < SIZE && i < depth; i++) rest.forEach(hb => { if (hb.Metadata[i]) add(hb.Metadata[i]); });
   }
   return out;
 }
@@ -60,8 +107,9 @@ const TYPES = { movie: 1, show: 2, episode: 4 };
 
 async function random(server, sections, kind, { sort = 'random', size = SIZE, query = null } = {}) {
   const want = kind === 'movie' ? 'movie' : 'show';
+  const q = Object.assign({}, kind === 'episode' ? { 'originallyAvailableAt>>': serverQuery()['originallyAvailableAt>>'] } : serverQuery(), query || {});
   const lists = await Promise.all(sections.filter(s => s.type === want).map(s =>
-    server.items(s.key, 0, size, { sort, type: TYPES[kind], unwatched: true, query, summary: true })
+    server.items(s.key, 0, size, { sort, type: TYPES[kind], unwatched: true, query: q, summary: true })
       .then(r => r.items, () => [])));
   return [].concat.apply([], lists);
 }
@@ -85,7 +133,7 @@ async function genreTheme(server, sections) {
   for (let t = 0; t < Math.min(6, names.length); t++) {
     const name = names[(day * 7 + t) % names.length];
     const lists = await Promise.all(byName.get(name).map(g =>
-      server.items(g.section.key, 0, SIZE, { sort: 'random', type: g.section.type === 'show' ? 2 : 1, unwatched: true, query: { genre: g.key }, summary: true })
+      server.items(g.section.key, 0, SIZE, { sort: 'random', type: g.section.type === 'show' ? 2 : 1, unwatched: true, query: Object.assign(serverQuery(), { genre: g.key }), summary: true })
         .then(r => r.items, () => [])));
     const items = shuffle([].concat.apply([], lists)).slice(0, SIZE);
     if (items.length >= 3) return { items, label: name + ' night' };
@@ -136,7 +184,7 @@ export function pickCarousel(pref, { hubs, sections, server }, later) {
     // Nothing to continue: the newest instead of an empty carousel.
     return { items: items.length ? items : fromHubs('recent', hubs), label: '' };
   }
-  const key = source + '|' + server.id;
+  const key = source + '|' + server.id + '|' + filterSig();
   let p = picked.get(key);
   if (!p) {
     p = fetchSource(source, server, sections || []).then(r => {
@@ -150,7 +198,9 @@ export function pickCarousel(pref, { hubs, sections, server }, later) {
     });
     picked.set(key, p);
   }
-  if (p.done) return p.done.items.length ? p.done : { items: fromHubs('mixed', hubs), label: '' };
-  p.then(r => later(r.items.length ? r : { items: fromHubs('mixed', hubs), label: '' }));
+  // Not interested since it was picked: out at once.
+  const kept = r => { const gone = hidden(); return Object.assign({}, r, { items: r.items.filter(m => !gone.has(hiddenKey(m))) }); };
+  if (p.done) { const r = kept(p.done); return r.items.length ? r : { items: fromHubs('mixed', hubs), label: '' }; }
+  p.then(r0 => { const r = kept(r0); later(r.items.length ? r : { items: fromHubs('mixed', hubs), label: '' }); });
   return null;
 }

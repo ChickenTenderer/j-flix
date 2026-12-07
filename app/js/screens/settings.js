@@ -23,7 +23,7 @@ import { showMenu, showPrompt } from '../ui/menu.js';
 import { UI_SIZES } from '../util/screen.js';
 import { showScreensaver } from '../ui/screensaver.js';
 import { FOCUS_STYLES } from '../ui/focusfx.js';
-import { CAROUSEL_SOURCES } from '../ui/carousel.js';
+import { CAROUSEL_SOURCES, MIN_SCORES, RELEASED, hiddenCount, clearHidden } from '../ui/carousel.js';
 import { shelves, barShelves, homeRows, setHomeRows, arrangeHubs, withShelfRows, setShelfOnHome, moveShelf, unpinShelf } from '../util/shelves.js';
 import * as icons from '../ui/icons.js';
 import { SUB_SIZES, SUB_COLOURS, SUB_POSITIONS, SUB_BACKS, SUB_BACK_CLASS, SUB_FONTS, SUB_WEIGHTS, loadSubStyle, saveSubStyle } from '../player/substyle.js';
@@ -167,7 +167,12 @@ export function SettingsScreen() {
       { heading: 'Carousel' },
       tip(toggleRow('Trailers on Home', 'homeTrailers'), 'Once the focus rests on a film or show, its trailer plays without sound in place of the backdrop, on Home and Recommended.'),
       tip(toggleRow('Featured carousel', 'heroCarousel'), 'Large featured titles at the top of Home.'),
-      ...(pref('heroCarousel') ? [tip(cycleRow('Carousel shows', 'carouselSource', CAROUSEL_SOURCES), 'Where the featured titles come from.')] : []),
+      ...(pref('heroCarousel') ? [tip(cycleRow('Carousel shows', 'carouselSource', CAROUSEL_SOURCES), 'Where the featured titles come from.'),
+        tip(cycleRow('Minimum score', 'carouselMinScore', MIN_SCORES),
+          'Only titles the audience rated this high (out of 10). Continue Watching is always in.'),
+        tip(cycleRow('Released within', 'carouselReleased', RELEASED), 'Only titles released (or episodes aired) this recently. Continue Watching is always in.'),
+        tip({ label: 'Not interested', value: hiddenCount() ? hiddenCount() + (hiddenCount() === 1 ? ' title hidden · OK shows it again' : ' titles hidden · OK shows them again') : 'None hidden',
+          run: () => { clearHidden(); build(); } }, 'Titles you marked Not interested (hold OK on a carousel slide) stay out of the carousel.')] : []),
       { heading: 'Pressing OK' },
       tip({ label: 'Continue Watching', value: ACTIONS[pref('continueWatching')] || ACTIONS.page,
         run: () => { setPref('continueWatching', pref('continueWatching') === 'play' ? 'page' : 'play'); build(); } },

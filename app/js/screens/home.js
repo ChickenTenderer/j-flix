@@ -2,7 +2,7 @@
 // The last hub payload is cached so a cold start paints instantly.
 import { h, setText, setTransform, toggleClass, fitText } from '../util/dom.js';
 import { Row } from '../ui/row.js';
-import { pickCarousel } from '../ui/carousel.js';
+import { pickCarousel, notInterested } from '../ui/carousel.js';
 import { addClock } from '../ui/clock.js';
 import { showLogo } from '../ui/logo.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
@@ -575,7 +575,8 @@ export function HomeScreen() {
           case 'down': if (rows.length) setZone('rows'); return true;
           case 'enter': case 'play': case 'playpause': if (item) playItem(item, { offset: item.viewOffset || 0 }); return true;
           case 'info': if (item) openItem(item); return true;
-          case 'menu': if (item) itemMenu(item, { onChange: load }); return true;
+          // Hold OK: the item's menu, with Not interested first (out of the carousel for good).
+          case 'menu': if (item) itemMenu(item, { onChange: load, extra: [{ icon: icons.close, label: 'Not interested', run: () => { notInterested(item); load(); } }] }); return true;
         }
         return false;
       }

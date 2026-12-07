@@ -34,6 +34,8 @@ const DEFAULTS = {
   homeTrailers: false,   // Home and Recommended: the focused film's or show's trailer plays muted over its backdrop (ui/trailer.js)
   heroCarousel: true,    // Home: the hero rotates through featured items until you move into the rows
   carouselSource: 'mixed', // what it shows: ui/carousel.js CAROUSEL_SOURCES
+  carouselMinScore: 0,   // ...only titles the audience rated this high (out of 10; 0 any)
+  carouselReleased: '',  // ...only titles released within: '', '-90d', '-180d', '-1y' or '-2y' (ui/carousel.js RELEASED)
   episodeAction: 'page', // OK on an episode tile (outside Continue Watching): 'page' opens it, 'play' plays
   startupSection: 'home', // 'home' or a library section key to open at launch
   libraryView: 'grid',   // libraries: 'grid' or 'list' (each library can override with its toolbar button)
