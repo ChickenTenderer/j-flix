@@ -3,7 +3,7 @@
 import { h, setText, show, setTransform, toggleClass } from '../util/dom.js';
 import { load } from './images.js';
 import { serverOf, isShared } from '../session.js';
-import { serverColour } from '../plex/shared.js';
+import { serverColour, PEOPLE } from '../plex/shared.js';
 import { progress, episodeLabel, metaLine } from '../util/format.js';
 import { check, collection as collectionIcon } from './icons.js';
 import { pref, prefsVersion } from '../util/prefs.js';
@@ -209,13 +209,16 @@ export function fillTile(tile, item) {
   }
   toggleClass(tile.badge, 'done', badge === '✓');
 
-  // From a server someone shared with you: that server's colour, a dot in
-  // the bottom corner (above a progress bar).
+  // From a server someone shared with you: its people icon in its colour,
+  // bottom left (above a progress bar), on a dark disc.
   const colour = pref('serverDot') && !item.missing && item.type !== 'person' && isShared(item) ? serverColour(serverOf(item)) : '';
-  if (colour && !tile.owner) tile.owner = h('i', 'tile-owner', tile.frame);
+  if (colour && !tile.owner) {
+    tile.owner = h('i', 'tile-owner', tile.frame);
+    tile.owner.innerHTML = PEOPLE;
+  }
   if (tile.owner) {
     show(tile.owner, !!colour);
-    if (colour) tile.owner.style.background = colour;
+    if (colour) tile.owner.style.color = colour;
     toggleClass(tile.owner, 'over-bar', p > 0.01);
   }
 

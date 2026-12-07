@@ -317,13 +317,16 @@ html.no-glow .ring { box-shadow: none; } /* Settings → Border glow off */
   font: 700 19px/34px var(--body); white-space: nowrap;
 }
 .square-tiles .tile-ep { border-radius: 4px; }
-/* From a server shared with you: a dot in that server's colour, bottom left
-   (above a progress bar), ringed so it shows on light posters too. */
+/* From a server shared with you: its people icon in that server's colour,
+   bottom left (above a progress bar), on a dark disc so it shows on light
+   posters too. */
 .tile-owner {
-  position: absolute; left: 12px; bottom: 12px; width: 18px; height: 18px; border-radius: 50%;
-  box-shadow: 0 0 0 3px rgba(var(--bg-rgb), 0.85);
+  position: absolute; left: 10px; bottom: 10px; width: 34px; height: 34px; border-radius: 50%;
+  background: rgba(var(--bg-rgb), 0.8); display: flex; align-items: center; justify-content: center;
 }
-.tile-owner.over-bar { bottom: 28px; }
+.tile-owner svg { width: 20px; height: 20px; }
+.tile-owner.over-bar { bottom: 26px; }
+.owner-icon { display: flex; }
 .shared-lib .tile-owner { display: none; }
 /* Not in the library: greyed, with "Missing" in the bottom corner. */
 .tile-missing .tile-img { filter: grayscale(1); }
@@ -556,6 +559,7 @@ html.mono-ratings .rating-oscar svg { -webkit-filter: grayscale(1) brightness(1.
 .menu-row.focus { background: var(--cream); color: var(--bg); }
 .menu-end { margin-left: auto; padding-left: 24px; display: flex; }
 .menu-end svg { margin-right: 0; }
+.menu-end .owner-icon svg { width: 24px; height: 24px; }
 .menu-row.on::after { content: '✓'; margin-left: auto; color: var(--accent); }
 .menu-row.on.focus::after { color: var(--bg); }
 .menu-adjust::before { content: '◀'; order: 2; margin-left: auto; padding-right: 14px; font-size: 18px; opacity: 0.4; }
@@ -1049,7 +1053,8 @@ html.no-glow .whos-user.focus .whos-pic { box-shadow: 0 0 0 6px var(--accent); }
 /* The selected audio and subtitle tracks, with their icons. */
 .flag.flag-stream { border-color: rgba(var(--cream-rgb), 0.3); font-weight: 600; letter-spacing: 0; }
 .flag-stream svg { width: 20px; height: 20px; margin: 0 8px 0 0; vertical-align: -4px; }
-.flag-server svg { width: 22px; height: 22px; margin: 0 4px 0 -6px; }
+.flag-server .owner-icon { display: inline; }
+.flag-server svg { width: 20px; height: 20px; margin: 0 8px 0 0; }
 /* Settings → Poster corners: Square (the ring stays concentric: 4px + 8). */
 .square-tiles .tile-frame { border-radius: 4px; }
 .square-tiles .ring { border-radius: 12px; }

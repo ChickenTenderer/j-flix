@@ -303,8 +303,11 @@ export function serverColour(server) {
   return i < 0 ? '' : COLOURS[i % COLOURS.length];
 }
 
-// That colour as a menu icon, so the menus say which dot is whose.
-export const serverDot = server => '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" fill="' + serverColour(server) + '"/></svg>';
+// A shared server's people icon, filled with its colour: on posters, at the
+// end of menu rows and on a title page's chip, it says whose it is.
+export const PEOPLE = '<svg viewBox="0 0 24 24"><g fill="currentColor"><circle cx="9" cy="8" r="3.6"/><path d="M2.6 19.4c.6-3.6 3.1-5.8 6.4-5.8s5.8 2.2 6.4 5.8a.8.8 0 0 1-.8.9H3.4a.8.8 0 0 1-.8-.9z"/>'
+  + '<circle cx="16.6" cy="8.6" r="2.9"/><path d="M16.2 13.6c3 .1 5 2 5.4 5a.8.8 0 0 1-.8.9h-3.6c-.2-2.4-1-4.4-2.4-5.6.4-.2.9-.3 1.4-.3z"/></g></svg>';
+export const serverDot = server => '<span class="owner-icon" style="color:' + serverColour(server) + '">' + PEOPLE + '</span>';
 
 // A library's name with its owner when it's someone else's: "Film Club · friend".
 export function sectionLabel(section) {

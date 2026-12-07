@@ -978,8 +978,8 @@ export function SettingsScreen() {
         connectShared().then(() => { if (el.isConnected) build(); });
       } }, 'Show ' + (owner ? owner + '\u2019s' : 'this') + ' server beside yours: its titles on Home and in search, '
         + 'and its copy of a title as a version on that title\u2019s page. Off at first.');
-    }), [tip(toggleRow('Server colour dot', 'serverDot'),
-      'A small dot in the shared server\u2019s colour on the posters of its titles, and whose server it is on their pages, so you can tell them from yours.')]);
+    }), [tip(toggleRow('Shared server icon', 'serverDot'),
+      'A small people icon in the shared server\u2019s colour on the posters of its titles, and whose server it is on their pages, so you can tell them from yours.')]);
   }
 
   function toggleRow(label, key) {
