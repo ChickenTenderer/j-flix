@@ -146,7 +146,9 @@ export function slimHub(hub) {
     'viewCount', 'leafCount', 'viewedLeafCount', 'childCount', 'contentRating', 'audienceRating', 'summary',
     'rating', 'ratingImage', 'audienceRatingImage',
     'originallyAvailableAt', 'UltraBlurColors', 'grandparentRatingKey', 'parentRatingKey', 'Image', 'guid',
-    'librarySectionID', 'subtype', 'editionTitle', '$srv'];
+    'librarySectionID', 'subtype', 'editionTitle', '$srv',
+    // Home's airing rows (plex/airing.js): when, a premiere or finale, and episodes not in the library.
+    'airDate', 'airBadge', 'missing', 'upcoming', 'grandparentGuid', 'parentGuid', 'grandparentTheme', 'missingSeason'];
   return {
     hubIdentifier: hub.hubIdentifier, title: hub.title, type: hub.type, key: hub.key, more: hub.more, $srv: hub.$srv,
     Metadata: hub.Metadata.map(m => {

@@ -19,6 +19,7 @@ import * as icons from '../ui/icons.js';
 import { openItem, playItem, selectEpisode, openLibrary, openSearch, openSettings, openWatchlist, openExplore, openInsights, openHub, homeShuffle, itemMenu, removedFromContinueWatching, openShelf, openPlaylists, openAllCollections, openMergedLibrary } from '../nav.js';
 import { shelves, barShelves, arrangeHubs, withShelfRows, shelvesVersion, slimHub } from '../util/shelves.js';
 import { smartRows, EARLY } from '../plex/smartrows.js';
+import { airingRows } from '../plex/airing.js';
 import { homeRow as seerrRow, onRowChange as onSeerrRow, ROW_ID as SEERR_ROW } from '../plex/seerr.js';
 import { arrangeNav, topBarVersion } from '../util/topbar.js';
 import { error, log } from '../util/log.js';
@@ -429,7 +430,9 @@ export function HomeScreen() {
       // you watched after Continue Watching and the pinned rows, the moods and
       // film series at the end. Made in the background; Home loads again then.
       const smart = smartRows(server, sections, () => { if (!dead) load(); });
-      const early = smart.filter(hb => EARLY.indexOf(hb.hubIdentifier) >= 0);
+      // Recently aired and Airing soon (Settings → Home → Airing rows) come first of them.
+      const airing = airingRows(server, sections, () => { if (!dead) load(); });
+      const early = airing.concat(smart.filter(hb => EARLY.indexOf(hb.hubIdentifier) >= 0));
       const late = smart.filter(hb => EARLY.indexOf(hb.hubIdentifier) < 0);
       // Seerr's Requests row (Settings → Library → Requests) goes with them.
       const requests = seerrRow();
@@ -437,7 +440,7 @@ export function HomeScreen() {
         const shown = setHubs(arrangeHubs(withShelfRows(mergeHubs(hubs, list || []), shelfHubs.concat(early, requests ? [requests] : [])).concat(late)));
         const plain = shown.filter(hb => hb.hubIdentifier !== SEERR_ROW); // not cached: its tiles aren't Plex's
         // The TV's home bar opens titles on your own server only.
-        publishPreview(server, plain.map(hb => Object.assign({}, hb, { Metadata: hb.Metadata.filter(m => serverOf(m) === server) })));
+        publishPreview(server, plain.map(hb => Object.assign({}, hb, { Metadata: hb.Metadata.filter(m => serverOf(m) === server && !m.missing) })).filter(hb => hb.Metadata.length));
         store.set('homeCache', { server: server.id, sections, hubs: plain.map(slimHub) });
       };
       // Theirs not here yet: the last ones meanwhile, so Home keeps its rows

@@ -29,6 +29,7 @@ import * as icons from '../ui/icons.js';
 import { SUB_SIZES, SUB_COLOURS, SUB_POSITIONS, SUB_BACKS, SUB_BACK_CLASS, SUB_FONTS, SUB_WEIGHTS, loadSubStyle, saveSubStyle } from '../player/substyle.js';
 import { topBar, setTopBar, arrangeNav, NAV_ICONS, UNHIDEABLE } from '../util/topbar.js';
 import { smartRowList, EARLY } from '../plex/smartrows.js';
+import { airingRowList } from '../plex/airing.js';
 import * as seerr from '../plex/seerr.js';
 import { LANGUAGES, languageName, audioChoices, subtitleChoices, libraryRule, setLibraryRule } from '../player/tracks.js';
 
@@ -163,6 +164,7 @@ export function SettingsScreen() {
       tip({ label: 'Rows on Home', value: rowsLabel(), run: () => editRows() }, 'Order Home\'s rows, hide some, or add collections and playlists as rows.'),
       tip({ label: 'Velox rows', value: pref('smartRows') ? 'Top 10 this week, Because you watched, moods, film series' : 'Off',
         run: () => { setPref('smartRows', !pref('smartRows')); build(); } }, 'Velox\'s own rows: Top 10 this week, Because you watched, moods and film series.'),
+      tip(toggleRow('Airing rows', 'airingRows'), 'Recently aired and Airing soon: your shows\' episodes from the last two weeks and the next two, from Plex\'s catalogue, with premieres and finales marked. Ones not in your library yet are greyed.'),
       tip(refreshRow(), 'How often Home loads its rows again while it\'s showing.'),
       { heading: 'Carousel' },
       tip(toggleRow('Trailers on Home', 'homeTrailers'), 'Once the focus rests on a film or show, its trailer plays without sound in place of the backdrop, on Home and Recommended.'),
@@ -582,7 +584,8 @@ export function SettingsScreen() {
     const offRows = extraList.filter(x => !onRows.some(r => r.shelf.ratingKey === String(x.item.ratingKey)))
       .map(x => ({ hubIdentifier: 'shelf:' + x.item.ratingKey, title: x.item.title, note: x.note, item: x.item, off: true }));
     const smart = pref('smartRows') ? smartRowList(session.server) : [];
-    const early = smart.filter(x => EARLY.indexOf(x.hubIdentifier) >= 0);
+    const airing = pref('airingRows') ? airingRowList(session.server) : [];
+    const early = airing.concat(smart.filter(x => EARLY.indexOf(x.hubIdentifier) >= 0));
     const late = smart.filter(x => EARLY.indexOf(x.hubIdentifier) < 0);
     const list = arrangeHubs(withShelfRows(hubList, onRows.concat(early)).concat(late), { keepHidden: true }).concat(offRows);
     if (typeof focus === 'string') focus = Math.max(0, list.findIndex(x => x.hubIdentifier === focus));

@@ -48,6 +48,7 @@ const DEFAULTS = {
   rewindSubs: true,     // player: with subtitles off, a rewind shows them until it's back where it was
   allowDelete: false,   // the admin's item menu: Delete…, files and all (nav.js)
   smartRows: true,      // Home: Velox's own rows (plex/smartrows.js)
+  airingRows: true,     // Home: Recently aired and Airing soon (plex/airing.js)
   libraryTabMovies: 'recommended', // the tab a movie library opens on (ui/libtabs.js): 'recommended', 'library', 'collections' or 'genres'
   libraryTabShows: 'recommended',  // ...and a TV library
   originalTitle: 'original', // title pages: a title's name in its own language, when it differs: 'off', 'original' (as written), 'latin' (plex/latin.js) or 'both'

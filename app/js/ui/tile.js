@@ -4,6 +4,7 @@ import { h, setText, show, setTransform, toggleClass } from '../util/dom.js';
 import { load } from './images.js';
 import { serverOf, isShared } from '../session.js';
 import { serverColour, PEOPLE } from '../plex/shared.js';
+import { airLabel } from '../plex/airing.js';
 import { progress, episodeLabel, metaLine } from '../util/format.js';
 import { check, collection as collectionIcon } from './icons.js';
 import { pref, prefsVersion } from '../util/prefs.js';
@@ -186,7 +187,8 @@ export function fillTile(tile, item) {
 
   // Not in the library (Discover's missing seasons and episodes): greyed,
   // "Missing" on the picture, no badges.
-  toggleClass(tile.el, 'tile-missing', !!item.missing);
+  // (Not aired yet: not greyed, it isn't missing anything.)
+  toggleClass(tile.el, 'tile-missing', !!item.missing && !item.upcoming);
 
   // Unwatched episode count on shows/seasons, check on watched items.
   let badge = '';
@@ -223,7 +225,8 @@ export function fillTile(tile, item) {
   }
 
   // "S1 · E2" on episode pictures (tiles with captions already say it there).
-  const epText = item.missing ? 'Missing' : item.type === 'episode' && !tile.cap && pref('showEpisodeNumber') ? episodeLabel(item) : '';
+  // Home's airing rows: when it airs or aired, and a premiere or finale.
+  const epText = item.airDate ? airLabel(item) : item.missing ? 'Missing' : item.type === 'episode' && !tile.cap && pref('showEpisodeNumber') ? episodeLabel(item) : '';
   show(tile.ep, !!epText);
   setText(tile.ep, epText);
 
