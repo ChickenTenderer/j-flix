@@ -392,8 +392,9 @@ export function HomeScreen() {
     return hubs;
   }
 
+  let loads = 0; // the latest load(): an older one finishing late draws nothing
   async function load() {
-    const server = session.server;
+    const server = session.server, mine = ++loads;
     loadedAt = Date.now();
     // Shared servers' rows, asked at the same time; slow ones are put in later.
     let others = null;
@@ -445,8 +446,9 @@ export function HomeScreen() {
       };
       // Theirs not here yet: the last ones meanwhile, so Home keeps its rows
       // (rows that came and went made it rebuild twice, jumping focus).
+      if (mine !== loads) return;
       show(others || (sharedAsked ? lastShared : null));
-      if (sharedAsked && !others) sharedAsked.then(list => { if (!dead && (list.length || lastShared)) show(list); });
+      if (sharedAsked && !others) sharedAsked.then(list => { if (!dead && mine === loads && (list.length || lastShared)) show(list); });
     } catch (e) {
       error('home load failed', e);
       if (!rows.length) setText(empty, 'Couldn\'t load from ' + server.name + '. Press OK to retry.');

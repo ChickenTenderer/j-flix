@@ -355,7 +355,7 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem,
         case 'up':
           if (index === 0) { inTabs = true; render(); return true; }
           index--; renderList(); return true;
-        case 'down': index = Math.min(entries.length - 1, index + 1); renderList(); return true;
+        case 'down': index = Math.max(0, Math.min(entries.length - 1, index + 1)); renderList(); return true;
         case 'left': case 'right':
           // A month at a time: to the first viewing of the next (or this) month.
           index = jumpMonth(action === 'right' ? 1 : -1); renderList(); return true;

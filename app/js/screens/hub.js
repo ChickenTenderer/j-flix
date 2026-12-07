@@ -67,16 +67,19 @@ export function HubScreen(hub, { select, menu, play, tools = [] }) {
   });
   el.insertBefore(grid.el, focusInfo);
 
+  let gen = 0; // reload() starts a new one: what an older load brings is dropped
   async function loadPage(p) {
     await 0; // asked for while the grid is being made (its first range): let it exist first
     if (loading.has(p) || (grid.total && p * PAGE >= grid.total)) return;
     loading.add(p);
+    const g = gen;
     try {
       if (hub.loadAll) {
         if (p > 0) return;
         setText(count, 'Loading…');
-        items = await hub.loadAll();
-        if (!alive) return;
+        const all = await hub.loadAll();
+        if (!alive || g !== gen) return;
+        items = all;
         // Every page is here now: the grid doesn't ask again.
         for (let q = 0; q * PAGE < items.length; q++) loading.add(q);
         grid.setTotal(items.length);
@@ -85,7 +88,7 @@ export function HubScreen(hub, { select, menu, play, tools = [] }) {
         return;
       }
       const { total, items: got } = await serverOf(hub).page(hub.key, p * PAGE, PAGE);
-      if (!alive) return;
+      if (!alive || g !== gen) return;
       got.forEach((m, i) => { items[p * PAGE + i] = m; });
       if (grid.total !== total) {
         grid.setTotal(total);
@@ -95,6 +98,7 @@ export function HubScreen(hub, { select, menu, play, tools = [] }) {
       }
       if (p === 0) grid.focusIndex(grid.index);
     } catch (e) {
+      if (g !== gen) return;
       loading.delete(p);
       error('hub page failed', e);
       if (!items.length) setText(count, 'Couldn\'t load this list.');
@@ -103,6 +107,7 @@ export function HubScreen(hub, { select, menu, play, tools = [] }) {
   loadPage(0);
 
   function reload() {
+    gen++;
     items = [];
     loading = new Set();
     grid.setTotal(0);

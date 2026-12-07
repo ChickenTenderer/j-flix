@@ -47,14 +47,15 @@ export async function listShared() {
     .concat(fake ? [fake] : []);
 }
 
-let connecting = null;
+let connecting = null, rerun = null;
 const listeners = [];
 export function onSharedChange(fn) { listeners.push(fn); return () => listeners.splice(listeners.indexOf(fn), 1); }
 
 // Reach the ones turned on; the rest drop out. Each that can't be reached is
-// left out until next time (Home just shows yours).
+// left out until next time (Home just shows yours). Asked again while one is
+// on its way (a switch flipped in Settings meanwhile): one more run after it.
 export function connectShared() {
-  if (connecting) return connecting;
+  if (connecting) return rerun || (rerun = connecting.then(() => { rerun = null; return connectShared(); }));
   connecting = (async () => {
     const want = (await listShared()).filter(r => sharedOn(r.clientIdentifier));
     const got = await Promise.all(want.map(async r => {
@@ -124,15 +125,17 @@ async function newFromShared(list) {
 // What makes two servers' titles the same film or episode, any one being
 // enough: the Plex guid; the IMDb, TMDB or TVDB id in an older agent's guid
 // (com.plexapp.agents.imdb://tt…, which a server not moved to Plex's own
-// agent still has); else the kind, title and year (an episode: its show,
-// season and number).
+// agent still has; an episode's or season's with its path, show/season/
+// episode); else the kind, title and year (an episode: its show, season and
+// number). Guids for unmatched titles (local://, the agents' none://) are
+// numbered per server, so they say nothing across servers.
 const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 export function titleKeys(m) {
   if (!m || (m.type !== 'movie' && m.type !== 'show' && m.type !== 'episode' && m.type !== 'season')) return [];
   const keys = [];
   const g = String(m.guid || '');
-  if (g) keys.push(g.replace(/\?.*$/, ''));
-  const legacy = /(imdb|themoviedb|tmdb|thetvdb|tvdb):\/\/([^?/]+)/.exec(g);
+  if (g && !/^local:|agents\.none:/.test(g)) keys.push(g.replace(/\?.*$/, ''));
+  const legacy = /(imdb|themoviedb|tmdb|thetvdb|tvdb):\/\/([^?]+)/.exec(g);
   if (legacy) keys.push({ imdb: 'imdb', themoviedb: 'tmdb', tmdb: 'tmdb', thetvdb: 'tvdb', tvdb: 'tvdb' }[legacy[1]] + '://' + legacy[2] + ':' + m.type);
   (m.Guid || []).forEach(x => x && x.id && keys.push(x.id + ':' + m.type));
   if (m.type === 'episode') {

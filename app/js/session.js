@@ -17,13 +17,20 @@ if (saved) session.server = new Server(saved);
 // Servers other people share with you, browsed beside your own (plex/shared.js
 // connects them). Kept so a restart shows their tiles before they're reached.
 session.shared = (store.get('sharedServers') || []).map(s => new Server(s));
+// Every shared server seen this run: one turned off or not reached since
+// still answers for its own tiles (still on screen, or cached), so they are
+// never taken for your own server's titles with the same ratingKey.
+const seen = new Map(session.shared.map(s => [s.id, s]));
 
 // The server an item (a title, a hub, a version) came from: Server.get marks
-// what it returns with its id. Unmarked things are your own server's.
+// what it returns with its id. Unmarked things are your own server's. One
+// never seen gets a stand-in that reaches nothing.
 export function serverOf(x) {
   const id = x && x.$srv;
   if (!id || !session.server || id === session.server.id) return session.server;
-  return session.shared.find(s => s.id === id) || session.server;
+  let s = session.shared.find(s => s.id === id) || seen.get(id);
+  if (!s) { s = new Server({ uri: 'http://127.0.0.1:9', token: '', name: 'Unavailable', id }); seen.set(id, s); }
+  return s;
 }
 
 // Is it from a server someone shared with you (so owner-only actions are out)?
@@ -31,6 +38,7 @@ export const isShared = x => serverOf(x) !== session.server;
 
 export function setShared(list) {
   session.shared = list;
+  list.forEach(s => seen.set(s.id, s));
   store.set('sharedServers', list.length ? list.map(s => s.info()) : undefined);
 }
 
@@ -44,6 +52,7 @@ export function signIn(token, user) {
   session.user = { title: user.title || user.username, username: user.username, thumb: user.thumb, uuid: user.uuid };
   store.set('token', token);
   store.set('user', session.user);
+  seen.clear();
   setShared([]); // each user has their own shares
   forgetters.forEach(fn => fn());
 }
@@ -58,6 +67,7 @@ export function signOut() {
   session.user = null;
   session.server = null;
   session.shared = [];
+  seen.clear();
   store.set('sharedServers', undefined);
   store.set('token', undefined);
   store.set('user', undefined);
