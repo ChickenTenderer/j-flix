@@ -153,33 +153,33 @@ const SILK = 'precision highp float; uniform float uTime; uniform vec2 uRes;'
 
 // A lava lamp: wax blobs (metaballs) rising off a pool at the bottom as
 // they warm and sinking as they cool, merging where they meet, lit from
-// below. Each blob's path comes from the clock, so a frame is one pass with
-// no work in JavaScript. One colour of wax in one colour of liquid, picked
-// at random each time from pairs that go together (LAVA_COLOURS).
-const LAVA = NOISE + 'uniform vec3 uWax, uHot, uBg;'
+// below. Each blob has a heat of its own (lavaBlobs, in JavaScript, each
+// frame): it warms resting in the pool, rises once warmer than the liquid,
+// cools on the way and faster at the top, and sinks back; drawn out as it
+// moves, and the hotter, the brighter. One colour of wax in one colour of
+// liquid, picked at random each time from pairs that go together
+// (LAVA_COLOURS).
+const LAVA = NOISE + 'uniform vec3 uWax, uHot, uBg; uniform vec4 uBlobs[9]; uniform float uHeat[9];' // a blob: x, y, radius, speed up
   + 'void main() {'
   + '  vec2 u = gl_FragCoord.xy / uRes; vec2 p = vec2(u.x * 1.7778, u.y); float t = uTime;'
-  + '  float f = 0.0;'
+  + '  float f = 0.0, hot = 0.0;'
   + '  for (int i = 0; i < 9; i++) {'
-  + '    float k = float(i), s = hash(vec2(k, 1.3)), s2 = hash(vec2(k, 7.1));'
-  + '    float ph = t * (0.011 + 0.011 * s) * 6.2832 + s2 * 6.2832;'
-  // Up and down, easing at each end where the wax warms or cools.
-  + '    float tri = abs(fract(ph / 6.2832) * 2.0 - 1.0); float y = mix(-0.18, 1.18, mix(tri, smoothstep(0.0, 1.0, tri), 0.6));'
-  + '    float x = 0.15 + 1.48 * fract(s * 7.13 + k * 0.37) + 0.1 * sin(t * 0.025 + k * 2.1);'
-  + '    float r = 0.085 + 0.08 * hash(vec2(k, 3.7));'
-  + '    vec2 d = p - vec2(x, y); d.y /= 1.0 + 0.4 * abs(sin(ph));' // drawn out when moving
-  + '    f += r * r / max(dot(d, d), 1e-5);'
+  + '    vec4 bl = uBlobs[i];'
+  + '    vec2 d = p - bl.xy; d.y /= 1.0 + 8.0 * abs(bl.w);' // drawn out when moving
+  + '    float w = bl.z * bl.z / max(dot(d, d), 1e-5);'
+  + '    f += w; hot += w * uHeat[i];'
   + '  }'
   // The pools of wax at the bottom and, thinner, the top.
   + '  float b = u.y + 0.05 - 0.025 * sin(p.x * 3.1 + t * 0.11) - 0.015 * sin(p.x * 7.3 - t * 0.07);'
-  + '  f += 0.009 / max(b * b, 1e-5);'
+  + '  float pool = 0.009 / max(b * b, 1e-5);'
+  + '  f += pool; hot += pool;'
   + '  float tp = 1.04 - u.y - 0.015 * sin(p.x * 4.3 - t * 0.09);'
   + '  f += 0.0012 / max(tp * tp, 1e-5);'
   + '  float heat = 0.65 + 0.55 * exp(-u.y * 2.2);' // the lamp underneath
   // The liquid: dark, glowing up from the bottom and around the wax.
   + '  vec3 col = uBg * (0.35 + 0.9 * exp(-u.y * 2.6)) + uWax * 0.06 * smoothstep(0.4, 1.0, f);'
   // The wax: brighter where it's thick, a darker rim at its edge.
-  + '  vec3 wax = mix(uWax, uHot, 0.4 * smoothstep(1.0, 3.5, f)) * heat * (0.72 + 0.28 * smoothstep(1.0, 1.45, f));'
+  + '  vec3 wax = mix(uWax, uHot, 0.3 * smoothstep(1.0, 3.5, f) + 0.3 * smoothstep(0.4, 1.0, hot / f)) * heat * (0.72 + 0.28 * smoothstep(1.0, 1.45, f));'
   + '  col = mix(col, wax, smoothstep(0.975, 1.025, f));'
   + '  vec2 v = u - 0.5; col *= 1.0 - 0.7 * dot(v, v);'
   + '  col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;'
@@ -511,9 +511,64 @@ export const startWaves = quadScene(WAVE, (gl, prog) => {
   const uGiant = gl.getUniformLocation(prog, 'uGiant');
   return { frame(t, quad) { gl.uniform2fv(uGiant, giantAt(t)); quad(); } };
 });
+// The lava lamp's blobs: step(dt) moves them on; out() gives the shader's
+// uBlobs (x, y, radius, speed) and uHeat (0 cold .. 1 hot).
+function lavaBlobs() {
+  const blobs = [];
+  for (let i = 0; i < 9; i++) {
+    blobs.push({
+      x: 0.15 + 1.48 * ((i * 0.37 + Math.random() * 0.2) % 1), wobble: Math.random() * 6.28,
+      y: Math.random() * 1.2 - 0.1, v: 0, heat: Math.random(), r: 0.085 + 0.08 * Math.random(),
+      warms: 0.7 + 0.6 * Math.random(), cools: 0.7 + 0.6 * Math.random(),
+    });
+  }
+  let t = 0;
+  const step = dt => {
+    t += dt;
+    blobs.forEach(b => {
+      // Heat: from the lamp, down in the pool; lost slowly all the way up, and
+      // fast up in the pool at the top.
+      if (b.y < -0.1) b.heat += dt * 0.12 * b.warms * (1 - b.heat);
+      b.heat -= dt * b.cools * (0.005 + (b.y > 1.08 ? 0.1 : 0)) * b.heat;
+      // Warmer than the liquid floats, cooler sinks; the liquid holds it back.
+      // Wax stays down in the pool till it's well heated, and up at the top
+      // till it's well cooled, so each goes the whole way.
+      b.v += dt * (0.14 * (b.heat - 0.55) - 1.0 * b.v);
+      if ((b.y <= -0.179 && b.heat < 0.8) || (b.y >= 1.179 && b.heat > 0.35)) b.v = 0;
+      b.y += dt * b.v;
+      if (b.y < -0.18) { b.y = -0.18; b.v = Math.max(b.v, 0); }
+      if (b.y > 1.18) { b.y = 1.18; b.v = Math.min(b.v, 0); }
+    });
+  };
+  for (let i = 0; i < 1200; i++) step(0.1); // two minutes in, so it starts mid-flow
+  const pos = new Float32Array(36), heat = new Float32Array(9);
+  return {
+    step,
+    out() {
+      blobs.forEach((b, i) => {
+        pos.set([b.x + 0.1 * Math.sin(t * 0.025 + b.wobble), b.y, b.r, b.v], i * 4);
+        heat[i] = b.heat;
+      });
+      return { pos, heat };
+    },
+  };
+}
 export const startLava = quadScene(LAVA, (gl, prog) => {
   const c = LAVA_COLOURS[DEV && window.__lava != null ? window.__lava : Math.floor(Math.random() * LAVA_COLOURS.length)]; // __lava: dev tools
   ['uWax', 'uHot', 'uBg'].forEach((name, i) => gl.uniform3fv(gl.getUniformLocation(prog, name), c[i]));
+  const uBlobs = gl.getUniformLocation(prog, 'uBlobs'), uHeat = gl.getUniformLocation(prog, 'uHeat');
+  const lamp = lavaBlobs();
+  let last = null;
+  return {
+    frame(t, quad) {
+      lamp.step(last == null ? 0 : Math.min(t - last, 0.1));
+      last = t;
+      const o = lamp.out();
+      gl.uniform4fv(uBlobs, o.pos);
+      gl.uniform1fv(uHeat, o.heat);
+      quad();
+    },
+  };
 });
 
 // Fireflies over a summer meadow at night: a sky with stars and the moon,
