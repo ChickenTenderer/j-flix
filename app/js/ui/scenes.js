@@ -5,6 +5,7 @@
 // starfield, so they draw at full resolution.
 import { glCanvas } from './glsaver.js';
 import { DEV } from '../config.js';
+import { makeSky } from './nightsky.js';
 
 const QUAD_VS = 'attribute vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }';
 
@@ -131,34 +132,41 @@ export const startPlasma = quadScene(SILK); // 'plasma' in the settings, from be
 // wander on slow loops and pulse, each from its own seed, so the vertex
 // shader does all the moving.
 const FLIES = 90;
-const MEADOW = NOISE + 'uniform float uPhase;' + 'void main() {'
+// The land's outline, shared with the stars (nightsky.js) so they set behind
+// it: far hills in the haze, then the tree line, rounded crowns of different
+// heights in two rows. x runs 0..16/9 across, heights are of the screen.
+const TERRAIN = 'float hillsAt(float x) { return 0.30 + 0.07 * noise(vec2(x * 1.6, 3.0)) + 0.03 * noise(vec2(x * 5.0, 7.0)); }'
+  + 'float treesAt(float x) { float c1 = x * 13.0, c2 = x * 9.0 + 0.5;'
+  + '  float d1 = (fract(c1) - 0.5) * 2.0, d2 = (fract(c2) - 0.5) * 2.0;'
+  + '  float crowns = max(sqrt(max(1.0 - d1 * d1, 0.0)) * (0.02 + 0.045 * hash(vec2(floor(c1), 3.0))),'
+  + '    sqrt(max(1.0 - d2 * d2, 0.0)) * (0.03 + 0.05 * hash(vec2(floor(c2), 8.0))));'
+  + '  return 0.19 + 0.03 * noise(vec2(x * 3.0, 1.0)) + crowns + 0.006 * noise(vec2(x * 90.0, 9.0)); }'
+  + 'float skyTop(float x) { return max(hillsAt(x), treesAt(x)); }'
+  + 'const vec2 moonAt = vec2(1.38, 0.78);';
+const MEADOW = NOISE + TERRAIN + 'uniform float uPhase, uFlip;' + 'void main() {'
   + '  vec2 u = gl_FragCoord.xy / uRes; float x = u.x * 1.7778;'
   // The sky: deep blue overhead, a faint teal glow low down.
   + '  vec3 col = mix(vec3(0.03, 0.06, 0.11), vec3(0.006, 0.012, 0.035), smoothstep(0.2, 1.0, u.y));'
   + '  col += vec3(0.02, 0.05, 0.06) * exp(-abs(u.y - 0.33) * 9.0);'
-  + '  col += vec3(0.8, 0.85, 1.0) * stars(gl_FragCoord.xy, 9.0) * smoothstep(0.35, 0.7, u.y) * 0.9;'
+  // The stars are nightsky.js's, drawn over this each frame.
   // The moon in tonight's phase (uPhase: 0 new, 0.5 full), as seen from the
-  // north: waxing lit on the right, waning on the left. The line between
+  // north: waxing lit on the right, waning on the left; upside down from the
+  // south (uFlip -1). The line between
   // day and night is half an ellipse across the disc; the dark part keeps a
   // faint earthshine, and the halo follows how much of it is lit.
-  + '  vec2 m = vec2(x - 1.38, u.y - 0.78); float r = length(m);'
+  + '  vec2 m = vec2(x, u.y) - moonAt; float r = length(m);'
   + '  float k = cos(6.2832 * uPhase), lit = 0.5 - 0.5 * k;'
   + '  col += vec3(0.25, 0.3, 0.38) * exp(-r * 9.0) * 0.6 * (0.15 + 0.85 * lit);'
   + '  float disc = smoothstep(0.042, 0.038, r);'
-  + '  vec2 d = m / 0.04; float w = sqrt(max(1.0 - d.y * d.y, 0.0));'
+  + '  vec2 d = uFlip * m / 0.04; float w = sqrt(max(1.0 - d.y * d.y, 0.0));'
   + '  float side = uPhase < 0.5 ? d.x - w * k : -w * k - d.x;'
   + '  float day = smoothstep(-0.08, 0.08, side);'
   + '  vec3 face = vec3(0.86, 0.88, 0.8) * (0.85 + 0.15 * noise(m * 70.0));'
   + '  col = mix(col, face * (0.07 + 0.93 * day), disc);'
   // Far hills in the haze, then the tree line, near black.
-  + '  float hills = 0.30 + 0.07 * noise(vec2(x * 1.6, 3.0)) + 0.03 * noise(vec2(x * 5.0, 7.0));'
+  + '  float hills = hillsAt(x);'
   + '  col = mix(col, vec3(0.025, 0.045, 0.07), smoothstep(hills + 0.003, hills - 0.003, u.y));'
-  // Tree crowns: rounded tops of different heights, two rows offset.
-  + '  float c1 = x * 13.0, c2 = x * 9.0 + 0.5;'
-  + '  float d1 = (fract(c1) - 0.5) * 2.0, d2 = (fract(c2) - 0.5) * 2.0;'
-  + '  float crowns = max(sqrt(max(1.0 - d1 * d1, 0.0)) * (0.02 + 0.045 * hash(vec2(floor(c1), 3.0))),'
-  + '    sqrt(max(1.0 - d2 * d2, 0.0)) * (0.03 + 0.05 * hash(vec2(floor(c2), 8.0))));'
-  + '  float trees = 0.19 + 0.03 * noise(vec2(x * 3.0, 1.0)) + crowns + 0.006 * noise(vec2(x * 90.0, 9.0));'
+  + '  float trees = treesAt(x);'
   + '  col = mix(col, vec3(0.008, 0.016, 0.022), smoothstep(trees + 0.003, trees - 0.003, u.y));'
   // A low mist along the foot of the trees.
   + '  col += vec3(0.03, 0.05, 0.06) * exp(-abs(u.y - 0.17) * 22.0) * (0.6 + 0.4 * noise(vec2(x * 4.0, 2.0)));'
@@ -234,7 +242,10 @@ export function startFireflies(container) {
   const mPos = gl.getAttribLocation(meadow, 'aPos');
   gl.enableVertexAttribArray(mPos);
   gl.vertexAttribPointer(mPos, 2, gl.FLOAT, false, 0, 0);
+  const sky = makeSky(gl, NOISE + TERRAIN, program);
+  gl.useProgram(meadow);
   gl.uniform2f(gl.getUniformLocation(meadow, 'uRes'), BW, BH);
+  gl.uniform1f(gl.getUniformLocation(meadow, 'uFlip'), sky.flip ? -1 : 1);
   gl.uniform1f(gl.getUniformLocation(meadow, 'uTime'), Math.random() * 600);
   gl.uniform1f(gl.getUniformLocation(meadow, 'uPhase'), DEV && window.__moonPhase != null ? window.__moonPhase : moonPhase(new Date())); // __moonPhase: dev tools
   gl.viewport(0, 0, BW, BH);
@@ -272,6 +283,7 @@ export function startFireflies(container) {
     gl.vertexAttribPointer(cPos, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.enable(gl.BLEND);
+    sky.draw(from + (now - t0) / 1000);
     gl.useProgram(prog);
     gl.bindBuffer(gl.ARRAY_BUFFER, flies);
     gl.enableVertexAttribArray(aFly);
@@ -280,5 +292,5 @@ export function startFireflies(container) {
     gl.drawArrays(gl.POINTS, 0, FLIES);
     requestAnimationFrame(frame);
   })(t0);
-  return () => { running = false; gl.deleteTexture(tex); g.dispose(); };
+  return () => { running = false; sky.dispose(); gl.deleteTexture(tex); g.dispose(); };
 }
