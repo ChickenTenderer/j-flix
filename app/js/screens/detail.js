@@ -16,7 +16,7 @@ import { isAdmin } from '../homeUsers.js';
 import { SeasonScreen } from './season.js';
 import { enabled as seerrEnabled } from '../plex/seerr.js';
 import { openRequest, requestLabel } from '../ui/request.js';
-import { warm as warmDiscover, discoverId, onWatchlist, setWatchlisted, cachedDetails, loadDetails, userReviews, reviewComments, activity as activityOf, missing as missingIn, merged } from '../plex/discover.js';
+import { warm as warmDiscover, discoverId, onWatchlist, setWatchlisted, cachedDetails, loadDetails, reviewsFor, reviewComments, activity as activityOf, missing as missingIn, merged } from '../plex/discover.js';
 import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
 import { spoiler, ago } from '../ui/tile.js';
@@ -178,18 +178,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     setText(advisoryEl, a ? 'Common Sense Media' + (a.age ? ': age ' + a.age + '+' : '') + (a.line ? '   ·   ' + a.line : '') : '');
   }
 
-  // Settings → Appearance → Reviews: Plex users' reviews (newest first) and
-  // Rotten Tomatoes critics' quotes, both, one of them, or none.
-  async function loadReviews() {
-    const which = pref('reviews');
-    if (which === 'off' || (item.type !== 'movie' && item.type !== 'show')) return [];
-    const [users, details] = await Promise.all([
-      which === 'critics' ? [] : userReviews(item).catch(() => []),
-      which === 'users' ? null : loadDetails(item).catch(() => null),
-    ]);
-    const critics = ((details && details.reviews) || []).map(r => ({ type: 'review', critic: true, author: r.critic || r.source, source: r.critic ? r.source : 'Rotten Tomatoes', text: r.text, fresh: r.fresh }));
-    return users.map(r => Object.assign({ type: 'review' }, r)).concat(critics);
-  }
+  // Settings → Appearance → Reviews (plex/discover.js).
+  const loadReviews = () => reviewsFor(item);
 
   // OK on a review card: the whole review.
   // A Plex user's review comes with its comments under it.

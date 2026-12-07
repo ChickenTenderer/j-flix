@@ -7,7 +7,6 @@ import { Row } from '../ui/row.js';
 import { session } from '../session.js';
 import { person as fetchPerson, credits as fetchCredits } from '../plex/discover.js';
 import { openItem, itemMenu, openRequestTitle } from '../nav.js';
-import { enabled as seerrEnabled } from '../plex/seerr.js';
 import { error } from '../util/log.js';
 
 const ROWS_TOP = 560;
@@ -100,7 +99,7 @@ export function PersonScreen(person) {
     const row = new Row({
       title, kind: 'poster', caption: true, items,
       // Not in the library: its Seerr page, to request it.
-      onSelect: it => { if (!it.remote) openItem(it); else if (seerrEnabled()) openRequestTitle(it); },
+      onSelect: it => { if (!it.remote) openItem(it); else openRequestTitle(it); },
     });
     // Rows are absolutely positioned: stack them by hand.
     row.top = rows.reduce((y, r) => y + r.height + 20, 0);
@@ -172,7 +171,7 @@ export function PersonScreen(person) {
         case 'left': if (row) row.move(-1); return true;
         case 'right': if (row) row.move(1); return true;
         case 'enter': if (row) row.select(); return true;
-        case 'menu': if (row && row.current() && row.current().remote) { if (seerrEnabled()) openRequestTitle(row.current()); } else if (row) itemMenu(row.current()); return true;
+        case 'menu': if (row && row.current() && row.current().remote) openRequestTitle(row.current()); else if (row) itemMenu(row.current()); return true;
         case 'back':
           if (row && (rowIndex > 0 || row.index > 0)) { rowIndex = 0; rows.forEach(r => r.focusIndex(0)); render(); return true; }
           return false;

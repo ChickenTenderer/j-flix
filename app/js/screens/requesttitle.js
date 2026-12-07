@@ -4,13 +4,16 @@
 // Request. Opened from Search's "Not in your library", Home's Requests row,
 // and the Watchlist's and Explore's titles that aren't here.
 import { addClock } from '../ui/clock.js';
-import { h, setText, toggleClass, fitText } from '../util/dom.js';
+import { h, setText, toggleClass, fitText, setTransform } from '../util/dom.js';
+import { Row } from '../ui/row.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { session } from '../session.js';
 import { duration } from '../util/format.js';
 import { renderRatings } from '../ui/ratings.js';
 import * as icons from '../ui/icons.js';
-import { discoverId, onWatchlist, setWatchlisted, rateDiscover, discoverRatings } from '../plex/discover.js';
+import { discoverId, onWatchlist, setWatchlisted, rateDiscover, discoverRatings, loadDetails, reviewsFor, related } from '../plex/discover.js';
+import { reviewPanel } from './reviews.js';
+import { openPerson, openTitle } from '../nav.js';
 import { showRating, starText } from '../ui/rating.js';
 import * as seerr from '../plex/seerr.js';
 import { openRequest } from '../ui/request.js';
@@ -33,6 +36,12 @@ export function RequestTitleScreen(initial, { openItem }) {
   const summary = h('p', 'detail-summary', body);
   const seasonsEl = h('div', 'request-seasons', body);
   const buttonsEl = h('div', 'detail-buttons', body);
+  // As on a title page: Cast & Crew, Ratings & Reviews, then Plex's
+  // neighbours of it. zone: the focused row, -1 the buttons.
+  const shelvesEl = h('div', 'detail-shelves request-shelves', body);
+  const panel = reviewPanel(el);
+  const shelves = [];
+  let zone = -1;
 
   let alive = true;
   let ref = initial.seerr || null;
@@ -58,7 +67,7 @@ export function RequestTitleScreen(initial, { openItem }) {
   }
 
   function statusText() {
-    if (!t) return failed ? '' : 'Asking Seerr…';
+    if (!t) return failed || !seerr.enabled() ? '' : 'Asking Seerr…';
     if (t.ratingKey && t.status.media === 5) return 'In your library';
     return seerr.describe(t.status, 'Not in your library');
   }
@@ -73,7 +82,7 @@ export function RequestTitleScreen(initial, { openItem }) {
     const name = (t && t.name) || initial.title || '';
     setText(title, name);
     fitText(title, 70, 42);
-    setText(sub, (t && t.tagline) || '');
+    setText(sub, (t && t.tagline) || initial.tagline || '');
     setText(meta, metaText());
     renderRatings(ratingsEl, { type: initial.type, Rating: ratings });
     setText(status, statusText());
@@ -119,10 +128,19 @@ export function RequestTitleScreen(initial, { openItem }) {
       }));
     }
     index = Math.max(0, Math.min(index, buttons.length - 1));
-    buttons.forEach((b, i) => toggleClass(b.el, 'focus', i === index));
+    buttons.forEach((b, i) => toggleClass(b.el, 'focus', zone < 0 && i === index));
   }
 
   async function load() {
+    // Without Seerr: what Plex's catalogue says (the summary), no Request.
+    if (!seerr.enabled()) {
+      const d = await loadDetails(initial).catch(() => null);
+      if (d) {
+        ['summary', 'tagline', 'year', 'art', 'thumb'].forEach(k => { if (d[k] && !initial[k]) initial[k] = d[k]; });
+      }
+      if (alive) render();
+      return;
+    }
     try {
       if (!ref) ref = await seerr.refFor(initial);
       if (!ref) { failed = 'Seerr can\'t be asked about this one: Plex has no TMDB id for it.'; render(); return; }
@@ -139,16 +157,60 @@ export function RequestTitleScreen(initial, { openItem }) {
     }
   }
 
+  function addShelf(title, kind, items, onSelect) {
+    if (!items.length) return;
+    const wrap = h('div', 'detail-shelf', shelvesEl);
+    const row = new Row({ title, kind, caption: kind !== 'review', items, onSelect });
+    wrap.appendChild(row.el);
+    wrap.style.height = row.height + 'px';
+    shelves.push({ row, wrap });
+  }
+
+  // The focused row slides up to where the title was.
+  function renderFocus() {
+    shelves.forEach((sh, i) => sh.row.setActive(i === zone));
+    renderButtons();
+    const sh = shelves[zone];
+    const y = sh ? shelvesEl.offsetTop + sh.wrap.offsetTop + 20 : 0;
+    setTransform(body, 'translateY(' + -y + 'px)');
+    setTransform(poster, 'translateY(' + -y + 'px)');
+    toggleClass(el, 'shifted', zone >= 0);
+  }
+
+  async function loadShelves() {
+    const [d, reviews, more] = await Promise.all([
+      loadDetails(initial).catch(() => null),
+      reviewsFor(initial).catch(() => []),
+      related(initial).catch(() => []),
+    ]);
+    if (!alive) return;
+    addShelf('Cast & Crew', 'person', (d && d.people) || [], openPerson);
+    addShelf('Ratings & Reviews', 'review', reviews, panel.open);
+    more.forEach(m => addShelf(m.title, 'poster', m.items, openTitle));
+    renderFocus();
+  }
+
   if (wlId) onWatchlist(wlId).then(on => { watchlisted = on; if (alive) renderButtons(); }, () => {});
   if (wlId) discoverRatings([wlId]).then(r => { myRating = r[wlId] || 0; if (alive) renderButtons(); }, () => {});
   render();
   load();
+  loadShelves();
 
   return {
     el,
     name: 'request',
     onShow() { ambience.restore(); fitText(title, 70, 42); },
     onKey(action) {
+      if (panel.isOpen()) return panel.onKey(action);
+      if (zone >= 0) {
+        const row = shelves[zone].row;
+        if (action === 'left' || action === 'right') { row.move(action === 'right' ? 1 : -1); return true; }
+        if (action === 'enter') { row.select(); return true; }
+        if (action === 'up') { zone--; renderFocus(); return true; }
+        if (action === 'down') { zone = Math.min(shelves.length - 1, zone + 1); renderFocus(); return true; }
+        if (action === 'back') { zone = -1; renderFocus(); return true; }
+      }
+      if (action === 'down' && shelves.length) { zone = 0; renderFocus(); return true; }
       if (action === 'left') { index = Math.max(0, index - 1); renderButtons(); return true; }
       if (action === 'right') { index = Math.min(buttons.length - 1, index + 1); renderButtons(); return true; }
       if (action === 'enter') { if (buttons[index]) buttons[index].run(); return true; }

@@ -98,7 +98,13 @@ async function seerrPoster(title, year) {
 
 // accountID: whose diary (Insights' Just me account); none, the owner's whole history.
 // from: since when (unix seconds; 0 all time), period its name (Insights' period).
-export function DiaryScreen({ accountID = null, from = 0, period = '', openItem } = {}) {
+export function DiaryScreen({ accountID = null, from = 0, period = '', openItem, openRemote } = {}) {
+  // A film in the library: its page. One that's gone: its Details and request page.
+  const go = item => {
+    if (!item) return;
+    if (item.ratingKey) { if (openItem) openItem(item); }
+    else if (item.guid && openRemote) openRemote(Object.assign({ type: 'movie' }, item));
+  };
   const el = h('div', 'screen diary');
   const head = h('div', 'lib-head', el);
   h('h1', 'lib-title', head).textContent = 'Diary';
@@ -177,7 +183,7 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem 
       top: TOP - 40, height: H - TOP + 40, total: films.length,
       getItem: i => films[i],
       onFocus: () => {},
-      onSelect: item => { if (item.ratingKey && openItem) openItem(item); },
+      onSelect: go,
       onNeed: () => {},
     });
     grid.el.classList.add('diary-grid');
@@ -344,7 +350,7 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem 
           index = jumpMonth(action === 'right' ? 1 : -1); renderList(); return true;
         case 'enter': {
           const e = entries[index];
-          if (e && e.item.ratingKey && openItem) openItem(e.item);
+          go(e && e.item);
           return true;
         }
         case 'menu': rate(entries[index] && entries[index].item); return true;

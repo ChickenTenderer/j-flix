@@ -665,7 +665,7 @@ export function openSearch() {
 }
 
 export function openInsights() {
-  router.push(InsightsScreen({ openDiary: opts => router.push(DiaryScreen(Object.assign({ openItem }, opts))) }));
+  router.push(InsightsScreen({ openDiary: opts => router.push(DiaryScreen(Object.assign({ openItem, openRemote: openRequestTitle }, opts))) }));
 }
 
 export function openSettings() {
@@ -706,14 +706,21 @@ async function fixMatch(item, changed) {
 }
 
 // extra: items for the top of the menu (the detail page's audio and subtitles).
-// "Details and request" for a title that isn't in the library (none without
-// Seerr): its page as Seerr has it.
+// "Details and request" for a title that isn't in the library: its page, as
+// Seerr has it (or Plex's catalogue, without Seerr).
 function requestRows(it) {
-  return seerrEnabled() && (it.type === 'movie' || it.type === 'show') ? [{ icon: icons.info, label: 'Details and request', run: () => openRequestTitle(it) }] : [];
+  return (seerrEnabled() || discoverId(it)) && (it.type === 'movie' || it.type === 'show') ? [{ icon: icons.info, label: 'Details and request', run: () => openRequestTitle(it) }] : [];
 }
 
 export function openRequestTitle(it) {
   router.push(RequestTitleScreen(it, { openItem }));
+}
+
+// A title from Plex's catalogue: your copy if the library has it, otherwise
+// its Details and request page.
+export async function openTitle(it) {
+  const local = await findLocal(it);
+  if (local) openItem(local); else openRequestTitle(it);
 }
 
 export function itemMenu(item, { continueWatching = false, onPage = false, onChange, playlist = null, collection = null, extra = [] } = {}) {

@@ -97,12 +97,24 @@ export async function exploreHubs(count = 20) {
 // reviews: Rotten Tomatoes critics' [{ critic, source, text, fresh }]
 const detailCache = new Map();
 
+// Cast first, then directors and writers, as person tiles (tagKey: their
+// Discover id, for the person page).
+const people = (list, role) => (list || []).map(p => ({
+  type: 'person', title: p.tag, sub: role || p.role || '', thumb: p.thumb, tagKey: p.id,
+  ratingKey: 'person:' + p.id + ':' + (role || 'actor'),
+}));
+
+const pic = (m, type) => ((m.Image || []).find(i => i.type === type) || {}).url || '';
+
 function readDetails(json, type) {
   const m = ((json.MediaContainer || {}).Metadata || [])[0] || {};
   const oscarList = (m.AwardNominee || []).filter(a => a.award === 'Oscar');
   const csm = (m.CommonSenseMedia || [])[0];
   const age = csm && (csm.AgeRating || []).find(a => a.age);
   return {
+    summary: m.summary || '', tagline: m.tagline || '', year: m.year || null,
+    art: m.art || pic(m, 'background'), thumb: m.thumb || pic(m, 'coverPoster'),
+    people: people(m.Role).concat(people(m.Director, 'Director'), people(m.Writer, 'Writer')),
     oscars: type === 'movie' && oscarList.length ? { wins: oscarList.filter(a => a.isWinner).length, nominations: oscarList.length } : null,
     advisory: csm && (age || csm.oneLiner) ? { age: age ? age.age : null, line: csm.oneLiner || '' } : null,
     reviews: (m.Review || []).filter(r => r.text).map(r => ({
@@ -180,6 +192,20 @@ export function userReviews(item, n = 20) {
       })), () => { userReviewCache.delete(id); return []; }));
   }
   return userReviewCache.get(id);
+}
+
+// A title's reviews as its page shows them (Settings → Appearance → Reviews):
+// Plex users' (newest first) and Rotten Tomatoes critics' quotes, both, one
+// of them, or none. Each { type: 'review', author, text, rating?, critic?… }.
+export async function reviewsFor(item) {
+  const which = pref('reviews');
+  if (which === 'off' || (item.type !== 'movie' && item.type !== 'show')) return [];
+  const [users, details] = await Promise.all([
+    which === 'critics' ? [] : userReviews(item).catch(() => []),
+    which === 'users' ? null : loadDetails(item).catch(() => null),
+  ]);
+  const critics = ((details && details.reviews) || []).map(r => ({ type: 'review', critic: true, author: r.critic || r.source, source: r.critic ? r.source : 'Rotten Tomatoes', text: r.text, fresh: r.fresh }));
+  return users.map(r => Object.assign({ type: 'review' }, r)).concat(critics);
 }
 
 // The comments under a review, oldest first: [{ author, avatar, date, text, reactions }].
@@ -298,4 +324,20 @@ export function merged(have, gaps) {
   const rank = i => (i == null ? 1e9 : i === 0 ? 1e9 - 1 : i);
   return have.map((it, i) => [rank(it.index), 0, i, it]).concat(gaps.map((it, i) => [rank(it.index), 1, i, it]))
     .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map(x => x[3]);
+}
+
+// A title's neighbours in Plex's catalogue: [{ title, items }] (titles not
+// necessarily in the library, as tiles: remote).
+const RELATED = [['more-from-credits', 'More from this cast & crew'], ['similarTitles', 'You might also like']];
+export async function related(item) {
+  const id = detailId(item);
+  if (!id) return [];
+  const lists = await Promise.all(RELATED.map(([key, title]) =>
+    request(DISCOVER + '/library/metadata/' + id + '/' + key, { token: session.token })
+      .then(json => ({ title, items: ((json.MediaContainer || {}).Metadata || [])
+        .filter(m => m.type === 'movie' || m.type === 'show')
+        .map(m => ({ type: m.type, title: m.title, year: m.year, thumb: m.thumb, art: m.art, summary: m.summary,
+          guid: m.guid || 'plex://' + m.type + '/' + m.ratingKey, ratingKey: 'discover:' + m.ratingKey,
+          sub: m.year ? String(m.year) : '', remote: true })) }), () => null)));
+  return lists.filter(l => l && l.items.length);
 }

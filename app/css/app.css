@@ -1392,3 +1392,11 @@ html.no-anim .osd-face, html.no-anim .osd-person { transition: none; }
 .rate-fill svg { fill: var(--accent); }
 .rate-label { text-align: center; font: 600 28px var(--body); color: var(--cream); margin-top: 8px; }
 .rate-hint { white-space: pre; text-align: center; font: 500 20px var(--body); color: var(--dim); margin-top: 18px; }
+
+/* Rows under a Details and request page's buttons: the body (and poster)
+   slide up to the focused one. */
+.request-shelves { margin-left: -452px; padding-top: 10px; }
+.request-poster { will-change: transform; transition: transform 380ms var(--ease); }
+.request-page.shifted .detail-art { opacity: 0.35; }
+.request-page .detail-buttons { transition: opacity 380ms var(--ease); }
+.request-page.shifted .detail-buttons { opacity: 0; }
