@@ -42,7 +42,7 @@ const SAVER_STYLES = { logo: 'Velox logo', dvd: 'DVD logo', backdrops: 'Backdrop
 // Night sky: Auto names the band the time zone gives.
 const nightSkies = () => Object.assign({ auto: 'Auto (' + SKY_BANDS[zoneBand()].name + ')' },
   ...Object.keys(SKY_BANDS).map(k => ({ [k]: SKY_BANDS[k].name })));
-const SAVER_SCENES = { random: 'Random', aurora: 'Northern lights', nebula: 'Nebula', plasma: 'Silk', fireflies: 'Fireflies', lava: 'Lava lamp', waves: 'Wave machine', pool: 'Pool' };
+const SAVER_SCENES = { random: 'Random', aurora: 'Northern lights', nebula: 'Nebula', plasma: 'Silk', fireflies: 'Fireflies', lava: 'Lava lamp', waves: 'Wave machine', pool: 'Pool', blackhole: 'Black hole' };
 const TEXT_LABELS = { small: 'Small', medium: 'Medium', large: 'Large' };
 const CLOCKS = { 24: '24-hour', 12: '12-hour', off: 'Off' };
 const VIEWS = { grid: 'Grid', list: 'List' };

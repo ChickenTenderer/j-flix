@@ -17,7 +17,7 @@ const QUAD_VS = 'attribute vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0
 // (i + 1) * k as i * k + k (the Mali-G51 of a 2025 Tizen 10 TV: the nebula
 // came out in squares). Whole numbers below 2^24 are exact in a float, so
 // any order of the sums gives the same answer.
-const NOISE = 'precision highp float; uniform float uTime; uniform vec2 uRes;'
+export const NOISE = 'precision highp float; uniform float uTime; uniform vec2 uRes;'
   + 'float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }'
   + 'float perm(float x) { return mod((x * 34.0 + 1.0) * x, 289.0); }'
   + 'float lattice(vec2 i) { i = mod(i, 289.0); return fract(perm(perm(i.x) + i.y) * 0.0346021); }' // * 10/289: spreads the 289 values over 0..1
