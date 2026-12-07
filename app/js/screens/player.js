@@ -28,6 +28,7 @@ import { showMenu } from '../ui/menu.js';
 import { introDbMarkers } from '../plex/introdb.js';
 import { applyTrackChoice, recordChoice, sameLang, isForced } from '../player/tracks.js';
 import { PictureSubs, embeddedSource, sidecarSource } from '../player/picturesubs.js';
+import { skipMode } from '../player/showskip.js';
 
 // What Samsung TVs (Tizen 6.0+) decode natively. No DTS on 2018+ models.
 const DIRECT = {
@@ -237,7 +238,9 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // (Chapters only when the file has them).
   const back = pref('skipBack');
   const forward = pref('skipForward');
-  const credits = pref('credits'); // read per tick by updateSkip
+  // Skip intro / credits / recaps: the show's own choice (its menu → Skipping…),
+  // else Settings → Playback's; commercials always Settings'.
+  const markerMode = type => (type === 'commercial' ? pref(MARKER_PREFS[type]) : skipMode(item, type));
   const CONTROLS = [
     { group: 'left', icon: icons.stop, run: () => exit() },
     { group: 'mid', icon: icons.skip(-1, back), run: () => jumpBy(-back * 1000) },
@@ -1355,7 +1358,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // Chapter markers) chapters whose names match the intro / credits patterns:
   // when the server has none of that kind, or always.
   function markersFor(it) {
-    const want = type => (type === 'credits' ? credits !== 'off' : pref(MARKER_PREFS[type]) !== 'off');
+    const want = type => markerMode(type) !== 'off';
     const list = (it.Marker || []).filter(m => MARKER_PREFS[m.type] && want(m.type));
     const mode = pref('chapterMarkers');
     const chs = it.Chapter || [];
@@ -1379,7 +1382,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // (and the chapter names) had nothing for.
   function fillFromIntroDb(it) {
     if (!pref('introDb') || it.type !== 'episode') return;
-    const want = type => (type === 'credits' ? credits !== 'off' : pref(MARKER_PREFS[type]) !== 'off');
+    const want = type => markerMode(type) !== 'off';
     const missing = ['intro', 'recap', 'credits'].filter(t => want(t) && !markers.some(m => m.type === t));
     if (!missing.length) return;
     introDbMarkers(it).then(list => {
@@ -1399,7 +1402,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     // (unless credits are auto-skipped, or there's nothing next).
     const fc = markers.find(x => x.type === 'credits' && x.endTimeOffset >= duration - 60000);
     const inFinal = !!fc && ms >= fc.startTimeOffset && (item.type === 'episode' || queue.length > 0)
-      && credits !== 'auto' && !noNext;
+      && markerMode('credits') !== 'auto' && !noNext;
     if (inFinal && upnextState === 'none' && !upnextDismissed) showUpnext(false);
     else if (!inFinal && upnextState === 'credits') hideUpnext();
     let m = markers.find(x => !x.dismissed && ms >= x.startTimeOffset && ms < x.endTimeOffset - 1000) || null;
@@ -1408,7 +1411,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     skipFor = m;
     toggleClass(skipBtn, 'hidden', !m);
     if (m) setText(skipBtn, SKIP_LABELS[m.type]);
-    if (m && (m.type === 'credits' ? credits === 'auto' : pref(MARKER_PREFS[m.type]) === 'auto')) skip();
+    if (m && markerMode(m.type) === 'auto') skip();
   }
 
   function skip() {
@@ -1418,7 +1421,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     // The final credits: straight to the next episode (or its card, when
     // autoplay is off or the credits were skipped by hand).
     if (m.type === 'credits' && (item.type === 'episode' || queue.length) && m.endTimeOffset >= duration - 60000) {
-      if (credits === 'auto' && pref('autoplay') && !isAsleep()) {
+      if (markerMode('credits') === 'auto' && pref('autoplay') && !isAsleep()) {
         loadNext().then(next => {
           if (!alive) return;
           nextItem = next;

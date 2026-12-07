@@ -19,6 +19,7 @@ import { session, onUserChange, serverOf, isShared } from './session.js';
 import { error } from './util/log.js';
 import { clock, episodeLabel, duration } from './util/format.js';
 import { showMenu, relabel } from './ui/menu.js';
+import { showKey, ownSkip, stepSkip, SKIP_TYPES, SKIP_LABELS } from './player/showskip.js';
 import { pref, setPref, shuffleShows, hidesWatched, isWatched } from './util/prefs.js';
 import * as icons from './ui/icons.js';
 import { showFileInfo } from './ui/fileinfo.js';
@@ -812,6 +813,10 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
     state.push({ icon: icons.film, label: 'Change poster…', run: () => router.push(ArtworkScreen(item, 'poster', { onDone: changed })) });
     if (item.type !== 'season') state.push({ icon: icons.film, label: 'Change background…', run: () => router.push(ArtworkScreen(item, 'background', { onDone: changed })) });
   }
+  // Skipping for this show on this TV: its intro, credits and recaps, over Settings.
+  if ((item.type === 'show' || item.type === 'season' || item.type === 'episode') && showKey(item)) {
+    state.push({ icon: icons.forward, label: 'Skipping…', run: () => showSkipMenu(item) });
+  }
   // A show's episode order (aired, DVD, absolute…), for everyone: the admin only.
   if (item.type === 'show' && admin) state.push({ icon: icons.list, label: 'Episode order…', run: () => episodeOrderMenu(item, changed) });
   // Deleting the files: the admin, with Settings → Account → Delete in the
@@ -841,4 +846,21 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
       if (on) relabel(wl, 'Remove ' + what + 'from Watchlist');
     }, () => {});
   }
+}
+
+// A show's Skipping…: each kind of marker ◀▶ (or OK) through As in Settings,
+// Show a button, Skip automatically and Off, for this show only.
+function showSkipMenu(item) {
+  const show = item.type === 'show' ? item.title : item.type === 'season' ? item.parentTitle : item.grandparentTitle;
+  const label = (name, type, setting) => {
+    const own = ownSkip(item, type);
+    return name + ':  ' + (own ? SKIP_LABELS[own] : 'As in Settings (' + SKIP_LABELS[pref(setting)] + ')');
+  };
+  const rows = SKIP_TYPES.map(([type, name, setting]) => {
+    const row = { icon: icons.forward, label: label(name, type, setting), stay: true };
+    row.adjust = dir => { stepSkip(item, type, dir); relabel(row, label(name, type, setting)); };
+    row.run = () => row.adjust(1);
+    return row;
+  });
+  showMenu({ title: 'Skipping', subtitle: (show || '') + '  ·  on this TV', items: rows, fit: true });
 }
