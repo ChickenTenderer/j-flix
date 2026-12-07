@@ -189,8 +189,14 @@ export class Trailer {
 // The backdrop's fade, as its mask has it (transparent at the left and the
 // bottom: app.css .home-art), painted the other way round in the ambience
 // beneath: where the picture would let the background through, this covers
-// the video with that background. And a soft top and right (what's left of black bars). Painted
-// small; the TV stretches it smoothly.
+// the video with that background. And a soft top (what's left of black bars).
+// At the right, the screen's edge, the picture goes to black instead, over a
+// short steep curve: a fade into the background's colour showed as a pale band
+// on trailers whose picture runs to the edge (the TV's video can't be read to
+// tell those from ones with bars). One layer does both: covering the video at
+// alpha A in colour C gives video·(1−A) + C·A, so for video·r·s + ambience·(1−s)
+// (r the right's fade to black, s the others') A = 1 − r·s and C = ambience·(1−s)/A.
+// Painted small; the TV stretches it smoothly.
 const EW = 168, EH = 95;
 function paintEdges(canvas) {
   canvas.width = EW;
@@ -204,11 +210,15 @@ function paintEdges(canvas) {
     const top = clamp(fy / 0.12);
     for (let x = 0; x < EW; x++) {
       const fx = (x + 0.5) / EW;
-      const shown = clamp(fx / 0.42) * clamp((1 - fx) / 0.05) * bottom * top;
+      const s = clamp(fx / 0.42) * bottom * top;
+      const e = clamp((1 - fx) / 0.07);
+      const r = e * e * (3 - 2 * e); // smoothstep: black at the edge, quickly clear
+      const a = 1 - r * s;
+      const k = a > 0 ? (1 - s) / a : 0;
       const c = ambienceAt((W - 1344 + fx * 1344) / W, fy * 756 / H).split(',');
       const i = (y * EW + x) * 4;
-      img.data[i] = +c[0]; img.data[i + 1] = +c[1]; img.data[i + 2] = +c[2];
-      img.data[i + 3] = Math.round((1 - shown) * 255);
+      img.data[i] = Math.round(c[0] * k); img.data[i + 1] = Math.round(c[1] * k); img.data[i + 2] = Math.round(c[2] * k);
+      img.data[i + 3] = Math.round(a * 255);
     }
   }
   ctx.putImageData(img, 0, 0);
