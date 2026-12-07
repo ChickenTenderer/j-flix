@@ -12,14 +12,14 @@ import { startPipes } from './pipes.js';
 import { screensaverRunning } from './trailer.js';
 import { startStarfield } from './starfield.js';
 import { startBeziers } from './beziers.js';
-import { startAurora, startNebula, startPlasma, startFireflies, startLava, startWaves } from './scenes.js';
+import { startAurora, startNebula, startPlasma, startFireflies, startLava, startWaves, startPool } from './scenes.js';
 
 // The full-screen styles; each returns a stop function (the WebGL ones null without WebGL).
 const GL_STYLES = { pipes: startPipes, starfield: startStarfield, beziers: startBeziers, scenes: startScenes };
 
 // Ambient scenes: the one chosen in Settings, or with Random a different one
 // each time, changing every few minutes while the screensaver stays up.
-const SCENES = { aurora: startAurora, nebula: startNebula, plasma: startPlasma, fireflies: startFireflies, lava: startLava, waves: startWaves };
+const SCENES = { aurora: startAurora, nebula: startNebula, plasma: startPlasma, fireflies: startFireflies, lava: startLava, waves: startWaves, pool: startPool };
 const SCENE_MS = 5 * 60000;
 let lastScene = '';
 

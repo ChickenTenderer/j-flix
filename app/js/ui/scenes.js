@@ -1,5 +1,5 @@
 // Ambient scenes: northern lights, a nebula, silk, a lava lamp, a wave
-// machine and fireflies. All but fireflies are one fragment shader over the whole screen, drawn at half
+// machine, a pool and fireflies. All but fireflies are one fragment shader over the whole screen, drawn at half
 // resolution (the TV's GPU manages about 16 fps at 1080p, 45+ at 540p) and
 // stretched, which suits their soft shapes. Fireflies are points, like the
 // starfield, so they draw at full resolution.
@@ -199,6 +199,63 @@ const WAVE_COLOURS = [
   [[0.0, 0.09, 0.2], [0.05, 0.55, 0.8], [0.01, 0.03, 0.055]],     // ocean
 ];
 
+// A swimming pool from above: tiles on the floor, bent by the water moving
+// over them, soft light gathering where the surface curves (caustics), the
+// sky's glint on the slopes. A light breeze keeps the surface moving, and
+// now and then a drop lands and sends out rings. The surface comes from
+// the clock, so it's one pass like the other scenes, no simulation. Its water and tiles:
+// one of POOL_COLOURS each time.
+const POOL = NOISE + 'uniform vec3 uTile, uGrout, uWater;'
+  // The surface at p (in screen heights): its slope (xy) and how it
+  // curves (z), added up wave by wave, each worked out exactly; no
+  // sampling round the pixel. A wave: amplitude a, direction and
+  // frequency k, speed w.
+  + 'vec3 wave(vec2 p, float a, vec2 k, float w, float t) { float ph = dot(p, k) - t * w;'
+  + '  return vec3(a * cos(ph) * k, -a * sin(ph) * dot(k, k)); }'
+  + 'vec3 surface(vec2 p, float t) {'
+  + '  vec3 s = wave(p, 0.004, vec2(9.0, 4.0), 1.1, t) + wave(p, 0.003, vec2(-5.0, 11.0), 1.4, t)'
+  + '    + wave(p, 0.0025, vec2(15.0, -7.0), 1.9, t) + wave(p, 0.0012, vec2(23.0, 17.0), 2.3, t)'
+  + '    + wave(p, 0.0015, vec2(-3.0, -4.5), 0.6, t);'
+  // Drops: four at a time, each landing somewhere new every few seconds,
+  // a ring of ripples spreading out and dying away.
+  + '  for (int i = 0; i < 4; i++) {'
+  + '    float k = float(i), period = 5.0 + 3.0 * hash(vec2(k, 2.0));'
+  + '    float n = floor((t + k * 1.7) / period), age = t + k * 1.7 - n * period;'
+  + '    vec2 at = vec2(0.1 + 1.58 * hash(vec2(n, k + 3.0)), 0.1 + 0.8 * hash(vec2(k + 5.0, n)));'
+  + '    vec2 d = p - at; float r = max(length(d), 1e-3), front = r - age * 0.16;'
+  + '    float a = 0.0035 * exp(-age * 0.6) * exp(-front * front * 500.0) / (1.0 + r * 10.0);'
+  + '    s += vec3(a * 110.0 * cos(front * 110.0) * d / r, -a * 12100.0 * sin(front * 110.0));'
+  + '  }'
+  + '  return s; }'
+  + 'void main() {'
+  + '  vec2 u = gl_FragCoord.xy / uRes; vec2 p = vec2(u.x * 1.7778, u.y); float t = uTime;'
+  + '  vec3 sf = surface(p, t); vec2 grad = sf.xy; float curve = sf.z;'
+  // The floor, seen through the water: shifted by the surface's slope.
+  + '  vec2 f = (p + grad * 0.35) * 11.0;'
+  + '  vec2 g = abs(fract(f) - 0.5);'
+  + '  float grout = smoothstep(0.455, 0.48, max(g.x, g.y));'
+  + '  vec3 tile = uTile * (0.94 + 0.08 * hash(floor(f)));'
+  + '  float lane = step(abs(floor(f.y) - 5.0), 0.5) * step(1.0, f.x) * step(f.x, 18.0);' // a dark lane line along the floor
+  + '  tile = mix(tile, uWater * 0.35, lane * 0.85);'
+  + '  vec3 col = mix(tile, uGrout, grout);'
+  // Through the water: its colour, then light gathered where it curves.
+  + '  col = mix(col, uWater, 0.38) * (0.85 + 0.25 * u.y);'
+  + '  col += vec3(0.9, 1.0, 1.0) * 0.14 * smoothstep(0.1, 1.0, -curve);'
+  // The sky on the surface: a soft sheen, brighter on slopes facing it.
+  + '  vec3 nrm = normalize(vec3(-grad * 1.5, 1.0));'
+  + '  float glint = pow(max(dot(reflect(vec3(0.0, 0.0, -1.0), nrm), normalize(vec3(-0.4, 0.5, 0.75))), 0.0), 60.0);'
+  + '  col += vec3(1.0) * glint * 0.3;'
+  + '  vec2 v = u - 0.5; col *= 1.0 - 0.45 * dot(v, v);'
+  + '  col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;'
+  + '  gl_FragColor = vec4(col, 1.0);'
+  + '}';
+// [tiles, grout, the water]
+const POOL_COLOURS = [
+  [[0.85, 0.95, 0.97], [0.62, 0.78, 0.83], [0.0, 0.5, 0.75]],    // white tiles, blue water
+  [[0.7, 0.93, 0.93], [0.5, 0.72, 0.74], [0.0, 0.6, 0.62]],      // aqua tiles, turquoise water
+  [[0.42, 0.7, 0.92], [0.32, 0.52, 0.72], [0.0, 0.38, 0.7]],     // blue mosaic, deep water
+];
+
 // setup(gl, prog): a scene's own uniforms, once.
 function quadScene(fs, setup) {
   return container => {
@@ -229,6 +286,10 @@ function quadScene(fs, setup) {
 export const startAurora = quadScene(AURORA);
 export const startNebula = quadScene(NEBULA);
 export const startPlasma = quadScene(SILK); // 'plasma' in the settings, from before
+export const startPool = quadScene(POOL, (gl, prog) => {
+  const c = POOL_COLOURS[DEV && window.__pool != null ? window.__pool : Math.floor(Math.random() * POOL_COLOURS.length)]; // __pool: dev tools
+  ['uTile', 'uGrout', 'uWater'].forEach((name, i) => gl.uniform3fv(gl.getUniformLocation(prog, name), c[i]));
+});
 export const startWaves = quadScene(WAVE, (gl, prog) => {
   const c = WAVE_COLOURS[DEV && window.__waves != null ? window.__waves : Math.floor(Math.random() * WAVE_COLOURS.length)]; // __waves: dev tools
   ['uDeep', 'uShallow', 'uOil'].forEach((name, i) => gl.uniform3fv(gl.getUniformLocation(prog, name), c[i]));
