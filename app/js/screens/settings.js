@@ -22,6 +22,7 @@ import { republishPreview, previewChoices, PREVIEW_MAX } from '../platform/previ
 import { showMenu, showPrompt } from '../ui/menu.js';
 import { UI_SIZES } from '../util/screen.js';
 import { showScreensaver } from '../ui/screensaver.js';
+import { FLOATERS, previewFloater } from '../ui/scenes.js';
 import { FOCUS_STYLES } from '../ui/focusfx.js';
 import { CAROUSEL_SOURCES, MIN_SCORES, RELEASED, hiddenCount, clearHidden } from '../ui/carousel.js';
 import { shelves, barShelves, homeRows, setHomeRows, arrangeHubs, withShelfRows, setShelfOnHome, moveShelf, unpinShelf } from '../util/shelves.js';
@@ -268,7 +269,13 @@ export function SettingsScreen() {
       ...(pref('screensaverLogo') === 'scenes' ? [{ label: 'Scene', value: SAVER_SCENES[pref('screensaverScene')] || 'Random', run: () => moveSaverScene(1), adjust: moveSaverScene }] : []),
       ...(pref('screensaverLogo') === 'scenes' && /^(random|fireflies)$/.test(pref('screensaverScene'))
         ? [tip(cycleRow('Night sky', 'nightSky', nightSkies()), 'The stars over the Fireflies meadow, as they are tonight where you are: by the TV\'s time zone, or a part of the world.')] : []),
-      tip({ label: 'Preview', value: 'Any key to exit', run: () => showScreensaver() }, 'See it now.'),
+      ...(pref('screensaverLogo') === 'scenes' && pref('screensaverScene') === 'pool'
+        ? [tip({ label: 'Floater', value: floater < 0 ? 'Any' : FLOATERS[floater], run: () => moveFloater(1), adjust: moveFloater },
+          'What the Preview brings floating by, to see each one. The screensaver itself picks its own, with something rarer now and then.')] : []),
+      tip({ label: 'Preview', value: 'Any key to exit', run: () => {
+        if (pref('screensaverLogo') === 'scenes' && pref('screensaverScene') === 'pool') previewFloater(floater < 0 ? null : floater);
+        showScreensaver();
+      } }, 'See it now.'),
     ] },
     { name: 'Account', icon: icons.person, blurb: 'Server, users, signing out and resetting.', single: true, rows: () => [
       // A Home user who isn't the admin sees these but can't change them.
@@ -524,6 +531,8 @@ export function SettingsScreen() {
     return { label, value: map[pref(key)] || map[Object.keys(map)[0]], run: () => cycle(key, map, 1), adjust: dir => cycle(key, map, dir) };
   }
   const moveSaverScene = dir => cycle('screensaverScene', SAVER_SCENES, dir);
+  let floater = -1; // the Pool's floater for the Preview: -1 any, else a kind (FLOATERS)
+  const moveFloater = dir => { floater = (floater + 1 + dir + FLOATERS.length + 1) % (FLOATERS.length + 1) - 1; build(); };
   const moveSaverStyle = dir => cycle('screensaverLogo', SAVER_STYLES, dir);
 
   function moveDensity(dir) {
