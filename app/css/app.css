@@ -491,6 +491,14 @@ html.mono-ratings .rating-oscar svg { -webkit-filter: grayscale(1) brightness(1.
 .btn.btn-icon { width: 72px; padding: 0; justify-content: center; }
 .btn.btn-icon svg { margin: 0; width: 32px; height: 32px; }
 .btn.btn-icon span { display: none; }
+/* Settings → Title pages → Button labels: round icons, the focused one showing
+   its words (at once: sliding open looked busy), or icons only. */
+html.btn-icons .detail-buttons .btn:not(.btn-icon):not(.focus),
+html.btn-icons-only .detail-buttons .btn:not(.btn-icon) { padding: 0 22px; }
+html.btn-icons .detail-buttons .btn:not(.btn-icon):not(.focus) svg,
+html.btn-icons-only .detail-buttons .btn:not(.btn-icon) svg { margin-right: 0; }
+html.btn-icons .detail-buttons .btn:not(.focus) span,
+html.btn-icons-only .detail-buttons .btn span { display: none; }
 /* ▲ from the top of a page: the way back to Home (ui/homeButton.js). */
 .home-jump { position: absolute; left: 0; top: 0; width: var(--W); height: var(--H); overflow: hidden; text-align: center; z-index: 50; background: rgba(var(--bg-rgb), 0.45); }
 .home-jump .btn { margin: 36px 0 0; }

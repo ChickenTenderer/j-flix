@@ -65,6 +65,7 @@ const DEFAULTS = {
   showAdvisory: true,    // Common Sense Media's age and one line on detail pages (from plex.tv)      // a film's Oscars next to its ratings (from plex.tv)
   clockOnDetails: true,  // the clock on detail and season pages too (off: Home only)
   pickUserAtStart: false, // Plex Home: "Who's watching?" when the app starts (off: the last user)
+  buttonLabels: 'always', // title pages' buttons: 'always' icon and words, 'focused' (icons, words on the focused one) or 'never' (icons only)
   castShape: 'round',    // cast & crew photos: 'round' or 'rounded' (rounded square)
   requests: true,       // Settings → Library → Requests: Seerr requests at all (the address is kept when off)
   seerrUrl: '',         // Seerr (Overseerr / Jellyseerr), e.g. http://seerr.home:5055; empty: no requests
@@ -152,7 +153,7 @@ export function setPref(key, value) {
   store.set('pref:' + key, value);
   if (value === undefined) delete cache[key]; else cache[key] = value; // undefined: back to the default
   version++;
-  if (key === 'badgeStyle' || key === 'tileCorners' || key === 'castShape' || key === 'focusStyle' || key === 'focusAnimation' || key === 'focusGlow' || key === 'ratingLogos') applyBadgeStyle();
+  if (key === 'badgeStyle' || key === 'tileCorners' || key === 'castShape' || key === 'focusStyle' || key === 'focusAnimation' || key === 'focusGlow' || key === 'ratingLogos' || key === 'buttonLabels') applyBadgeStyle();
   if (key === 'textSize') applyTextSize();
 }
 
@@ -166,6 +167,8 @@ export function applyBadgeStyle() {
   root.classList.toggle('no-anim', !pref('focusAnimation'));
   root.classList.toggle('no-glow', !pref('focusGlow'));
   root.classList.toggle('mono-ratings', pref('ratingLogos') === 'mono');
+  root.classList.toggle('btn-icons', pref('buttonLabels') === 'focused');
+  root.classList.toggle('btn-icons-only', pref('buttonLabels') === 'never');
   // Pop is Magnify's growing poster without the spread or the dimming (app.css).
   root.classList.toggle('focus-magnify', focus === 'magnify' || focus === 'pop');
   root.classList.toggle('focus-pop', focus === 'pop');
