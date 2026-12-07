@@ -200,8 +200,9 @@ const LAVA_COLOURS = [
 // The surface is one height per column: the whole tank tilting, the tank's
 // own sloshing (standing waves that meet the walls flat), and a crest that
 // runs across and piles up against each wall (with its mirror images, as
-// a wave reflects). Foam where the crest rides, a glint of glass at the
-// edges. One of a few water blues each time (WAVE_COLOURS).
+// a wave reflects). Now and then the crest swells into a giant and dies
+// down again, throwing up spray. Foam where the crest rides, a glint of
+// glass at the edges. One of a few water blues each time (WAVE_COLOURS).
 const WAVE = NOISE + 'uniform vec3 uDeep, uShallow, uOil;'
   // A crest at d from its top: a rounded point (water's crests are sharp,
   // its troughs wide), steeper on the side it's heading (v).
@@ -214,14 +215,26 @@ const WAVE = NOISE + 'uniform vec3 uDeep, uShallow, uOil;'
   + '  float x0 = x;'
   + '  for (int i = 0; i < 4; i++) x0 = x + 0.025 * sin(14.0 * x0 - t * 1.3) + 0.009 * sin(29.0 * x0 + t * 1.9 + 1.0);'
   + '  return 0.012 * cos(14.0 * x0 - t * 1.3) + 0.005 * cos(29.0 * x0 + t * 1.9 + 1.0); }'
-  // The surface's height at x and its crest's share; t in seconds.
+  // Now and then a giant: the crest swells to three times its height and
+  // down again over about ten seconds, a trough each side of it: the shape
+  // of a Peregrine breather, how a rogue wave rises out of a regular swell
+  // (xi: across it, in its widths; uGiant: how far through it, 0 at the
+  // top, and 1 if there's one; see giantAt).
+  + 'uniform vec2 uGiant;'
+  + 'float giant(float xi) {'
+  + '  float tau = uGiant.x, D = 1.0 + 4.0 * xi * xi + 4.0 * tau * tau, re = 1.0 - 4.0 / D, im = -8.0 * tau / D;'
+  + '  return uGiant.y * (sqrt(re * re + im * im) - 1.0) * exp(-tau * tau * 0.15); }'
+  // The surface's height at x and its crest's share; rip: what the ripples
+  // and a giant add (the water's colour goes by the surface without them); t in seconds.
   + 'float surf(float x, float t, out float crest, out float rip) {'
   + '  float ph = t * 6.2832 / 16.0;' // one rock every 16 seconds
   + '  float p = 0.5 - 0.5 * cos(ph + 1.2), v = sin(ph + 1.2);' // the crest, lagging the tilt
   + '  crest = bump(x - p, v) + bump(x + p, -v) + bump(2.0 - x - p, -v);'
+  + '  float g = giant((x - p) / 0.13) + giant((x + p) / 0.13) + giant((2.0 - x - p) / 0.13);' // riding the crest, mirrored at the walls
+  + '  crest += 0.6 * max(g, 0.0);'
   + '  return 0.45 + 0.12 * sin(ph) * (x - 0.5) * 2.0 + 0.11 * crest'
   + '    + 0.025 * cos(6.2832 * x) * cos(t * 0.9 + 1.0) + 0.012 * cos(9.4248 * x) * cos(t * 1.25 + 2.0)'
-  + '    + (rip = ripples(x, t)); }'
+  + '    + (rip = ripples(x, t) + 0.05 * g); }'
   + 'void main() {'
   + '  vec2 u = gl_FragCoord.xy / uRes; float x = u.x, t = uTime, e = 2.0 / uRes.y;'
   + '  float crest;'
@@ -240,6 +253,11 @@ const WAVE = NOISE + 'uniform vec3 uDeep, uShallow, uOil;'
   + '  float foam = smoothstep(0.3, 1.0, crest) * smoothstep(0.035, 0.0, h - u.y) * (0.45 + 0.55 * noise(vec2(x * 70.0 - t * 2.0, u.y * 70.0)));'
   + '  sea = mix(sea, vec3(0.92, 0.96, 1.0), foam * 0.7);'
   + '  col = mix(col, sea, smoothstep(h + e, h - e, u.y));'
+  // Spray over a giant: a mist, with drops in it.
+  + '  float spray = smoothstep(1.1, 1.8, crest) * step(h, u.y);'
+  + '  if (spray > 0.0) { float a = u.y - h; vec2 g = vec2(x * 240.0, a * 135.0 - t * 6.0);'
+  + '    float drop = step(0.92, hash(floor(g))) * smoothstep(0.5, 0.1, length(fract(g) - 0.5));'
+  + '    col += vec3(0.85, 0.92, 1.0) * spray * (0.35 * exp(-a * 14.0) + 0.6 * drop * exp(-a * 9.0)); }'
   + '  col += mix(uShallow, vec3(1.0), 0.6) * (0.45 + 0.5 * crest + 0.5 * clamp(slope * 0.7, 0.0, 1.0)) * exp(-abs(u.y - h) * uRes.y * 0.7);' // faces turned up to the right catch the light
   // The glass: a glint down each side, darker corners.
   + '  col += vec3(0.05) * (exp(-x * 60.0) + exp(-(1.0 - x) * 60.0));'
@@ -481,9 +499,17 @@ export const startPool = quadScene(POOL, (gl, prog) => {
     dispose: () => floaters.dispose(),
   };
 });
+// The Wave machine's giant at t: one in most 90 s spells, at a time of its
+// own; [how far through it (0 at the top, in 4 s steps), 1 if there's one].
+function giantAt(t) {
+  const n = Math.floor(t / 90);
+  return [(t - n * 90 - 20 - 50 * rand(n + 0.5)) / 4, rand(n + 3.3) < 0.6 ? 1 : 0];
+}
 export const startWaves = quadScene(WAVE, (gl, prog) => {
   const c = WAVE_COLOURS[DEV && window.__waves != null ? window.__waves : Math.floor(Math.random() * WAVE_COLOURS.length)]; // __waves: dev tools
   ['uDeep', 'uShallow', 'uOil'].forEach((name, i) => gl.uniform3fv(gl.getUniformLocation(prog, name), c[i]));
+  const uGiant = gl.getUniformLocation(prog, 'uGiant');
+  return { frame(t, quad) { gl.uniform2fv(uGiant, giantAt(t)); quad(); } };
 });
 export const startLava = quadScene(LAVA, (gl, prog) => {
   const c = LAVA_COLOURS[DEV && window.__lava != null ? window.__lava : Math.floor(Math.random() * LAVA_COLOURS.length)]; // __lava: dev tools
