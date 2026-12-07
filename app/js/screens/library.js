@@ -120,9 +120,10 @@ export function LibraryScreen(section, { collection = null, collections = false,
     if (head.scrollWidth > head.clientWidth + 1) head.classList.add('lib-tight');
   }
 
-  // Columns and gaps from Settings → Library; list view is one wide column.
+  // Columns and gaps from Settings → Library; list view is one wide column,
+  // its rows 40 apart: room for the focused row's card (it reaches 14 past).
   function gridShape() {
-    if (listView()) return { cols: 1, kind: 'list', size: KINDS.list, gapX: 0, gapY: 18, captionH: 0 };
+    if (listView()) return { cols: 1, kind: 'list', size: KINDS.list, gapX: 0, gapY: 40, captionH: 0 };
     const cols = pref('libraryDensity') || 7;
     const gapX = SPACING[pref('gridSpacing')] || SPACING.normal;
     const w = Math.floor((W - 64 - 80 - gapX * (cols - 1)) / cols); // grid.css width less the ring's PAD both sides

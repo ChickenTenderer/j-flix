@@ -15,7 +15,7 @@ export const KINDS = {
   grid: { w: 216, h: 324 },
   episode: { w: 384, h: 216 },
   person: { w: 180, h: 180 },
-  list: { w: W - 144, h: 150 }, // library list view: a small poster, then title, details and summary
+  list: { w: W - 192, h: 150 }, // library list view: a small poster, then title, details and summary (clear of the A–Z rail)
   review: { w: 520, h: 236 },   // a text card: who, when, stars, the review
 };
 const LIST_POSTER = { w: 100, h: 150 };

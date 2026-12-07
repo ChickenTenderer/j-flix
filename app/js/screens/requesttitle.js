@@ -24,7 +24,11 @@ export function RequestTitleScreen(initial, { openItem }) {
   const ambience = useAmbience();
   const art = new HeroArt(el, 'hero-art detail-art');
   const poster = h('div', 'request-poster', el);
+  // No poster, or one that won't load: the title on a blank card, as Plex does.
+  const posterPh = h('div', 'poster-ph', poster);
   const posterImg = h('img', '', poster);
+  posterImg.onload = () => { posterImg.style.visibility = ''; };
+  posterImg.onerror = () => { posterImg.style.visibility = 'hidden'; };
   const body = h('div', 'detail-body request-body', el);
   const pageClock = addClock(el, { page: true });
   const title = h('h1', 'detail-title', body);
@@ -90,8 +94,9 @@ export function RequestTitleScreen(initial, { openItem }) {
     setText(seasonsEl, seasonsText());
     const posterPath = (t && t.poster) || initial.thumb;
     const p = img(posterPath, 450, 675);
-    if (posterImg.getAttribute('src') !== p) posterImg.src = p;
-    toggleClass(poster, 'hidden', !p);
+    setText(posterPh, name);
+    if (!p) { posterImg.removeAttribute('src'); posterImg.style.visibility = 'hidden'; }
+    else if (posterImg.getAttribute('src') !== p) { posterImg.style.visibility = 'hidden'; posterImg.src = p; }
     art.set(img((t && t.backdrop) || initial.art, 1920, 1080));
     renderButtons();
   }

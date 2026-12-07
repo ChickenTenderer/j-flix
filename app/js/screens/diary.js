@@ -16,6 +16,7 @@ import { request } from '../plex/client.js';
 import { discoverId, rateDiscover, discoverRatings } from '../plex/discover.js';
 import { enabled as seerrEnabled, call as seerrCall } from '../plex/seerr.js';
 import { error } from '../util/log.js';
+import * as icons from '../ui/icons.js';
 import * as store from '../util/store.js';
 import { W, H } from '../util/screen.js';
 
@@ -24,9 +25,12 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const VIEWS = ['Diary', 'Films'];
 const PAGE = 1000;       // history entries per request
 const MOST = 20000;      // and no more than this many
-const ROW = 108;         // a diary row's height
+// As the library's List view: 150-high rows 40 apart, the focused row second
+// from the top, a card behind it.
+const ROW = 150;         // a diary row's height
+const STEP = ROW + 40;   // from one row to the next
 const TOP = 250;         // where the list starts
-const POOL = Math.ceil((H - TOP) / ROW) + 2;
+const POOL = Math.ceil((H - TOP) / STEP) + 3;
 
 const keyOf = v => { const k = String(v == null ? '' : v).split('/').pop(); return /^\d+$/.test(k) ? k : null; };
 
@@ -116,9 +120,10 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem,
   const note = h('div', 'ins-note diary-note', el);
   const listEl = h('div', 'diary-list', el);
   const colsEl = h('div', 'diary-cols', listEl);
-  ['Month', 'Day', 'Film', 'Released', 'Rating'].forEach(t => { h('span', '', colsEl).textContent = t; });
-  const track = h('div', 'diary-track', listEl);
-  const ring = h('div', 'diary-ring', track);
+  ['Month', 'Day', 'Film', 'Rating'].forEach(t => { h('span', '', colsEl).textContent = t; });
+  // The rows slide under a fade below the column names.
+  const clip = h('div', 'diary-clip', listEl);
+  const track = h('div', 'diary-track', clip);
 
   let view = 0;
   let inTabs = false;
@@ -135,30 +140,35 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem,
     const mName = h('div', 'diary-month-name', month);
     const mYear = h('div', 'diary-month-year', month);
     const day = h('div', 'diary-day', r);
+    // The film as a list row, without the details: poster, title, year.
     const pic = h('div', 'diary-pic', r);
+    // No poster (a film the catalogue hasn't one for): its title on a blank card.
+    const ph = h('div', 'poster-ph', pic);
     const img = h('img', '', pic);
     img.alt = '';
-    const title = h('div', 'diary-title', r);
-    const year = h('div', 'diary-year', r);
+    const text = h('div', 'diary-text', r);
+    const line = h('div', 'diary-line', text);
+    const title = h('span', 'diary-title', line);
+    const again = h('i', 'diary-again', line);
+    again.innerHTML = icons.restart;
+    const year = h('div', 'diary-year', text);
     const rating = h('div', 'diary-stars', r);
-    const again = h('div', 'diary-again', r);
-    pool.push({ r, month, mName, mYear, day, img, title, year, rating, again, at: -1 });
+    pool.push({ r, month, mName, mYear, day, ph, img, title, year, rating, again, at: -1 });
   }
 
   // The rows around the focused one, from the pool (a row per pool slot, by index).
   function renderList() {
-    const first = Math.max(0, Math.min(index - 2, entries.length - POOL + 2));
-    const scroll = first * ROW;
-    setTransform(track, 'translateY(' + -scroll + 'px)');
-    setTransform(ring, 'translateY(' + index * ROW + 'px)');
-    toggleClass(ring, 'on', !inTabs && entries.length > 0);
+    const top = Math.max(0, index - 1);
+    const first = Math.max(0, top - 1);
+    setTransform(track, 'translateY(' + -top * STEP + 'px)');
     for (let i = first; i < first + POOL; i++) {
       const p = pool[i % POOL];
       const e = entries[i];
       p.r.style.display = e ? '' : 'none';
+      toggleClass(p.r, 'on', !!e && !inTabs && i === index);
       if (!e || p.at === i) continue;
       p.at = i;
-      setTransform(p.r, 'translateY(' + i * ROW + 'px)');
+      setTransform(p.r, 'translateY(' + i * STEP + 'px)');
       const d = new Date(e.at * 1000);
       const prev = entries[i - 1] && new Date(entries[i - 1].at * 1000);
       const newMonth = !prev || prev.getMonth() !== d.getMonth() || prev.getFullYear() !== d.getFullYear();
@@ -166,11 +176,12 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem,
       setText(p.mName, MONTHS[d.getMonth()]);
       setText(p.mYear, String(d.getFullYear()));
       setText(p.day, String(d.getDate()).padStart(2, '0'));
-      loadImage(p.img, e.item.thumb ? session.server.image(e.item.thumb, 80, 120) : '');
+      setText(p.ph, e.item.title || '');
+      loadImage(p.img, e.item.thumb ? session.server.image(e.item.thumb, 150, 225) : '');
       setText(p.title, e.item.title || '');
       setText(p.year, e.item.year ? String(e.item.year) : '');
       setText(p.rating, stars(e.item.userRating));
-      setText(p.again, e.again ? '⟳' : '');
+      p.again.style.display = e.again ? '' : 'none';
     }
   }
 
