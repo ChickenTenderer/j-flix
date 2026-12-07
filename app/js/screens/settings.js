@@ -149,7 +149,7 @@ export function SettingsScreen() {
       tip(trailersRow(), 'Trailers before a movie played from the start, with the server\'s pre-roll video, as Plex\'s Cinema Trailers.'),
       { heading: 'When paused' },
       tip(cycleRow('Summary with the controls', 'osdSummary', { off: 'Off', paused: 'When paused', always: 'Whenever the controls show' }), 'The story under the title in the player\'s controls.'),
-      tip(toggleRow('Poster with the controls', 'osdPoster'), 'The poster beside the title in the player\'s controls.'),
+      tip(cycleRow('Title art with the controls', 'osdArt', { off: 'Off', poster: 'Poster', logo: 'Logo' }), 'In the player\'s controls: the poster beside the title, or the title\'s logo in place of its name (its name when it has none).'),
       tip(toggleRow('Cast when paused', 'castOnPause'), 'Paused, who\'s starring shows under the title. ▲ from the seek bar picks a face, OK opens their page.'),
     ] },
     { name: 'Home', icon: icons.home, blurb: 'What Velox opens on, the top bar, Home\'s rows and carousel.', rows: () => [

@@ -642,6 +642,8 @@ html.mono-ratings .rating-oscar svg { -webkit-filter: grayscale(1) brightness(1.
 .osd-poster { display: none; width: 150px; height: 225px; margin-right: 36px; border-radius: 10px; object-fit: cover; flex-shrink: 0; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
 .osd-top.with-poster .osd-poster { display: block; }
 .osd-text { min-width: 0; flex: 1 1 auto; }
+/* Title art → Logo: the title's logo in place of its name. */
+.osd-logo { display: block; max-width: 640px; max-height: 150px; object-fit: contain; object-position: left bottom; filter: drop-shadow(0 2px 12px rgba(0, 0, 0, 0.7)); }
 .osd-title { font: 700 50px/1.1 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(var(--W) - 192px); }
 .osd-top.with-poster .osd-title { max-width: calc(var(--W) - 192px - 186px); }
 .osd-summary { margin-top: 16px; max-width: 1100px; font: 400 25px/1.5 var(--body); color: rgba(var(--cream-rgb), 0.86); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }

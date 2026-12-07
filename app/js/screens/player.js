@@ -11,6 +11,8 @@ import { copiesOf } from '../plex/shared.js';
 import { clock, episodeLabel, timeOfDay, uuid } from '../util/format.js';
 import { CONVERT, streamLimit, connectionKind, rungsFor, originalLabel, convertCap } from '../util/quality.js';
 import * as icons from '../ui/icons.js';
+import { showLogo } from '../ui/logo.js';
+import { clearLogo } from './home.js';
 import * as router from '../router.js';
 import { log, warn, error } from '../util/log.js';
 import { parseSubtitles, AssReader, assTags, CueTrack, cleanSubtitle } from '../player/subtitles.js';
@@ -201,10 +203,14 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   const osd = h('div', 'osd', el);
   const osdTop = h('div', 'osd-top', osd);
-  // Settings → Playback → While watching: the poster and summary next to the title.
+  // Settings → Playback → When paused: the poster next to the title, or the
+  // title's logo in its place, and the summary under it.
   const osdPoster = h('img', 'osd-poster', osdTop);
   osdPoster.alt = '';
   const osdText = h('div', 'osd-text', osdTop);
+  const osdLogo = h('img', 'osd-logo', osdText);
+  osdLogo.alt = '';
+  osdLogo.style.display = 'none';
   const osdTitle = h('div', 'osd-title', osdText);
   const osdSub = h('div', 'osd-sub', osdText);
   const osdSummary = h('div', 'osd-summary', osdText);
@@ -499,13 +505,11 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   function renderTitles() {
     renderCast();
-    if (item.type === 'episode') {
-      setText(osdTitle, item.grandparentTitle);
-      setText(osdSub, episodeLabel(item) + '   ' + item.title);
-    } else {
-      setText(osdTitle, item.title);
-      setText(osdSub, item.year || '');
-    }
+    const art = pref('osdArt');
+    const name = item.type === 'episode' ? item.grandparentTitle : item.title;
+    const logoPath = art === 'logo' ? clearLogo(item) : '';
+    showLogo(osdLogo, osdTitle, logoPath ? srv().image(logoPath, 640, 200, { format: 'png' }) : '', name, () => fitText(osdTitle, 50, 32));
+    setText(osdSub, item.type === 'episode' ? episodeLabel(item) + '   ' + item.title : item.year || '');
     const summaryWhen = pref('osdSummary');
     // Settings → Hide summaries of unwatched episodes: an episode on its first
     // watch keeps its summary to itself here too, even partway in (it can tell
@@ -513,10 +517,9 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const hideIt = pref('hideSpoilers') && item.type === 'episode' && !item.viewCount;
     setText(osdSummary, summaryWhen !== 'off' && !hideIt ? item.summary || '' : '');
     toggleClass(el, 'osd-sum-paused', summaryWhen === 'paused');
-    const poster = pref('osdPoster') ? (item.type === 'episode' ? item.grandparentThumb || item.parentThumb || item.thumb : item.thumb) : '';
+    const poster = art === 'poster' ? (item.type === 'episode' ? item.grandparentThumb || item.parentThumb || item.thumb : item.thumb) : '';
     toggleClass(osdTop, 'with-poster', !!poster);
     if (poster) osdPoster.src = srv().image(poster, 150, 225); else osdPoster.removeAttribute('src');
-    fitText(osdTitle, 50, 32);
   }
 
   // --- Timeline ---------------------------------------------------------

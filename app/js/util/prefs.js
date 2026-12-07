@@ -74,7 +74,7 @@ const DEFAULTS = {
   showExplore: true,     // Explore (Plex Discover suggestions) in the Home top bar
   audioChannels: 'original', // most audio channels sent to the TV: 'original', '6' (5.1) or '2' (stereo); more is converted
   osdSummary: 'off',     // the player's controls: the summary under the title: 'off', 'paused' (only while paused) or 'always'
-  osdPoster: false,      // ...and the poster next to it
+  osdArt: 'off',         // ...and beside it the poster ('poster'), or the title's logo in place of its name ('logo')
   castOnPause: false,    // ...and while paused, who's starring (▲ focuses a face, OK opens their page)
   displayMode: 'fit',    // video: 'fit' (whole picture, black bars) or 'stretch' (fills the screen)
   recapButton: true,    // YouTube recaps (plex/recap.js): Recap… in a show's menu, Recap of the season before in a season's
@@ -100,6 +100,9 @@ store.set('pref:homeHideWatched', undefined);
 // (seen and not being watched again).
 export const hidesWatched = () => pref('hideWatched') === 'all';
 export const isWatched = m => m.type === 'show' || m.type === 'season' ? !!m.leafCount && m.viewedLeafCount >= m.leafCount : !!m.viewCount && !m.viewOffset;
+// Poster with the controls (on/off) became Title art: off, poster or logo.
+if (store.get('pref:osdArt') === undefined && store.get('pref:osdPoster') === true) store.set('pref:osdArt', 'poster');
+store.set('pref:osdPoster', undefined);
 // Before introSkip there was an on/off autoSkipIntro.
 if (store.get('pref:introSkip') === undefined && store.get('pref:autoSkipIntro') === true) store.set('pref:introSkip', 'auto');
 
