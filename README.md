@@ -48,12 +48,24 @@ built on [SamSUCKS](https://github.com/rfaile313/samsucks) by rfaile313.
 
 <table>
   <tr>
+    <td><img src="docs/media/shared-row.jpg" alt="Home with a New from friend row of titles from a shared server"></td>
+    <td><img src="docs/media/shared-title.jpg" alt="Title page of a film on a friend's server"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/diary.jpg" alt="Diary of films watched, day by day, with half-star ratings"></td>
+    <td><img src="docs/media/diary-films.jpg" alt="Diary as a grid of films with ratings"></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
     <td><img src="docs/media/screensaver-pipes.jpg" alt="3D Pipes screensaver"></td>
     <td><img src="docs/media/screensaver-beziers.jpg" alt="Bezier curves screensaver"></td>
   </tr>
 </table>
 
-<sub>Screenshots of the real app with a real Plex library. The 3D Pipes and Bezier screensavers
+<sub>Screenshots of the real app with a real Plex library. The shared-server and Diary shots
+use a made-up library, watch history and ratings. The 3D Pipes and Bezier screensavers
 are the app's own code, rendered in headless Chrome.</sub>
 
 **Quick install:** with Developer Mode on and
