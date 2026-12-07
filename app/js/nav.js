@@ -24,7 +24,7 @@ import * as icons from './ui/icons.js';
 import { showFileInfo } from './ui/fileinfo.js';
 import { showRating, starText } from './ui/rating.js';
 import { showFixMatch } from './ui/fixmatch.js';
-import { discoverId, onWatchlist, setWatchlisted, watchlist, exploreHubs, listed as discoverSeasons } from './plex/discover.js';
+import { discoverId, onWatchlist, setWatchlisted, watchlist, exploreHubs, listed as discoverSeasons, rateDiscover, discoverRatings } from './plex/discover.js';
 import { shelfFor, pinShelf, unpinShelf, forgetShelf, setShelfOnHome, renameShelf, inBar, onHome } from './util/shelves.js';
 import { showPrompt } from './ui/menu.js';
 import { editSmartCollection } from './ui/smartedit.js';
@@ -245,9 +245,17 @@ async function openRemote(it) {
     icon: icons.bookmark, label: 'Add to Watchlist',
     run: () => setWatchlisted(id, !on).catch(e => error('watchlist failed', e)),
   };
-  const rows = requestRows(it).concat(id ? [wl] : []);
+  // Rated in plex.tv, as Plex's own apps rate what you don't have.
+  let rating = 0;
+  const rate = {
+    icon: icons.star, label: 'Rate…',
+    run: () => showRating({ title: 'Rate', subtitle: it.title, value: rating,
+      onSave: r => rateDiscover(id, r).catch(e => error('rating failed', e)) }),
+  };
+  const rows = requestRows(it).concat(id ? [wl, rate] : []);
   showMenu({ title: it.title, subtitle: (it.sub ? it.sub + '  ·  ' : '') + 'not in your library', items: rows.length ? rows : [{ label: 'Nothing to do here', run: () => {} }] });
   if (id) onWatchlist(id).then(v => { on = v; relabel(wl, v ? 'Remove from Watchlist' : 'Add to Watchlist'); }, () => {});
+  if (id) discoverRatings([id]).then(r => { rating = r[id] || 0; if (rating) relabel(rate, 'Your rating: ' + starText(rating)); }, () => {});
 }
 
 async function playRemote(it) {

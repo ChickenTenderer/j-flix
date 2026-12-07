@@ -57,6 +57,26 @@ export function setWatchlisted(id, on) {
   });
 }
 
+// --- Ratings of what isn't in the library (plex.tv keeps them per account,
+// as Plex's own apps rate a film from an actor's filmography). 1–10, -1 clears.
+
+export function rateDiscover(id, rating) {
+  return request(DISCOVER + '/actions/rate', {
+    method: 'PUT', token: session.token, params: { identifier: 'tv.plex.provider.discover', key: id, rating },
+  });
+}
+
+// Your ratings of these discover ids, fifty a request: id → 1–10 (unrated left out).
+export async function discoverRatings(ids) {
+  const out = {};
+  for (let i = 0; i < ids.length; i += 50) {
+    const json = await request(DISCOVER + '/library/metadata/' + ids.slice(i, i + 50).join(',') + '/userState', { token: session.token }).catch(() => ({}));
+    const st = (json.MediaContainer || {}).UserState;
+    (Array.isArray(st) ? st : st ? [st] : []).forEach(u => { if (u.userRating > 0) out[u.ratingKey] = u.userRating; });
+  }
+  return out;
+}
+
 // --- Explore: Plex's own suggestion rows (Trending on Your Services, Most
 // Watchlisted This Week, Coming Soon…), as Plex promotes them, with their
 // first movies and shows. Trailer and browse-by rows are left out.

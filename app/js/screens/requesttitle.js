@@ -10,7 +10,8 @@ import { session } from '../session.js';
 import { duration } from '../util/format.js';
 import { renderRatings } from '../ui/ratings.js';
 import * as icons from '../ui/icons.js';
-import { discoverId, onWatchlist, setWatchlisted } from '../plex/discover.js';
+import { discoverId, onWatchlist, setWatchlisted, rateDiscover, discoverRatings } from '../plex/discover.js';
+import { showRating, starText } from '../ui/rating.js';
 import * as seerr from '../plex/seerr.js';
 import { openRequest } from '../ui/request.js';
 import { error } from '../util/log.js';
@@ -39,6 +40,7 @@ export function RequestTitleScreen(initial, { openItem }) {
   let failed = '';
   let ratings = [];
   let watchlisted = null;
+  let myRating = null; // your plex.tv rating, 1–10 (0 none); null until known
   let buttons = [];
   let index = 0;
   const wlId = discoverId(initial);
@@ -108,6 +110,14 @@ export function RequestTitleScreen(initial, { openItem }) {
         setWatchlisted(wlId, next).then(() => { watchlisted = next; if (alive) renderButtons(); }, e => error('watchlist failed', e));
       });
     }
+    // Rated in plex.tv (not your server's), like Plex's own apps; in the
+    // library it's rated there instead (its own page).
+    if (wlId && myRating != null && !(t && t.ratingKey)) {
+      add(icons.star, myRating ? starText(myRating) : 'Rate', () => showRating({
+        title: (t && t.name) || initial.title || 'Rate', subtitle: initial.year ? String(initial.year) : '', value: myRating,
+        onSave: r => rateDiscover(wlId, r).then(() => { myRating = r > 0 ? r : 0; if (alive) renderButtons(); }, e => error('rating failed', e)),
+      }));
+    }
     index = Math.max(0, Math.min(index, buttons.length - 1));
     buttons.forEach((b, i) => toggleClass(b.el, 'focus', i === index));
   }
@@ -130,6 +140,7 @@ export function RequestTitleScreen(initial, { openItem }) {
   }
 
   if (wlId) onWatchlist(wlId).then(on => { watchlisted = on; if (alive) renderButtons(); }, () => {});
+  if (wlId) discoverRatings([wlId]).then(r => { myRating = r[wlId] || 0; if (alive) renderButtons(); }, () => {});
   render();
   load();
 

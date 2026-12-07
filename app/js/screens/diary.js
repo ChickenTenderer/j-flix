@@ -2,7 +2,8 @@
 // history. Two views, switched at the top: Diary, each viewing by month and
 // day with its poster, year, your rating and ⟳ for one seen before; Films,
 // the films as a poster grid, last watched first, your stars under each.
-// OK opens a title, holding OK rates it (ui/rating.js, half stars, saved in Plex).
+// OK opens a title, holding OK rates it (ui/rating.js, half stars: on your
+// server, or in plex.tv for a film no longer on it).
 // Over Insights' period. The history is the server owner's to read.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { addClock } from '../ui/clock.js';
@@ -12,6 +13,7 @@ import { showMenu } from '../ui/menu.js';
 import { showRating, starText as stars } from '../ui/rating.js';
 import { load as loadImage } from '../ui/images.js';
 import { request } from '../plex/client.js';
+import { discoverId, rateDiscover, discoverRatings } from '../plex/discover.js';
 import { enabled as seerrEnabled, call as seerrCall } from '../plex/seerr.js';
 import { error } from '../util/log.js';
 import * as store from '../util/store.js';
@@ -76,7 +78,7 @@ async function fromCatalogue(plays) {
         const poster = (m && (m.thumb || ((m.Image || []).find(i => i.type === 'coverPoster') || {}).url)) || await seerrPoster(p.title, y);
         catalogue.set(key, m || poster ? { title: (m && m.title) || p.title, year: (m && m.year) || y, thumb: poster, guid: m && m.guid } : null);
       }
-      if (catalogue.get(key)) out[key] = catalogue.get(key);
+      if (catalogue.get(key)) out[key] = Object.assign({}, catalogue.get(key)); // its own: the rating goes on it
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
@@ -241,6 +243,11 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem 
       // Gone from the library: its poster and year from Plex's catalogue.
       Object.assign(found, await fromCatalogue(lost.filter(p => !found[lostKey(p)])));
       if (!alive) return;
+      // Their ratings, kept in plex.tv (not on your server).
+      const gone = Object.values(found).filter(m => !m.ratingKey && discoverId(m));
+      const rated = await discoverRatings([...new Set(gone.map(discoverId))]).catch(() => ({}));
+      gone.forEach(m => { m.userRating = rated[discoverId(m)]; });
+      if (!alive) return;
       build(plays, details, found);
       render();
     } catch (e) {
@@ -275,22 +282,26 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem 
   // Hold OK: your rating, ½ to 5 stars. Only a film still in the library can be rated.
   function rate(item) {
     if (!item) return;
-    if (!item.ratingKey) {
-      showMenu({ title: item.title || 'Rate', subtitle: 'No longer on your server: Plex only rates what\u2019s in your library.',
+    // In the library: rated on your server. Gone from it: in plex.tv, as Plex's
+    // own apps rate what you don't have.
+    const id = !item.ratingKey && discoverId(item);
+    if (!item.ratingKey && !id) {
+      showMenu({ title: item.title || 'Rate', subtitle: 'Plex doesn\u2019t know this film, so it can\u2019t be rated.',
         items: [{ label: 'OK', run: () => {} }] });
       return;
     }
-    const current = Math.round(Number(item.userRating) || 0);
-    const set = r => serverOf(item).rate(item.ratingKey, r).then(() => {
+    const same = x => (item.ratingKey ? x.ratingKey === item.ratingKey : x.guid === item.guid);
+    const set = r => (id ? rateDiscover(id, r) : serverOf(item).rate(item.ratingKey, r)).then(() => {
       // The same film everywhere in the list (entries share its details).
-      entries.forEach(e => { if (e.item.ratingKey === item.ratingKey) e.item.userRating = r > 0 ? r : undefined; });
-      films.forEach(f => { if (f.ratingKey === item.ratingKey) { f.userRating = r > 0 ? r : undefined; f.sub = stars(f.userRating); } });
+      const v = r > 0 ? r : undefined;
+      entries.forEach(e => { if (same(e.item)) e.item.userRating = v; });
+      films.forEach(f => { if (same(f)) { f.userRating = v; f.sub = stars(v); } });
       pool.forEach(p => { p.at = -1; });
       if (grid) grid.setTotal(films.length);
       render();
-      serverOf(item).invalidate();
+      if (!id) serverOf(item).invalidate();
     }, e => error('rating failed', e));
-    showRating({ title: item.title, subtitle: item.year ? String(item.year) : '', value: current, onSave: set });
+    showRating({ title: item.title, subtitle: item.year ? String(item.year) : '', value: item.userRating, onSave: set });
   }
 
   render();
