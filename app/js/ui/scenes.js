@@ -459,17 +459,11 @@ export const startPlasma = quadScene(SILK); // 'plasma' in the settings, from be
 // eight, something rarer: a beach ball (rolling), a pool noodle, a paper
 // boat, an inflatable flamingo or a few leaves. Kinds as in floaters.js.
 const rand = n => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
-// The floater a preview asked for (Settings → Screensaver → Floater): the
-// next Pool brings only it, starting a crossing at once. Kinds as below.
-export const FLOATERS = ['Swim ring', 'Rubber duck', 'Beach ball', 'Pool noodle', 'Paper boat', 'Flamingo', 'Leaves'];
-let asked = null;
-export function previewFloater(kind) { asked = kind; }
 const NOODLES = [[0.2, 0.85, 0.35], [1.0, 0.35, 0.6], [1.0, 0.55, 0.1], [0.2, 0.6, 1.0]];
-function floatAt(t, only) {
+function floatAt(t) {
   const n = Math.floor(t / 80), age = t / 80 - n;
   let kind = rand(n * 1.7 + 0.3) < 1 / 8 ? 2 + Math.floor(rand(n + 0.77) * 5) : n % 2;
   if (DEV && window.__float != null) kind = window.__float; // dev tools
-  if (only != null) kind = only;
   const f = {
     kind, x: -0.15 + age * 2.1, y: 0.2 + 0.6 * rand(n + 1) + 0.05 * Math.sin(age * 6) + 0.002 * Math.sin(t * 1.3),
     heading: rand(n + 7.3) * 6.28 + age * 1.5 + 0.15 * Math.sin(t * 0.4),
@@ -485,12 +479,9 @@ export const startPool = quadScene(POOL, (gl, prog) => {
   ['uTile', 'uGrout', 'uWater'].forEach((name, i) => gl.uniform3fv(gl.getUniformLocation(prog, name), c[i]));
   const uFloat = gl.getUniformLocation(prog, 'uFloat');
   const floaters = makeFloaters(gl, program);
-  const only = asked; asked = null;
-  let shift = null; // for a preview's floater: its crossing just begun
   return {
     frame(t, quad) {
-      if (only != null && shift == null) shift = 80 * (Math.floor(t / 80) + 1.18) - t;
-      const f = floatAt(t + (shift || 0), only);
+      const f = floatAt(t);
       gl.uniform4f(uFloat, f.x, f.y, f.heading, f.kind);
       quad();
       if (!f.kind || f.x < -0.3 || f.x > 2.1) return;
