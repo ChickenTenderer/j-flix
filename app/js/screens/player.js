@@ -73,6 +73,8 @@ const sleepEnd = () => SLEEP_STEPS[sleep.step] === 'end';
 let autoRun = { count: 0, keyAt: -1 };
 
 // Marker types the player offers to skip, with the setting for each.
+// The file's gone from the server though Plex still lists it.
+const MISSING_FILE = 'The file is missing on the server. Plex still lists it, but it may have been replaced or deleted; a library scan or emptying the trash will tidy it up.';
 const MARKER_PREFS = { intro: 'introSkip', credits: 'credits', recap: 'recapSkip', commercial: 'adSkip' };
 const SKIP_LABELS = { intro: 'Skip Intro', credits: 'Skip Credits', recap: 'Skip Recap', commercial: 'Skip Ad' };
 
@@ -961,7 +963,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
           return;
         }
       }
-      const full = await srv().metadata(item.ratingKey, { markers: true, chapters: true });
+      const full = await srv().metadata(item.ratingKey, { markers: true, chapters: true, checkFiles: true });
       if (!alive) return;
       item = full;
       duration = item.duration || duration;
@@ -973,6 +975,16 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       // The chosen version applies to the first item only; later episodes play their first.
       const versions = item.Media || [];
       media = versions[item.ratingKey === initial.ratingKey ? Math.min(mediaIndex, versions.length - 1) : 0] || versions[0];
+      // A file Plex still lists but that's gone (an old copy after Sonarr or
+      // Radarr upgraded it, before Plex empties its trash): another version
+      // that's there, else say so instead of a player error.
+      const gone = m => (m.Part || []).some(p => p.exists === false || p.accessible === false);
+      if (media && gone(media)) {
+        const other = versions.find(m => m !== media && !gone(m));
+        if (!other) throw new Error(MISSING_FILE);
+        warn('player: version missing on the server, playing another', (media.Part[0] || {}).file);
+        media = other;
+      }
       part = media && media.Part && media.Part[0];
       if (!part) throw new Error('No playable media');
       partStart = 0;
@@ -1021,7 +1033,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     error('playback failed', msg);
     toggleClass(spinner, 'on', false);
     errorEl.classList.remove('hidden');
-    setText(errorEl, 'Playback failed: ' + msg);
+    setText(errorEl, msg === MISSING_FILE ? msg : 'Playback failed: ' + msg);
   }
 
   // --- Controls ---------------------------------------------------------

@@ -249,10 +249,11 @@ export class Server {
     }
   }
 
-  async metadata(ratingKey, { markers = false, extras = false, chapters = false } = {}) {
+  // checkFiles: each Part says whether its file is still there (exists, accessible).
+  async metadata(ratingKey, { markers = false, extras = false, chapters = false, checkFiles = false } = {}) {
     const mc = await this.get('/library/metadata/' + ratingKey, {
       includeOnDeck: 1, includeExtras: extras ? 1 : 0, includeMarkers: markers ? 1 : undefined,
-      includeChapters: chapters ? 1 : undefined,
+      includeChapters: chapters ? 1 : undefined, checkFiles: checkFiles ? 1 : undefined,
     });
     const item = (mc.Metadata || [])[0];
     if (item && mc.OnDeck && mc.OnDeck.Metadata) item.onDeck = mc.OnDeck.Metadata[0];
