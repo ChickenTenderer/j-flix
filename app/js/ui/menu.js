@@ -13,9 +13,11 @@ import * as router from '../router.js';
 // whatever is on. anchor: an element (a toolbar button) to open just under,
 // instead of at the right edge.
 // oneLine: long labels end in "…" instead of wrapping (a list of names).
-export function showMenu({ title, subtitle, items, onClose, start = 0, focus = null, anchor = null, oneLine = false }) {
+// fit: the box as wide as its longest row needs, on one line (up to most of
+// the screen), instead of the usual width.
+export function showMenu({ title, subtitle, items, onClose, start = 0, focus = null, anchor = null, oneLine = false, fit = false }) {
   const el = h('div', 'menu-overlay', document.body);
-  const box = h('div', 'menu-box' + (oneLine ? ' menu-oneline' : ''), el);
+  const box = h('div', 'menu-box' + (oneLine || fit ? ' menu-oneline' : '') + (fit ? ' menu-fit' : ''), el);
   h('div', 'menu-title', box).textContent = title || '';
   const subEl = subtitle != null ? h('div', 'menu-sub', box) : null;
   if (subEl) subEl.textContent = subtitle;

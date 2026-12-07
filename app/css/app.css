@@ -553,6 +553,9 @@ html.btn-icons-only .detail-buttons .btn span { display: none; }
   padding: 34px 26px 26px; border-radius: 26px; background: rgba(var(--raised-rgb), 0.97);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
 }
+/* fit: as wide as the longest row, on one line (Play version, Skipping). */
+.menu-box.menu-fit { width: auto; min-width: 620px; max-width: 1560px; }
+.menu-fit .menu-row span { white-space: nowrap; }
 .menu-title { padding: 0 14px; font: 700 34px/1.15 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu-sub { padding: 6px 14px 0; font: 500 22px var(--body); color: var(--dim); white-space: pre-line; }
 .menu-sub:empty { display: none; }

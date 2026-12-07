@@ -493,28 +493,23 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     return own.concat(...copies.map(c => c.item.Media.map((m, i) => ({ it: c.item, m, i }))));
   }
 
-  // Where a version is, when there's more than one server to say: "Your
-  // server" or the owner's ("friend's server").
-  function whereLabel(it) {
-    const s = serverOf(it);
-    return s === session.server ? 'Your server' : (s.owner || s.name) + '\u2019s server';
-  }
-
   // A copy elsewhere plays from there, at the place shown here (each server
   // keeps its own progress; this one's is what the page says).
   function pickVersion() {
     const offset = item.viewOffset || 0;
     const all = allVersions();
-    const servers = new Set(all.map(v => serverOf(v.it)));
     showMenu({
       title: 'Play version',
       subtitle: offset ? 'Resumes at ' + clock(offset) : '',
+      // A copy on someone else's server ends with its people icon in their
+      // colour; the box is as wide as the longest version's details.
       items: all.map(v => ({
         icon: icons.play,
         end: serverOf(v.it) !== session.server ? serverDot(serverOf(v.it)) : undefined,
-        label: versionLabel(v.m, v.it.Media) + (servers.size > 1 ? '  ·  ' + whereLabel(v.it) : ''),
+        label: versionLabel(v.m, v.it.Media),
         run: () => playItem(v.it, { offset, mediaIndex: v.i }),
       })),
+      fit: true,
     });
   }
 
