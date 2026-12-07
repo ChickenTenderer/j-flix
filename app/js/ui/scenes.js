@@ -1,5 +1,5 @@
-// Ambient scenes: northern lights, a nebula, silk and fireflies. The first
-// three are one fragment shader over the whole screen, drawn at half
+// Ambient scenes: northern lights, a nebula, silk, a lava lamp and
+// fireflies. All but fireflies are one fragment shader over the whole screen, drawn at half
 // resolution (the TV's GPU manages about 16 fps at 1080p, 45+ at 540p) and
 // stretched, which suits their soft shapes. Fireflies are points, like the
 // starfield, so they draw at full resolution.
@@ -96,7 +96,53 @@ const SILK = 'precision highp float; uniform float uTime; uniform vec2 uRes;'
   + '  gl_FragColor = vec4(col, 1.0);'
   + '}';
 
-function quadScene(fs) {
+// A lava lamp: wax blobs (metaballs) rising off a pool at the bottom as
+// they warm and sinking as they cool, merging where they meet, lit from
+// below. Each blob's path comes from the clock, so a frame is one pass with
+// no work in JavaScript. One colour of wax in one colour of liquid, picked
+// at random each time from pairs that go together (LAVA_COLOURS).
+const LAVA = NOISE + 'uniform vec3 uWax, uHot, uBg;'
+  + 'void main() {'
+  + '  vec2 u = gl_FragCoord.xy / uRes; vec2 p = vec2(u.x * 1.7778, u.y); float t = uTime;'
+  + '  float f = 0.0;'
+  + '  for (int i = 0; i < 11; i++) {'
+  + '    float k = float(i), s = hash(vec2(k, 1.3)), s2 = hash(vec2(k, 7.1));'
+  + '    float ph = t * (0.025 + 0.025 * s) * 6.2832 + s2 * 6.2832;'
+  // Up and down, easing at each end where the wax warms or cools.
+  + '    float tri = abs(fract(ph / 6.2832) * 2.0 - 1.0); float y = mix(-0.12, 1.12, mix(tri, smoothstep(0.0, 1.0, tri), 0.6));'
+  + '    float x = 0.15 + 1.48 * fract(s * 7.13 + k * 0.37) + 0.1 * sin(t * 0.05 + k * 2.1);'
+  + '    float r = 0.055 + 0.065 * hash(vec2(k, 3.7));'
+  + '    vec2 d = p - vec2(x, y); d.y /= 1.0 + 0.4 * abs(sin(ph));' // drawn out when moving
+  + '    f += r * r / max(dot(d, d), 1e-5);'
+  + '  }'
+  // The pools of wax at the bottom and, thinner, the top.
+  + '  float b = u.y + 0.05 - 0.025 * sin(p.x * 3.1 + t * 0.11) - 0.015 * sin(p.x * 7.3 - t * 0.07);'
+  + '  f += 0.009 / max(b * b, 1e-5);'
+  + '  float tp = 1.04 - u.y - 0.015 * sin(p.x * 4.3 - t * 0.09);'
+  + '  f += 0.0012 / max(tp * tp, 1e-5);'
+  + '  float heat = 0.65 + 0.55 * exp(-u.y * 2.2);' // the lamp underneath
+  // The liquid: dark, glowing up from the bottom and around the wax.
+  + '  vec3 col = uBg * (0.35 + 0.9 * exp(-u.y * 2.6)) + uWax * 0.06 * smoothstep(0.4, 1.0, f);'
+  // The wax: brighter where it's thick, a darker rim at its edge.
+  + '  vec3 wax = mix(uWax, uHot, 0.4 * smoothstep(1.0, 3.5, f)) * heat * (0.72 + 0.28 * smoothstep(1.0, 1.45, f));'
+  + '  col = mix(col, wax, smoothstep(0.975, 1.025, f));'
+  + '  vec2 v = u - 0.5; col *= 1.0 - 0.7 * dot(v, v);'
+  + '  col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;'
+  + '  gl_FragColor = vec4(col, 1.0);'
+  + '}';
+// [wax, its hot core, the liquid]
+const LAVA_COLOURS = [
+  [[1.0, 0.33, 0.08], [1.0, 0.75, 0.3], [0.25, 0.04, 0.12]],  // orange in red
+  [[1.0, 0.3, 0.6], [1.0, 0.72, 0.86], [0.04, 0.06, 0.25]],   // pink in blue
+  [[0.55, 0.95, 0.2], [0.9, 1.0, 0.6], [0.02, 0.14, 0.16]],   // lime in teal
+  [[0.22, 0.5, 1.0], [0.62, 0.86, 1.0], [0.03, 0.04, 0.16]],  // blue in navy
+  [[1.0, 0.66, 0.1], [1.0, 0.9, 0.5], [0.18, 0.07, 0.02]],    // amber in brown
+  [[0.66, 0.3, 1.0], [0.9, 0.72, 1.0], [0.1, 0.02, 0.18]],    // violet in plum
+  [[0.1, 0.88, 0.82], [0.7, 1.0, 0.95], [0.12, 0.03, 0.2]],   // turquoise in purple
+];
+
+// setup(gl, prog): a scene's own uniforms, once.
+function quadScene(fs, setup) {
   return container => {
     const g = glCanvas(container, QUAD_VS, fs, { antialias: false }, [960, 540]);
     if (!g) return null;
@@ -107,6 +153,7 @@ function quadScene(fs) {
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
     gl.uniform2f(gl.getUniformLocation(prog, 'uRes'), canvas.width, canvas.height);
+    if (setup) setup(gl, prog);
     const uTime = gl.getUniformLocation(prog, 'uTime');
     const from = Math.random() * 600; // a different sky each time
     let running = true;
@@ -124,6 +171,10 @@ function quadScene(fs) {
 export const startAurora = quadScene(AURORA);
 export const startNebula = quadScene(NEBULA);
 export const startPlasma = quadScene(SILK); // 'plasma' in the settings, from before
+export const startLava = quadScene(LAVA, (gl, prog) => {
+  const c = LAVA_COLOURS[DEV && window.__lava != null ? window.__lava : Math.floor(Math.random() * LAVA_COLOURS.length)]; // __lava: dev tools
+  ['uWax', 'uHot', 'uBg'].forEach((name, i) => gl.uniform3fv(gl.getUniformLocation(prog, name), c[i]));
+});
 
 // Fireflies over a summer meadow at night: a sky with stars and the moon,
 // hazy hills and a tree line, grass in front. The meadow doesn't move, so

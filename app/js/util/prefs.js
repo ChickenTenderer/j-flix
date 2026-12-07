@@ -14,7 +14,7 @@ const DEFAULTS = {
   quality: 'auto',       // streaming quality, see util/quality.js
   screensaver: 5,        // minutes without a key press (may be fractional); 0 = off
   screensaverLogo: 'logo', // 'logo', 'dvd', 'backdrops', 'pipes', 'starfield', 'beziers' or 'scenes'
-  screensaverScene: 'random', // scenes: 'random', 'aurora', 'nebula', 'plasma' (shown as Silk) or 'fireflies'
+  screensaverScene: 'random', // scenes: 'random', 'aurora', 'nebula', 'plasma' (shown as Silk), 'fireflies' or 'lava'
   nightSky: 'auto',        // Fireflies' stars: 'auto' (the time zone's), 'far', 'north', 'tropics' or 'south' (ui/nightsky.js)
   screensaverText: true,  // backdrops: title and clock over the pictures
   textSize: 'medium',    // overview text on Home and the detail pages: 'small', 'medium' or 'large'
