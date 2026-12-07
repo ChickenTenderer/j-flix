@@ -1,5 +1,5 @@
-// Ambient scenes: northern lights, a nebula, silk, a lava lamp and
-// fireflies. All but fireflies are one fragment shader over the whole screen, drawn at half
+// Ambient scenes: northern lights, a nebula, silk, a lava lamp, a wave
+// machine and fireflies. All but fireflies are one fragment shader over the whole screen, drawn at half
 // resolution (the TV's GPU manages about 16 fps at 1080p, 45+ at 540p) and
 // stretched, which suits their soft shapes. Fireflies are points, like the
 // starfield, so they draw at full resolution.
@@ -141,6 +141,64 @@ const LAVA_COLOURS = [
   [[0.1, 0.88, 0.82], [0.7, 1.0, 0.95], [0.12, 0.03, 0.2]],   // turquoise in purple
 ];
 
+// A wave machine: coloured water under clear oil, rocking from side to side.
+// The surface is one height per column: the whole tank tilting, the tank's
+// own sloshing (standing waves that meet the walls flat), and a crest that
+// runs across and piles up against each wall (with its mirror images, as
+// a wave reflects). Foam where the crest rides, a glint of glass at the
+// edges. One of a few water blues each time (WAVE_COLOURS).
+const WAVE = NOISE + 'uniform vec3 uDeep, uShallow, uOil;'
+  // A crest at d from its top: a rounded point (water's crests are sharp,
+  // its troughs wide), steeper on the side it's heading (v).
+  + 'float bump(float d, float v) { float k = d * v > 0.0 ? 9.0 : 6.0; return exp(-k * (sqrt(d * d + 0.0016) - 0.04)); }'
+  // Ripples running across, as Gerstner waves: the water moves in circles,
+  // so it bunches at the crests (sharp) and spreads in the troughs. Their
+  // phase at x is found by a few steps back from where it has moved
+  // (they mustn't bunch past a point, or the steps don't settle).
+  + 'float ripples(float x, float t) {'
+  + '  float x0 = x;'
+  + '  for (int i = 0; i < 4; i++) x0 = x + 0.025 * sin(14.0 * x0 - t * 1.3) + 0.009 * sin(29.0 * x0 + t * 1.9 + 1.0);'
+  + '  return 0.012 * cos(14.0 * x0 - t * 1.3) + 0.005 * cos(29.0 * x0 + t * 1.9 + 1.0); }'
+  // The surface's height at x and its crest's share; t in seconds.
+  + 'float surf(float x, float t, out float crest, out float rip) {'
+  + '  float ph = t * 6.2832 / 16.0;' // one rock every 16 seconds
+  + '  float p = 0.5 - 0.5 * cos(ph + 1.2), v = sin(ph + 1.2);' // the crest, lagging the tilt
+  + '  crest = bump(x - p, v) + bump(x + p, -v) + bump(2.0 - x - p, -v);'
+  + '  return 0.45 + 0.12 * sin(ph) * (x - 0.5) * 2.0 + 0.11 * crest'
+  + '    + 0.025 * cos(6.2832 * x) * cos(t * 0.9 + 1.0) + 0.012 * cos(9.4248 * x) * cos(t * 1.25 + 2.0)'
+  + '    + (rip = ripples(x, t)); }'
+  + 'void main() {'
+  + '  vec2 u = gl_FragCoord.xy / uRes; float x = u.x, t = uTime, e = 2.0 / uRes.y;'
+  + '  float crest;'
+  + '  float rip, c2, r2;'
+  + '  float h = surf(x, t, crest, rip);'
+  + '  float slope = 0.0;'
+  + '  if (abs(u.y - h) < 0.03) slope = (surf(x + 0.004, t, c2, r2) - surf(x - 0.004, t, c2, r2)) / 0.008;' // only the surface line uses it
+  // The oil: dark, with the water's glow just above it.
+  + '  vec3 col = uOil * (0.7 + 0.5 * u.y) + uShallow * 0.1 * exp(-max(u.y - h, 0.0) * 12.0);'
+  // The water: lighter towards the top.
+  + '  float depth = clamp((h - rip - u.y) / 0.45, 0.0, 1.0);' // from the surface without its ripples, so they don't streak the water below
+  + '  vec3 sea = mix(uShallow, uDeep, sqrt(depth));'
+  // A crest is thin: light comes through it.
+  + '  sea += uShallow * 0.35 * smoothstep(0.2, 1.0, crest) * (1.0 - depth) * (1.0 - depth) * (1.0 - depth);'
+  // Foam along the crest, and the surface's bright edge.
+  + '  float foam = smoothstep(0.3, 1.0, crest) * smoothstep(0.035, 0.0, h - u.y) * (0.45 + 0.55 * noise(vec2(x * 70.0 - t * 2.0, u.y * 70.0)));'
+  + '  sea = mix(sea, vec3(0.92, 0.96, 1.0), foam * 0.7);'
+  + '  col = mix(col, sea, smoothstep(h + e, h - e, u.y));'
+  + '  col += mix(uShallow, vec3(1.0), 0.6) * (0.45 + 0.5 * crest + 0.5 * clamp(slope * 0.7, 0.0, 1.0)) * exp(-abs(u.y - h) * uRes.y * 0.7);' // faces turned up to the right catch the light
+  // The glass: a glint down each side, darker corners.
+  + '  col += vec3(0.05) * (exp(-x * 60.0) + exp(-(1.0 - x) * 60.0));'
+  + '  vec2 vg = u - 0.5; col *= 1.0 - 0.6 * dot(vg, vg);'
+  + '  col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;'
+  + '  gl_FragColor = vec4(col, 1.0);'
+  + '}';
+// [deep water, near the top, the oil]
+const WAVE_COLOURS = [
+  [[0.0, 0.05, 0.25], [0.08, 0.45, 0.9], [0.015, 0.025, 0.06]],   // blue
+  [[0.0, 0.14, 0.2], [0.1, 0.72, 0.75], [0.01, 0.04, 0.05]],      // turquoise
+  [[0.0, 0.09, 0.2], [0.05, 0.55, 0.8], [0.01, 0.03, 0.055]],     // ocean
+];
+
 // setup(gl, prog): a scene's own uniforms, once.
 function quadScene(fs, setup) {
   return container => {
@@ -171,6 +229,10 @@ function quadScene(fs, setup) {
 export const startAurora = quadScene(AURORA);
 export const startNebula = quadScene(NEBULA);
 export const startPlasma = quadScene(SILK); // 'plasma' in the settings, from before
+export const startWaves = quadScene(WAVE, (gl, prog) => {
+  const c = WAVE_COLOURS[DEV && window.__waves != null ? window.__waves : Math.floor(Math.random() * WAVE_COLOURS.length)]; // __waves: dev tools
+  ['uDeep', 'uShallow', 'uOil'].forEach((name, i) => gl.uniform3fv(gl.getUniformLocation(prog, name), c[i]));
+});
 export const startLava = quadScene(LAVA, (gl, prog) => {
   const c = LAVA_COLOURS[DEV && window.__lava != null ? window.__lava : Math.floor(Math.random() * LAVA_COLOURS.length)]; // __lava: dev tools
   ['uWax', 'uHot', 'uBg'].forEach((name, i) => gl.uniform3fv(gl.getUniformLocation(prog, name), c[i]));
