@@ -573,7 +573,7 @@ html.btn-icons-only .detail-buttons .btn span { display: none; }
 .menu-end .owner-icon svg { width: 24px; height: 24px; }
 .menu-row.on::after { content: '✓'; margin-left: auto; color: var(--accent); }
 .menu-row.on.focus::after { color: var(--bg); }
-.menu-adjust::before { content: '◀'; order: 2; margin-left: auto; padding-right: 14px; font-size: 18px; opacity: 0.4; }
+.menu-adjust::before { content: '◀'; order: 2; margin-left: auto; padding-left: 40px; padding-right: 14px; font-size: 18px; opacity: 0.4; }
 .menu-adjust::after, .menu-adjust.on::after { content: '▶'; order: 3; margin-left: 0; font-size: 18px; color: inherit; opacity: 0.4; }
 .menu-adjust span { order: 1; }
 /* A group under the row above (Top bar: the pinned ones under Pinned): indented, a
