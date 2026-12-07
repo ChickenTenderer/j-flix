@@ -4,7 +4,8 @@
 // (films and episodes), and who watched most (Everyone). Top: the shows and
 // films. When: hour of day, weekday and the last twelve months. What:
 // genres, decades, studios. ◀▶ pick the period or Just me / Everyone at the
-// top, OK applies it. The history is the server owner's to read.
+// top, OK applies it; Diary at the end opens the films watched, day by day
+// (screens/diary.js). The history is the server owner's to read.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { addClock } from '../ui/clock.js';
 import { session } from '../session.js';
@@ -99,7 +100,7 @@ function lastMonths(plays) {
 
 const top = (counts, n) => Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, n).map(k => [k, counts[k]]);
 
-export function InsightsScreen() {
+export function InsightsScreen({ openDiary } = {}) {
   const el = h('div', 'screen insights');
   const pagesEl = h('div', 'ins-pages', el);
   const head = h('div', 'ins-head', el);
@@ -110,7 +111,7 @@ export function InsightsScreen() {
 
   let period = 'month';
   let justMe = true;
-  let pick = 1;       // 0…4 the periods, 5 Just me / Everyone
+  let pick = 1;       // 0…4 the periods, 5 Just me / Everyone, 6 Diary
   let section = 0;
   let alive = true;
   let loadGen = 0;
@@ -131,6 +132,9 @@ export function InsightsScreen() {
     const who = h('div', 'ins-chip on ins-who', choicesEl);
     who.textContent = justMe ? 'Just me' : 'Everyone';
     toggleClass(who, 'focus', pick === 5);
+    const diary = h('div', 'ins-chip ins-who', choicesEl);
+    diary.textContent = 'Diary';
+    toggleClass(diary, 'focus', pick === 6);
     tabsEl.innerHTML = '';
     SECTIONS.forEach((name, i) => {
       const t = h('div', 'ins-tab', tabsEl);
@@ -421,12 +425,14 @@ export function InsightsScreen() {
     onKey(action) {
       switch (action) {
         case 'left': pick = Math.max(0, pick - 1); renderHead(); return true;
-        case 'right': pick = Math.min(5, pick + 1); renderHead(); return true;
+        case 'right': pick = Math.min(openDiary ? 6 : 5, pick + 1); renderHead(); return true;
         case 'down': section = Math.min(SECTIONS.length - 1, section + 1); renderSection(); return true;
         case 'up':
           if (section === 0) return false; // the Home button
           section--; renderSection(); return true;
         case 'enter':
+          // Diary: the films you watched, by day (Just me: your account's).
+          if (pick === 6) { if (openDiary) openDiary({ accountID: justMe ? myAccount || null : null, from: since(period), period: PERIODS.find(x => x[0] === period)[1] }); return true; }
           if (pick === 5) justMe = !justMe; else period = PERIODS[pick][0];
           renderHead();
           load();

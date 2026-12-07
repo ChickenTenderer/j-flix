@@ -1349,3 +1349,46 @@ html.no-anim .osd-face, html.no-anim .osd-person { transition: none; }
 .yt-time { font-variant-numeric: tabular-nums; }
 .yt-state:empty { display: none; }
 .yt-keys { margin-left: auto; opacity: 0.6; }
+
+/* Diary (Insights → Diary): viewings by month and day, or the films as a grid */
+.diary { background: var(--bg); }
+.diary-tabs { display: flex; margin-left: auto; margin-right: 200px; align-self: center; } /* the clock is at the right */
+.diary-tabs > * + * { margin-left: 14px; }
+.diary-note { position: absolute; top: 260px; left: 96px; }
+.diary-list { position: absolute; top: 170px; left: 96px; right: 96px; bottom: 0; overflow: hidden; }
+.diary-cols { display: flex; height: 50px; align-items: center; border-bottom: 2px solid rgba(var(--cream-rgb), 0.1);
+  font: 600 18px var(--body); letter-spacing: 1.5px; text-transform: uppercase; color: var(--dim); }
+.diary-cols span:nth-child(1) { width: 140px; }
+.diary-cols span:nth-child(2) { width: 110px; }
+.diary-cols span:nth-child(3) { flex: 1; }
+.diary-cols span:nth-child(4) { width: 170px; }
+.diary-cols span:nth-child(5) { width: 290px; }
+.diary-track { position: absolute; top: 80px; left: 0; right: 0; }
+.diary-row { position: absolute; left: 0; right: 0; height: 108px; display: flex; align-items: center;
+  border-bottom: 1px solid rgba(var(--cream-rgb), 0.07); }
+.diary-ring { position: absolute; left: -16px; right: -16px; height: 108px; border-radius: 16px; opacity: 0;
+  background: rgba(var(--cream-rgb), 0.1); box-shadow: inset 0 0 0 3px var(--cream); }
+.diary-ring.on { opacity: 1; }
+.diary-month { width: 104px; height: 70px; margin-right: 36px; border-radius: 10px; text-align: center;
+  background: rgba(var(--cream-rgb), 0.14); color: var(--cream); }
+.diary-month-name { font: 700 26px/40px var(--body); text-transform: uppercase; letter-spacing: 1px; }
+.diary-month-year { font: 500 17px/18px var(--body); color: var(--dim); }
+.diary-day { width: 110px; font: 300 44px var(--body); color: var(--dim); font-variant-numeric: tabular-nums; }
+.diary-pic { width: 60px; height: 90px; margin-right: 28px; border-radius: 6px; overflow: hidden; background: rgba(var(--cream-rgb), 0.08); flex-shrink: 0; }
+.diary-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.diary-title { flex: 1; min-width: 0; font: 700 32px var(--display); color: var(--cream); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.diary-year { width: 170px; font: 500 26px var(--body); color: var(--dim); }
+.diary-stars { width: 220px; font: 400 32px var(--body); letter-spacing: 3px; color: var(--accent); }
+.diary-again { width: 70px; font: 400 34px var(--body); color: var(--dim); text-align: center; }
+.diary-grid .tile-sub { color: var(--accent); letter-spacing: 2px; }
+.diary-grid .tile-badge.done { display: none; } /* every film here is watched */
+
+/* Rating: five stars filling left to right (ui/rating.js) */
+.rate-box { width: 560px; }
+.rate-stars { display: flex; justify-content: center; margin: 34px 0 10px; }
+.rate-star { position: relative; width: 76px; height: 76px; margin: 0 6px; }
+.rate-star svg { position: absolute; top: 0; left: 0; width: 76px; height: 76px; fill: rgba(var(--cream-rgb), 0.16); }
+.rate-fill { position: absolute; top: 0; left: 0; height: 76px; overflow: hidden; transition: width 0.12s ease-out; }
+.rate-fill svg { fill: var(--accent); }
+.rate-label { text-align: center; font: 600 28px var(--body); color: var(--cream); margin-top: 8px; }
+.rate-hint { white-space: pre; text-align: center; font: 500 20px var(--body); color: var(--dim); margin-top: 18px; }

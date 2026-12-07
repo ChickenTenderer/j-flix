@@ -140,7 +140,7 @@ export function HomeScreen() {
       .concat(hasPlaylists ? [{ navId: 'playlists', items: [{ label: 'Playlists', id: 'playlists', icon: icons.list }] }] : [])
       .concat(sections.some(s => s.type === 'movie') || shuffleShows().length ? [{ navId: 'shuffle', items: [{ label: 'Shuffle', id: 'shuffle', icon: icons.shuffle }] }] : [])
       // The watch history is the server owner's to read.
-      .concat(isAdmin() ? [{ navId: 'insights', items: [{ label: 'Insights', id: 'insights', icon: icons.chart }] }] : [])
+      .concat(isAdmin() ? [{ navId: 'insights', items: [{ label: 'Insights', id: 'insights', icon: icons.insights }] }] : [])
       .concat([{ navId: 'search', items: [{ label: 'Search', id: 'search', icon: icons.search }] },
         { navId: 'settings', items: [{ label: 'Settings', id: 'settings', icon: icons.gear }] }]);
     navItems = [{ label: 'Home', id: 'home' }].concat([].concat.apply([], arrangeNav(entries).map(e => e.items)));

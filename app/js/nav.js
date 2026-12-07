@@ -12,6 +12,7 @@ import { RowsScreen } from './screens/rows.js';
 import { HubScreen } from './screens/hub.js';
 import { mergedLibrary, sectionLabel, setWatchedEverywhere } from './plex/shared.js';
 import { InsightsScreen } from './screens/insights.js';
+import { DiaryScreen } from './screens/diary.js';
 import { ArtworkScreen } from './screens/artwork.js';
 import { isAdmin } from './homeUsers.js';
 import { session, onUserChange, serverOf, isShared } from './session.js';
@@ -21,6 +22,7 @@ import { showMenu, relabel } from './ui/menu.js';
 import { pref, setPref, shuffleShows, hidesWatched, isWatched } from './util/prefs.js';
 import * as icons from './ui/icons.js';
 import { showFileInfo } from './ui/fileinfo.js';
+import { showRating, starText } from './ui/rating.js';
 import { showFixMatch } from './ui/fixmatch.js';
 import { discoverId, onWatchlist, setWatchlisted, watchlist, exploreHubs, listed as discoverSeasons } from './plex/discover.js';
 import { shelfFor, pinShelf, unpinShelf, forgetShelf, setShelfOnHome, renameShelf, inBar, onHome } from './util/shelves.js';
@@ -655,7 +657,7 @@ export function openSearch() {
 }
 
 export function openInsights() {
-  router.push(InsightsScreen());
+  router.push(InsightsScreen({ openDiary: opts => router.push(DiaryScreen(Object.assign({ openItem }, opts))) }));
 }
 
 export function openSettings() {
@@ -666,13 +668,9 @@ export function openSettings() {
 // row, so it can be removed from it. onChange runs after anything that
 // changes watched state or lists, so the screen can refresh.
 // onPage: opened from the item's own detail page (no "Go to details").
-const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
-
 function rateMenu(item, act) {
-  const current = Math.round((item.userRating || 0) / 2);
-  const items = [5, 4, 3, 2, 1].map(n => ({ label: stars(n), on: n === current, run: act(() => serverOf(item).rate(item.ratingKey, n * 2)) }));
-  if (current) items.push(null, { icon: icons.close, label: 'Clear rating', run: act(() => serverOf(item).rate(item.ratingKey, -1)) });
-  showMenu({ title: 'Rate', subtitle: item.title, items });
+  showRating({ title: 'Rate', subtitle: item.title, value: item.userRating,
+    onSave: r => act(() => serverOf(item).rate(item.ratingKey, r))() });
 }
 
 // The title to search for when fixing a match: the file or folder name (the
@@ -789,7 +787,7 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
     state.push({ icon: icons.close, label: 'Remove from playlist', run: act(() => server.removeFromPlaylist(playlist.ratingKey, item.playlistItemID)) });
   }
   if (item.type !== 'season') {
-    state.push({ icon: icons.star, label: item.userRating ? 'Your rating: ' + stars(item.userRating / 2) : 'Rate…', run: () => rateMenu(item, act) });
+    state.push({ icon: icons.star, label: item.userRating ? 'Your rating: ' + starText(item.userRating) : 'Rate…', run: () => rateMenu(item, act) });
   }
   if ((item.type === 'movie' || item.type === 'show') && admin) { // changes the library for everyone
     state.push({ icon: icons.search, label: 'Fix match…', run: () => fixMatch(item, changed) });
