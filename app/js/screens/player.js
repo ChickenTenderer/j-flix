@@ -684,7 +684,10 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     let textSub = false;    // the transcode sends the subtitle as text beside the video (streamSubs)
     let seekTo = local;     // where AVPlay seeks once prepared (0: already there)
     let uhd = media.videoResolution === '4k' && supports4K();
-    if (mode === 'direct') {
+    if (mode === 'link') {
+      base = 0;
+      url = part.key;
+    } else if (mode === 'direct') {
       base = partStart;
       url = server.url(part.key);
       if (burned !== undefined) server.stopTranscode(playSession);
@@ -932,6 +935,20 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   async function start() {
     try {
+      // A trailer from Plex's catalogue (a title not in the library): its
+      // link as is, nothing asked of or reported to the server.
+      if (initial.streamUrl) {
+        media = { container: 'hls', videoCodec: 'h264', Part: [{ id: 'link', key: initial.streamUrl }] };
+        part = media.Part[0];
+        partStart = 0;
+        mode = 'link';
+        renderTitles();
+        position = offset || 0;
+        renderProgress(position);
+        showOsd();
+        await open(position);
+        return;
+      }
       // A movie from the start: Plex's Cinema Trailers (and the server's
       // pre-roll video) first.
       const count = pref('cinemaTrailers');
@@ -1048,7 +1065,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   let thumbTimer = 0;
   function previewAt(ms) {
     const p = part && partAt(ms);
-    if (!p || p.indexes !== 'sd') return;
+    if (!p || p.indexes !== 'sd' || mode === 'link') return;
     clearTimeout(thumbTimer);
     thumbTimer = setTimeout(() => {
       toggleClass(seekThumb, 'on', false);
@@ -1110,7 +1127,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     showOsd();
     position = target;
     try {
-      if (mode === 'direct' && partAt(target) === part) {
+      if ((mode === 'direct' || mode === 'link') && partAt(target) === part) {
         toggleClass(spinner, 'on', true);
         await player.seek(target - partStart);
         toggleClass(spinner, 'on', false);

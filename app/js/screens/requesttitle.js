@@ -11,13 +11,15 @@ import { session } from '../session.js';
 import { duration } from '../util/format.js';
 import { renderRatings } from '../ui/ratings.js';
 import * as icons from '../ui/icons.js';
-import { discoverId, onWatchlist, setWatchlisted, rateDiscover, discoverRatings, loadDetails, reviewsFor, related } from '../plex/discover.js';
+import { discoverId, discoverTrailer, trailerStream, onWatchlist, setWatchlisted, rateDiscover, discoverRatings, loadDetails, reviewsFor, related } from '../plex/discover.js';
 import { reviewPanel } from './reviews.js';
 import { openPerson, openTitle } from '../nav.js';
 import { showRating, starText } from '../ui/rating.js';
 import * as seerr from '../plex/seerr.js';
 import { openRequest } from '../ui/request.js';
 import { error } from '../util/log.js';
+import * as router from '../router.js';
+import { PlayerScreen } from './player.js';
 
 export function RequestTitleScreen(initial, { openItem }) {
   const el = h('div', 'screen detail request-page');
@@ -53,6 +55,7 @@ export function RequestTitleScreen(initial, { openItem }) {
   let failed = '';
   let ratings = [];
   let watchlisted = null;
+  let trailer = null; // its trailer in Plex's catalogue, once found
   let myRating = null; // your plex.tv rating, 1–10 (0 none); null until known
   let buttons = [];
   let index = 0;
@@ -101,6 +104,19 @@ export function RequestTitleScreen(initial, { openItem }) {
     renderButtons();
   }
 
+  // Plex's trailer for it, played from Plex's video CDN.
+  function playTrailer() {
+    const x = trailer;
+    trailerStream(x).then(url => {
+      if (!alive) return;
+      router.push(PlayerScreen(Object.assign({}, x, {
+        ratingKey: undefined, key: undefined, type: 'clip', subtype: 'trailer', streamUrl: url,
+        title: ((t && t.name) || initial.title || '') + (x.title && !/trailer/i.test(x.title) ? ' · ' + x.title : ''),
+        thumb: initial.thumb, art: initial.art, Image: undefined,
+      }), { offset: 0 }));
+    }, e => error('trailer failed', e));
+  }
+
   function renderButtons() {
     buttonsEl.innerHTML = '';
     buttons = [];
@@ -118,6 +134,7 @@ export function RequestTitleScreen(initial, { openItem }) {
       const label = open ? (t.ref.type === 'movie' ? 'Request' : 'Request…') : t.ref.type === 'movie' ? seerr.statusLabel(t.status) || 'Requested' : 'Seasons…';
       add(open ? icons.plusCircle : icons.clockIcon, label, () => openRequest(Object.assign({}, initial, { seerr: ref }), load));
     }
+    if (trailer) add(icons.film, 'Trailer', playTrailer);
     if (wlId && watchlisted != null) {
       add(icons.bookmark, watchlisted ? 'On Watchlist' : 'Watchlist', () => {
         const next = !watchlisted;
@@ -195,6 +212,7 @@ export function RequestTitleScreen(initial, { openItem }) {
     renderFocus();
   }
 
+  if (wlId) discoverTrailer(wlId).then(x => { trailer = x; if (alive && x) renderButtons(); });
   if (wlId) onWatchlist(wlId).then(on => { watchlisted = on; if (alive) renderButtons(); }, () => {});
   if (wlId) discoverRatings([wlId]).then(r => { myRating = r[wlId] || 0; if (alive) renderButtons(); }, () => {});
   render();

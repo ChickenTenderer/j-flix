@@ -341,3 +341,28 @@ export async function related(item) {
           sub: m.year ? String(m.year) : '', remote: true })) }), () => null)));
   return lists.filter(l => l && l.items.length);
 }
+
+// A title's trailer in Plex's catalogue (for titles not in the library), as
+// an item the player plays from its link (streamUrl). Discover's link
+// redirects to Plex's video CDN, which AVPlay can't follow: it's opened here
+// and the address it lands on is played. null: none.
+const trailerCache = new Map();
+export function discoverTrailer(id) {
+  if (!id) return Promise.resolve(null);
+  if (!trailerCache.has(id)) {
+    trailerCache.set(id, request(DISCOVER + '/library/metadata/' + id + '/extras', { token: session.token }).then(json => {
+      const list = ((json && json.MediaContainer) || {}).Metadata || [];
+      const t = list.find(m => m.subtype === 'trailer');
+      const part = t && t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0];
+      return part && part.key ? Object.assign({}, t, { partPath: part.key }) : null;
+    }).catch(() => null));
+  }
+  return trailerCache.get(id);
+}
+
+// Where a catalogue trailer actually plays from (its CDN playlist).
+export async function trailerStream(t) {
+  const res = await fetch(DISCOVER + t.partPath + (t.partPath.indexOf('?') < 0 ? '?' : '&') + 'X-Plex-Token=' + encodeURIComponent(session.token));
+  if (!res.ok) throw new Error('trailer: ' + res.status);
+  return res.url;
+}
