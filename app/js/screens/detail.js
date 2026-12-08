@@ -20,7 +20,8 @@ import { openRequest, requestLabel } from '../ui/request.js';
 import { warm as warmDiscover, discoverId, onWatchlist, setWatchlisted, cachedDetails, loadDetails, reviewsFor, reviewComments, activity as activityOf, missing as missingIn, merged } from '../plex/discover.js';
 import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
-import { spoiler, ago } from '../ui/tile.js';
+import { spoiler, ago, episodeTitle } from '../ui/tile.js';
+import { blurSummary } from '../ui/spoilertext.js';
 import { showMenu } from '../ui/menu.js';
 import { pref, hidesWatched, isWatched, originalTitleMode } from '../util/prefs.js';
 import { latinTitle, cachedLatin } from '../plex/latin.js';
@@ -121,12 +122,15 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     latinTitle(item).then(latin => { if (item === asked) show(latin); });
   }
 
+  // Hide spoilers with titles: "Episode 3" until Reveal shows the summary (and the title).
+  const subText = () => item.type === 'episode' ? episodeLabel(item) + '   ' + (revealed ? item.title : episodeTitle(item)) + (item.missing ? '   ·   Not in your library' : '') : (item.tagline || '');
+
   function renderHeader() {
     const server = srv;
     const logoPath = clearLogo(item);
     const showTitle = item.type === 'episode' ? item.grandparentTitle : item.title;
     showLogo(logo, title, logoPath ? server.image(logoPath, 720, 240, { format: 'png' }) : '', showTitle, () => fitTitle(title, 70, 42));
-    setText(sub, item.type === 'episode' ? episodeLabel(item) + '   ' + item.title + (item.missing ? '   ·   Not in your library' : '') : (item.tagline || ''));
+    setText(sub, subText());
     renderOriginal();
     setText(meta, metaLine(item, { score: false, edition: false }));
     renderRatings(ratingsEl, item);
@@ -157,10 +161,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       .concat((item.Role || []).length ? ['Starring ' + item.Role.slice(0, 3).map(r => r.tag).join(', ')] : []);
     setText(tags, genres.concat(people).join('   ·   '));
     renderAdvisory();
-    // Settings → Title pages → Spoiler protection: an unwatched episode's summary is
+    // Settings → Title pages → Hide spoilers: an unwatched episode's summary is
     // blurred until Show summary is pressed.
     setText(summary, item.summary || '');
-    toggleClass(summaryWrap, 'spoiler', hidden());
+    blurSummary(summaryWrap, summary, hidden());
     ambience.set(item.UltraBlurColors);
     toggleClass(el, 'episode-page', item.type === 'episode');
     const artPath = item.type === 'episode' ? (item.grandparentArt || item.art) : item.art;
@@ -491,7 +495,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   const hidden = () => !!(spoiler(item) && !revealed && item.summary);
   function revealSummary() {
     revealed = true;
-    toggleClass(summaryWrap, 'spoiler', false);
+    blurSummary(summaryWrap, summary, false);
+    setText(sub, subText()); // its title too
     zone = 'buttons';
     renderButtons(); // More may fit now
   }
@@ -572,7 +577,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   function openMore() {
-    setText(moreTitle, item.type === 'episode' ? item.grandparentTitle + '  ·  ' + episodeLabel(item) + '  ' + item.title : item.title);
+    setText(moreTitle, item.type === 'episode' ? item.grandparentTitle + '  ·  ' + episodeLabel(item) + '  ' + (revealed ? item.title : episodeTitle(item)) : item.title);
     setText(moreText, item.summary || '');
     moreText.scrollTop = 0;
     more.classList.remove('hidden');

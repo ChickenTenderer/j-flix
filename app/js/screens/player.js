@@ -20,7 +20,7 @@ import { SUB_SIZES, SUB_COLOURS, SUB_POSITIONS, SUB_BACKS, SUB_BACK_CLASS, SUB_F
 import * as store from '../util/store.js';
 import { pref, setPref, overChannelLimit, AUDIO_CHANNELS } from '../util/prefs.js';
 import { showFileInfo } from '../ui/fileinfo.js';
-import { spoiler, spoilerPicture, spoilerBlur } from '../ui/tile.js';
+import { spoiler, spoilerPicture, spoilerBlur, episodeTitle } from '../ui/tile.js';
 import { W } from '../util/screen.js';
 import { stopTheme } from '../ui/themeMusic.js';
 import { lastKeyAt } from '../ui/screensaver.js';
@@ -519,9 +519,9 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const name = item.type === 'episode' ? item.grandparentTitle : item.title;
     const logoPath = art === 'logo' ? clearLogo(item) : '';
     showLogo(osdLogo, osdTitle, logoPath ? srv().image(logoPath, 640, 200, { format: 'png' }) : '', name, () => fitText(osdTitle, 50, 32));
-    setText(osdSub, item.type === 'episode' ? episodeLabel(item) + '   ' + item.title : item.year || '');
+    setText(osdSub, item.type === 'episode' ? episodeLabel(item) + '   ' + episodeTitle(item) : item.year || '');
     const summaryWhen = pref('osdSummary');
-    // Settings → Spoiler protection (ui/tile.js spoiler): an episode on its
+    // Settings → Hide spoilers (ui/tile.js spoiler): an episode on its
     // first watch keeps its summary to itself, even partway in.
     const hideIt = spoiler(item);
     setText(osdSummary, summaryWhen !== 'off' && !hideIt ? item.summary || '' : '');
@@ -1317,7 +1317,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         const ep = it.type === 'episode';
         const art = ep ? it.thumb : it.art || it.thumb;
         if (art) img.src = srv().image(art, 352, 198, ep && spoilerPicture(it) ? spoilerBlur(352) : undefined);
-        h('div', 'chapter-name', t).textContent = ep ? episodeLabel(it) + '  ' + it.title : it.title;
+        h('div', 'chapter-name', t).textContent = ep ? episodeLabel(it) + '  ' + episodeTitle(it) : it.title;
         h('div', 'chapter-time', t).textContent = ep ? it.grandparentTitle || '' : String(it.year || '');
         return t;
       });
@@ -1994,7 +1994,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const text = h('div', 'upnext-text', upnext);
     const label = h('div', 'upnext-label', text);
     h('div', 'upnext-title', text).textContent = ep ? nextItem.grandparentTitle || nextItem.title : nextItem.title;
-    h('div', 'upnext-sub', text).textContent = ep ? episodeLabel(nextItem) + '  ' + nextItem.title : String(nextItem.year || '');
+    h('div', 'upnext-sub', text).textContent = ep ? episodeLabel(nextItem) + '  ' + episodeTitle(nextItem) : String(nextItem.year || '');
     h('div', 'upnext-hint', text).textContent = asleep ? 'Still watching? OK to keep going · Back to stop'
       : 'OK to play now · Back to ' + (ending ? 'stop' : 'keep watching');
     const fill = h('i', '', h('div', 'upnext-bar', upnext));

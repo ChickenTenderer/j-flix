@@ -19,6 +19,7 @@ import { isAdmin } from './homeUsers.js';
 import { session, onUserChange, serverOf, isShared } from './session.js';
 import { error } from './util/log.js';
 import { clock, episodeLabel, duration } from './util/format.js';
+import { episodeTitle } from './ui/tile.js';
 import { showMenu, relabel } from './ui/menu.js';
 import { showKey, ownSkip, stepSkip, SKIP_TYPES, SKIP_LABELS } from './player/showskip.js';
 import { pref, setPref, shuffleShows, hidesWatched, isWatched } from './util/prefs.js';
@@ -737,7 +738,7 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   // A missing season or episode: its page, and Request… (never
   // straight into Seerr: a long press mustn't ask for anything by itself).
   if (item && item.missing && seerrEnabled() && (item.type === 'episode' || item.type === 'season')) {
-    const sub = item.type === 'episode' ? episodeLabel(item) + '  ' + (item.title || '') : item.title || '';
+    const sub = item.type === 'episode' ? episodeLabel(item) + '  ' + episodeTitle(item) : item.title || '';
     showMenu({ title: item.type === 'episode' ? item.grandparentTitle || '' : item.parentTitle || '', subtitle: sub + '  ·  not in your library', items: [
       { icon: icons.info, label: item.type === 'episode' ? 'Go to episode' : 'Go to season', run: () => openItem(item) },
       { icon: icons.plusCircle, label: 'Request…', run: () => openRequest(item, onChange) },
@@ -849,7 +850,7 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   const wl = id && { icon: icons.bookmark, label: 'Add ' + what + 'to Watchlist', run: act(() => setWatchlisted(id, !on)) };
   if (wl) state.push(wl);
   const title = item.type === 'episode' ? item.grandparentTitle : item.title;
-  const sub = item.type === 'episode' ? episodeLabel(item) + '  ' + item.title : item.type === 'season' ? item.title : item.year || '';
+  const sub = item.type === 'episode' ? episodeLabel(item) + '  ' + episodeTitle(item) : item.type === 'season' ? item.title : item.year || '';
   showMenu({ title, subtitle: sub, items: nav.concat([null], state), focus });
   if (wl) {
     onWatchlist(id).then(yes => {

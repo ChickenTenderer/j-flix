@@ -10,7 +10,8 @@ import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
 import { session, serverOf, isShared } from '../session.js';
 import { sharedHubs, mergeHubs, onSharedChange, sharedSections, sectionLabel, serverDot } from '../plex/shared.js';
 import { metaLine } from '../util/format.js';
-import { spoiler } from '../ui/tile.js';
+import { spoiler, spoilerTitle } from '../ui/tile.js';
+import { blurSummary } from '../ui/spoilertext.js';
 import { renderRatings } from '../ui/ratings.js';
 import { isFast } from '../input.js';
 import * as store from '../util/store.js';
@@ -215,7 +216,8 @@ export function HomeScreen() {
     showLogo(heroLogo, heroTitle, logoPath ? server.image(logoPath, 640, 200, { format: 'png' }) : '',
       item.type === 'episode' ? item.grandparentTitle : item.title, () => fitText(heroTitle, 64, 40));
     // Under the show's logo: which episode, or which season (with its episode count).
-    const which = item.type === 'episode' ? item.title
+    // (A hidden title: the line already says S2 · E5.)
+    const which = item.type === 'episode' ? (spoilerTitle(item) ? '' : item.title || '')
       : item.type === 'season' ? item.title + (item.leafCount ? '  ·  ' + item.leafCount + (item.leafCount === 1 ? ' episode' : ' episodes') : '') : '';
     const rest = metaLine(item, { score: false });
     setText(heroMeta, which && rest ? which + '  ·  ' + rest : which || rest);
@@ -225,7 +227,7 @@ export function HomeScreen() {
     if (item.type === 'season' && !item.summary) {
       server.seasonSummary(item).then(text => { if (heroItem === item) setText(heroSummary, text); });
     }
-    toggleClass(heroSummaryWrap, 'spoiler', spoiler(item) && !!item.summary); // blurred; the episode page can reveal it
+    blurSummary(heroSummaryWrap, heroSummary, spoiler(item) && !!item.summary); // blurred; the episode page can reveal it
     // The backdrop and colours once the rows have landed (a step between
     // rows: ui/stepinfo.js).
     clearTimeout(artTimer);

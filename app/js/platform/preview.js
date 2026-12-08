@@ -13,7 +13,7 @@ let last = null; // [server, hubs], so a Settings change can republish
 
 function tile(server, item, play, poster) {
   const ep = item.type === 'episode';
-  // Spoiler protection: Summaries and pictures (ui/tile.js spoilerPicture): blurred here too.
+  // Hide spoilers: Summaries and pictures (ui/tile.js spoilerPicture): blurred here too.
   const hide = ep && !item.viewCount && pref('hideSpoilers') && pref('spoilerPictures');
   const image = poster
     ? server.image(ep ? item.grandparentThumb || item.thumb : item.thumb, 400, 600)
@@ -21,7 +21,7 @@ function tile(server, item, play, poster) {
   return {
     title: ep ? item.grandparentTitle : item.title,
     // Poster tiles are narrow: the episode's own title doesn't fit.
-    subtitle: ep ? 'S' + item.parentIndex + ' · E' + item.index + (poster ? '' : '  ' + item.title) : String(item.year || ''),
+    subtitle: ep ? 'S' + item.parentIndex + ' · E' + item.index + (poster ? '' : '  ' + (hide && pref('spoilerTitles') ? 'Episode ' + item.index : item.title)) : String(item.year || ''),
     image_url: image,
     image_ratio: poster ? '2by3' : '16by9',
     // Selecting still plays (via action_data); is_playable would only add

@@ -246,7 +246,7 @@ function direct(t) {
 }
 
 // The title whose trailer plays: a film, or an episode's or season's show.
-// Spoiler protection on: no trailer for a show you're partway through (an
+// Hide spoilers on: no trailer for a show you're partway through (an
 // episode or season of it, or the show once started): its trailer is often a
 // later season's. A film, or a show not started or seen to the end, plays.
 function midShow(item) {

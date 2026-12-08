@@ -472,22 +472,12 @@ html.fast .row-track, html.fast .rows-track, html.fast .grid-track, html.fast .r
 .rating-oscar svg { width: calc(13px * var(--ts, 1)); } /* the figure is narrow: its viewBox is cropped to it */
 html.mono-ratings .rating-oscar svg { -webkit-filter: grayscale(1) brightness(1.5); filter: grayscale(1) brightness(1.5); } /* grey like the logos */
 .detail-tags { margin-top: 10px; font: 400 calc(21px * var(--ts, 1)) var(--body); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 1100px; }
-/* Settings → Library → Hide spoilers: the summary's space keeps its usual
-   size but shows placeholder lines instead of text, with an eye in the middle
-   (a Reveal button on the episode page). */
+/* Settings → Title pages → Hide spoilers: the summary keeps its place but is
+   hidden; ui/spoilertext.js draws it blurred in a canvas over it. */
 .summary-wrap { position: relative; }
-.summary-wrap.spoiler .detail-summary, .summary-wrap.spoiler .hero-summary {
-  color: transparent; text-shadow: none; width: 780px;
-}
+.summary-wrap.spoiler .detail-summary, .summary-wrap.spoiler .hero-summary { visibility: hidden; }
 .summary-wrap.spoiler .hero-summary { height: calc(105px * var(--ts, 1)); }
-.summary-wrap.spoiler::before {
-  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 780px; border-radius: 18px;
-  background:
-    linear-gradient(rgba(var(--cream-rgb), 0.13), rgba(var(--cream-rgb), 0.13)) 24px 22% / calc(100% - 48px) 12px no-repeat,
-    linear-gradient(rgba(var(--cream-rgb), 0.13), rgba(var(--cream-rgb), 0.13)) 24px 48% / calc(92% - 48px) 12px no-repeat,
-    linear-gradient(rgba(var(--cream-rgb), 0.13), rgba(var(--cream-rgb), 0.13)) 24px 74% / calc(58% - 48px) 12px no-repeat,
-    rgba(var(--cream-rgb), 0.05);
-}
+.spoiler-canvas { position: absolute; pointer-events: none; }
 .summary-wrap .reveal-btn { display: none; }
 .summary-wrap.spoiler .reveal-btn {
   display: flex; align-items: center; justify-content: center; position: absolute; left: 390px; top: 50%;

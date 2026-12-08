@@ -225,7 +225,7 @@ export function SettingsScreen() {
       { heading: 'Story' },
       tip({ label: 'Original title', value: ORIGINAL_TITLES[originalTitleMode()], run: () => moveOriginalTitle(1), adjust: moveOriginalTitle },
         'A title\'s name in its own language under its title, when the server has one that differs: as written, in Latin letters (千と千尋の神隠し → Sen to Chihiro no Kamikakushi, from Wikipedia or worked out here), or both.'),
-      tip(spoilerRow(), 'For episodes you haven\'t watched to the end: hide their story, or their story and blur their pictures. Home\'s trailers skip shows you\'re partway through. An episode\'s page can still show its story.'),
+      tip(spoilerRow(), 'For episodes you haven\'t watched to the end: hide their story; blur their pictures too; and their titles too (“Episode 3”). Home\'s trailers skip shows you\'re partway through. An episode\'s page can still show its story.'),
       tip(toggleRow('Missing seasons and episodes', 'showMissing'), 'Seasons and episodes that have aired but aren\'t in your library, greyed in their places.'),
       { heading: 'Recaps' },
       tip(toggleRow('Recaps', 'recapButton'), 'YouTube recaps of a season, to pick from up to three. A show\'s menu (hold OK, or ⋯ on its page): Recap… of any season, even one you don\'t have. A season\'s menu: Recap of the season before.'),
@@ -404,18 +404,19 @@ export function SettingsScreen() {
     render();
   }
 
-  // Spoiler protection: Off, Summaries, or Summaries and pictures (two prefs).
+  // Hide spoilers: Off, Summaries, + pictures, + titles (three prefs, each
+  // level adding to the one before).
   function spoilerRow() {
-    const steps = [[false, false, 'Off'], [true, false, 'Summaries'], [true, true, 'Summaries and pictures']];
-    const now = () => Math.max(0, steps.findIndex(x => x[0] === !!pref('hideSpoilers') && x[1] === !!(pref('hideSpoilers') && pref('spoilerPictures'))));
+    const keys = ['hideSpoilers', 'spoilerPictures', 'spoilerTitles'];
+    const names = ['Off', 'Summaries', 'Summaries and pictures', 'Summaries, pictures and titles'];
+    const level = () => { let n = 0; while (n < keys.length && pref(keys[n])) n++; return n; };
     const move = dir => {
-      const st = steps[(now() + dir + steps.length) % steps.length];
-      setPref('hideSpoilers', st[0]);
-      setPref('spoilerPictures', st[1]);
-      republishPreview(); // the TV's home bar blurs them too
+      const n = (level() + dir + names.length) % names.length;
+      keys.forEach((k, i) => setPref(k, i < n));
+      republishPreview(); // the TV's home bar blurs pictures and titles too
       build();
     };
-    return { label: 'Spoiler protection', value: steps[now()][2], run: () => move(1), adjust: move };
+    return { label: 'Hide spoilers', value: names[level()], run: () => move(1), adjust: move };
   }
 
   // Seconds the player's skip buttons jump; ◀▶ or OK steps through SKIP_STEPS.

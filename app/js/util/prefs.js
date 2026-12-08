@@ -57,6 +57,7 @@ const DEFAULTS = {
   showMissing: true,    // title pages: aired seasons and episodes the library hasn't, greyed in their places (from plex.tv)
   hideSpoilers: false,   // unwatched episodes: summaries hidden until revealed
   spoilerPictures: false, // with hideSpoilers: their pictures blurred too (by the server's photo transcoder)
+  spoilerTitles: false,   // with spoilerPictures: their titles as "Episode 3" too
   showWatched: true,     // check badge on watched items
   showUnwatchedCount: true, // unwatched-episode count on shows and seasons
   uiSize: 100,           // interface size in percent (util/screen.js): 100 for across the room, down to 70 up close
