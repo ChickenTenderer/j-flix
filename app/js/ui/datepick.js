@@ -9,10 +9,13 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const daysIn = (y, m) => new Date(y, m + 1, 0).getDate();
 const OLDEST = 1950;
+// A film can be seen a little before its year (festivals, early screenings).
+export const earliestFor = year => (year ? year - 2 : OLDEST);
 
-// value: the day to start on (a Date; today when none). onSave(date): the day
-// picked, at value's time of day (now when it's today).
-export function showDatePick({ title, subtitle = '', value, onSave }) {
+// value: the day to start on (a Date; today when none). oldest: the earliest
+// year (earliestFor(film year)). onSave(date): the day picked, at value's time
+// of day (now when it's today).
+export function showDatePick({ title, subtitle = '', value, oldest = OLDEST, onSave }) {
   const now = new Date();
   const start = value ? new Date(value) : now;
   const today = startOfDay(now);
@@ -36,7 +39,8 @@ export function showDatePick({ title, subtitle = '', value, onSave }) {
 
   // Never past today, and the day within its month.
   function clamp() {
-    y = Math.max(OLDEST, Math.min(today.getFullYear(), y));
+    if (y < oldest) { y = oldest; m = 0; d = 1; }
+    y = Math.min(today.getFullYear(), y);
     if (y === today.getFullYear()) m = Math.min(m, today.getMonth());
     d = Math.min(d, daysIn(y, m));
     if (y === today.getFullYear() && m === today.getMonth()) d = Math.min(d, today.getDate());
@@ -62,6 +66,7 @@ export function showDatePick({ title, subtitle = '', value, onSave }) {
       y = next.getFullYear(); m = next.getMonth(); d = next.getDate();
     }
     if (new Date(y, m, d) > today) { y = today.getFullYear(); m = today.getMonth(); d = today.getDate(); }
+    if (y < oldest) { y = oldest; m = 0; d = 1; }
   }
 
   function close() {

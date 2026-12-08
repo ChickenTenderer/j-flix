@@ -133,7 +133,7 @@ function readDetails(json, type) {
   const csm = (m.CommonSenseMedia || [])[0];
   const age = csm && (csm.AgeRating || []).find(a => a.age);
   return {
-    summary: m.summary || '', tagline: m.tagline || '', year: m.year || null,
+    summary: m.summary || '', tagline: m.tagline || '', year: m.year || null, released: m.originallyAvailableAt || '',
     art: m.art || pic(m, 'background'), thumb: m.thumb || pic(m, 'coverPoster'),
     people: people(m.Role).concat(people(m.Director, 'Director'), people(m.Writer, 'Writer')),
     oscars: type === 'movie' && oscarList.length ? { wins: oscarList.filter(a => a.isWinner).length, nominations: oscarList.length } : null,

@@ -60,6 +60,7 @@ export function RequestTitleScreen(initial, { openItem }) {
   let trailer = null; // its trailer in Plex's catalogue, once found
   let myRating = null; // your plex.tv rating, 1–10 (0 none); null until known
   let watched = null;  // watched in plex.tv; null until known
+  let details = null;  // Plex's catalogue record (loadShelves)
   let buttons = [];
   let index = 0;
   const wlId = discoverId(initial);
@@ -146,7 +147,7 @@ export function RequestTitleScreen(initial, { openItem }) {
     }
     // Rated in plex.tv (not your server's), like Plex's own apps; in the
     // library it's rated there instead (its own page).
-    if (wlId && myRating != null && !(t && t.ratingKey)) {
+    if (wlId && myRating != null && !(t && t.ratingKey) && (myRating || !farOff())) {
       add(myRating ? starIcons(myRating) : icons.star, myRating ? '' : 'Rate', () => showRating({
         title: (t && t.name) || initial.title || 'Rate', subtitle: initial.year ? String(initial.year) : '', value: myRating,
         onSave: r => rateDiscover(wlId, r).then(() => { myRating = r > 0 ? r : 0; if (alive) renderButtons(); }, e => error('rating failed', e)),
@@ -154,7 +155,7 @@ export function RequestTitleScreen(initial, { openItem }) {
     }
     // A film you saw elsewhere: logged in plex.tv on the day you pick (the
     // Diary has it), or taken back.
-    if (wlId && watched != null && initial.type === 'movie' && !(t && t.ratingKey)) {
+    if (wlId && watched != null && initial.type === 'movie' && !(t && t.ratingKey) && (watched || !farOff())) {
       const film = { id: wlId, title: (t && t.name) || initial.title, year: (t && t.year) || initial.year, rating: myRating || 0 };
       add(watched ? icons.check : icons.uncheck, watched ? 'Watched' : 'Mark watched', () => {
         if (!watched) {
@@ -169,6 +170,16 @@ export function RequestTitleScreen(initial, { openItem }) {
     }
     index = Math.max(0, Math.min(index, buttons.length - 1));
     buttons.forEach((b, i) => toggleClass(b.el, 'focus', zone < 0 && i === index));
+  }
+
+  // Out more than a year from now (Avatar 5, 2031): nothing anyone has seen
+  // yet. Closer than that it may have been, at a festival or a screening. By
+  // its release date, or by its year when there's none.
+  function farOff() {
+    const date = (t && t.released) || (details && details.released) || initial.originallyAvailableAt || '';
+    if (date && !isNaN(Date.parse(date))) return Date.parse(date) > Date.now() + 365 * 86400000;
+    const year = (t && t.year) || (details && details.year) || initial.year;
+    return !!year && year > new Date().getFullYear() + 1;
   }
 
   async function load() {
@@ -224,6 +235,7 @@ export function RequestTitleScreen(initial, { openItem }) {
       related(initial).catch(() => []),
     ]);
     if (!alive) return;
+    details = d;
     addShelf('Cast & Crew', 'person', (d && d.people) || [], openPerson);
     addShelf('Ratings & Reviews', 'review', reviews, panel.open);
     more.forEach(m => addShelf(m.title, 'poster', m.items, openTitle));

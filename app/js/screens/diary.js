@@ -18,7 +18,7 @@ import { request } from '../plex/client.js';
 import { discoverId, rateDiscover, discoverRatings, markUnwatched } from '../plex/discover.js';
 import { enabled as seerrEnabled, call as seerrCall } from '../plex/seerr.js';
 import { watchHistory, setActivityDate, removeActivity, playsOf } from '../plex/community.js';
-import { showDatePick } from '../ui/datepick.js';
+import { showDatePick, earliestFor } from '../ui/datepick.js';
 import { error } from '../util/log.js';
 import * as icons from '../ui/icons.js';
 import * as store from '../util/store.js';
@@ -417,7 +417,7 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
     showMenu({ title: e.item.title || '', subtitle: sub, items: [
       { icon: icons.star, label: 'Rate\u2026', run: () => rate(e.item) },
       { icon: icons.clockIcon, label: 'Change date\u2026', run: () => showDatePick({
-        title: 'Watched ' + (e.item.title || ''), subtitle: 'Which day?', value: new Date(e.at * 1000),
+        title: 'Watched ' + (e.item.title || ''), subtitle: 'Which day?', value: new Date(e.at * 1000), oldest: earliestFor(e.item.year),
         onSave: when => {
           const at = Math.floor(when.getTime() / 1000);
           setActivityDate(e.id, at).then(() => {

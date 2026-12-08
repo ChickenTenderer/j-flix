@@ -234,7 +234,7 @@ function titleOf(d, ref) {
   const info = d.mediaInfo;
   const date = d.releaseDate || d.firstAirDate || '';
   const t = {
-    ref, name: d.title || d.name || '', year: int(date.slice(0, 4)), overview: d.overview || '',
+    ref, name: d.title || d.name || '', year: int(date.slice(0, 4)), released: date, overview: d.overview || '',
     poster: image(d.posterPath, 'w500'), backdrop: image(d.backdropPath, 'w1280'),
     status: statusOf(info, null), seasons: [],
     tvdb: int((d.externalIds || {}).tvdbId), ratingKey: info && info.ratingKey,

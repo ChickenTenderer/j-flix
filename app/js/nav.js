@@ -11,6 +11,7 @@ import { PersonScreen } from './screens/person.js';
 import { RowsScreen } from './screens/rows.js';
 import { HubScreen } from './screens/hub.js';
 import { mergedLibrary, sectionLabel, setWatchedEverywhere } from './plex/shared.js';
+import { logLibraryWatched, unwatchLibrary } from './ui/watchlog.js';
 import { InsightsScreen } from './screens/insights.js';
 import { DiaryScreen } from './screens/diary.js';
 import { ArtworkScreen } from './screens/artwork.js';
@@ -768,8 +769,12 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   const showLike = item.type === 'show' || item.type === 'season';
   const watched = showLike ? item.leafCount && item.viewedLeafCount >= item.leafCount : !!item.viewCount && !item.viewOffset;
   // On every server with a copy of it, not just this one.
-  const markUnwatched = { icon: icons.uncheck, label: 'Mark as unwatched', run: act(() => setWatchedEverywhere(item, false)) };
-  state.push(watched ? markUnwatched : { icon: icons.check, label: 'Mark as watched', run: act(() => setWatchedEverywhere(item, true)) });
+  // A film: on the day you pick, and out of your plex.tv watch history when unwatched (ui/watchlog.js).
+  const film = item.type === 'movie';
+  const markUnwatched = { icon: icons.uncheck, label: 'Mark as unwatched',
+    run: film ? () => unwatchLibrary(item, changed) : act(() => setWatchedEverywhere(item, false)) };
+  state.push(watched ? markUnwatched : { icon: icons.check, label: film ? 'Mark as watched\u2026' : 'Mark as watched',
+    run: film ? () => logLibraryWatched(item, changed) : act(() => setWatchedEverywhere(item, true)) });
   // Started and stopped: forget where it got to, so it plays from the start
   // and leaves Continue Watching. Watched before, it stays watched (scrobble
   // clears the progress too); never watched, it stays unwatched.

@@ -6,6 +6,7 @@ import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { Row } from '../ui/row.js';
 import { session, serverOf } from '../session.js';
 import { otherCopies, serverDot, setWatchedEverywhere } from '../plex/shared.js';
+import { logLibraryWatched, unwatchLibrary } from '../ui/watchlog.js';
 import { metaLine, clock, episodeLabel, mediaFlags, duration, edition } from '../util/format.js';
 import { clearLogo } from './home.js';
 import { renderRatings } from '../ui/ratings.js';
@@ -802,6 +803,13 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   async function toggleWatched() {
     const server = srv;
     const watched = isShowLike() ? item.viewedLeafCount >= item.leafCount : !!item.viewCount;
+    // A film: on the day you pick (then rated), or out of your plex.tv watch
+    // history too when unwatched (ui/watchlog.js).
+    if (item.type === 'movie') {
+      const reload = () => { server.invalidate(); load().catch(e => error('reload failed', e)); };
+      if (watched) unwatchLibrary(item, reload); else logLibraryWatched(item, reload);
+      return;
+    }
     try {
       // Every copy on your other servers too (the ones this page found).
       const known = copiesFor === item ? copies.map(c => ({ server: c.server, ratingKey: c.item.ratingKey })) : null;
