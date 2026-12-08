@@ -9,6 +9,7 @@
 // All of it is CSS keyed on classes: focus-*, dim-others, no-anim on <html> (prefs.js), and mag0/1/2
 // on tiles, which rows and grids set by distance from the focused one.
 import { h, toggleClass, overflows } from '../util/dom.js';
+import { pref } from '../util/prefs.js';
 
 export const FOCUS_STYLES = { slide: 'Border', spotlight: 'Spotlight', magnify: 'Magnify', pop: 'Pop' };
 
@@ -37,7 +38,7 @@ function marqueeSoon(tile) {
   clearTimeout(tile._mqTimer);
   tile._mqTimer = setTimeout(() => {
     const cap = tile.cap;
-    if (tile._mag !== 0 || cap.querySelector('.mq') || !overflows(cap)) return;
+    if (!pref('scrollTitles') || tile._mag !== 0 || cap.querySelector('.mq') || !overflows(cap)) return;
     const text = cap._text != null ? cap._text : cap.textContent;
     cap.textContent = '';
     const run = h('span', 'mq', cap);
@@ -48,6 +49,22 @@ function marqueeSoon(tile) {
     run.style.animationDuration = Math.max(3, step / MARQUEE_SPEED).toFixed(1) + 's'; // steady, no stop
     cap._mqText = text;
   }, MARQUEE_WAIT);
+}
+// Any other one-line text that's cut off (a menu's title): the same loop,
+// for as long as it's shown.
+export function loopText(el, wait = MARQUEE_WAIT) {
+  setTimeout(() => {
+    if (!pref('scrollTitles') || !el.isConnected || el.querySelector('.mq') || !overflows(el)) return;
+    const text = el.textContent;
+    el.textContent = '';
+    el.classList.add('mq-loop');
+    const run = h('span', 'mq', el);
+    h('span', 'mq-a', run).textContent = text;
+    h('span', 'mq-b', run).textContent = text;
+    const step = run.firstChild.offsetWidth;
+    run.style.setProperty('--mq', -step + 'px');
+    run.style.animationDuration = Math.max(3, step / MARQUEE_SPEED).toFixed(1) + 's';
+  }, wait);
 }
 function marqueeOff(tile) {
   clearTimeout(tile._mqTimer);

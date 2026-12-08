@@ -62,6 +62,7 @@ const DEFAULTS = {
   focusStyle: 'pop',     // how focus shows on tiles: 'slide' (border), 'spotlight' or 'magnify' (ui/focusfx.js)
   rowFocus: 'middle',    // a row's focused tile: 'left' (fixed in the first place, the row slides, as Plex) or 'middle'
   focusAnimation: true,  // off: focus and rows jump instead of sliding or fading
+  scrollTitles: true,    // a cut-off title (focused tile, menu title) scrolls round in a loop (ui/focusfx.js); off: it ends in "…"
   focusGlow: true,       // the soft glow around the focus border
   ratingLogos: 'colour', // rating source logos: 'colour' or 'mono' (one colour)
   showOscars: true,

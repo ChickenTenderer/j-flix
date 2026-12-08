@@ -252,6 +252,7 @@ export function SettingsScreen() {
         'Where the focused tile sits in a row: fixed on the left while the row slides (as Plex), or moving to the middle.'),
       tip(cycleRow('Focus style', 'focusStyle', FOCUS_STYLES), 'How the focused tile stands out.'),
       tip(toggleRow('Focus animation', 'focusAnimation'), 'The focus glides from tile to tile instead of jumping.'),
+      tip(toggleRow('Scroll long titles', 'scrollTitles'), 'A title too long to fit, on the focused poster or at the top of a menu, scrolls round so you can read it all. Off: it ends in “…”.'),
       tip(toggleRow('Border glow', 'focusGlow'), 'A soft glow around the focused tile\'s border.'),
       { heading: 'Posters and badges' },
       tip({ label: 'Poster corners', value: pref('tileCorners') === 'square' ? 'Square' : 'Rounded',

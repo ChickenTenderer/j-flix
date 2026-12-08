@@ -362,6 +362,12 @@ html.no-glow .ring { box-shadow: none; } /* Settings → Border glow off */
 .row.active .tile.mag0 .tile-cap .mq-b, .grid .tile.mag0 .tile-cap .mq-b { display: inline; }
 html.no-anim .tile-cap .mq { -webkit-animation: none; animation: none; }
 html.no-anim .tile-cap .mq-b { display: none; }
+/* Other cut-off lines that loop (a menu's title: ui/focusfx.js loopText). */
+.mq-loop { text-overflow: clip; }
+.mq-loop .mq { display: inline-block; -webkit-animation: mq-run linear infinite; animation: mq-run linear infinite; will-change: transform; }
+.mq-loop .mq-a { padding-right: 48px; }
+html.no-anim .mq-loop .mq { -webkit-animation: none; animation: none; }
+html.no-anim .mq-loop .mq-b { display: none; }
 @-webkit-keyframes mq-run { 0% { -webkit-transform: translateX(0); } 100% { -webkit-transform: translateX(var(--mq)); } }
 @keyframes mq-run { 0% { transform: translateX(0); } 100% { transform: translateX(var(--mq)); } }
 .tile-sub {

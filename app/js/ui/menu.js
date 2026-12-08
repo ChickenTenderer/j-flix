@@ -1,6 +1,7 @@
 // A list of actions over the current screen (the item menu: hold OK on a tile).
 import { h, toggleClass, setTransform } from '../util/dom.js';
 import * as router from '../router.js';
+import { loopText } from './focusfx.js';
 
 // items: [{ label, icon?, end?, run, on?, stay?, adjust?, className?, font? }]; a null entry draws a separator.
 // end: markup at the row's right edge (a shared server's colour dot).
@@ -18,7 +19,8 @@ import * as router from '../router.js';
 export function showMenu({ title, subtitle, items, onClose, start = 0, focus = null, anchor = null, oneLine = false, fit = false }) {
   const el = h('div', 'menu-overlay', document.body);
   const box = h('div', 'menu-box' + (oneLine || fit ? ' menu-oneline' : '') + (fit ? ' menu-fit' : ''), el);
-  h('div', 'menu-title', box).textContent = title || '';
+  const titleEl = h('div', 'menu-title', box);
+  titleEl.textContent = title || '';
   const subEl = subtitle != null ? h('div', 'menu-sub', box) : null;
   if (subEl) subEl.textContent = subtitle;
   // Long lists (filter values) scroll inside a clip.
@@ -40,6 +42,7 @@ export function showMenu({ title, subtitle, items, onClose, start = 0, focus = n
     rows.push({ el: row, it });
   });
   if (anchor) placeUnder(el, box, anchor);
+  loopText(titleEl); // a title too long for the box scrolls round
   const on = items.filter(Boolean).findIndex(it => it.on);
   let index = focus != null ? focus : on >= 0 ? on : start;
   const render = () => {
