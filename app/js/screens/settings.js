@@ -137,14 +137,18 @@ export function SettingsScreen() {
       { heading: 'Skipping' },
       tip(cycleRow('Skip intro', 'introSkip', SKIPS), 'A Skip button over a show\'s intro, or skip it without asking.'),
       tip(cycleRow('Skip credits', 'credits', SKIPS), 'At the final credits: a button to go on, or go on by itself.'),
-      tip(cycleRow('Skip recaps', 'recapSkip', SKIPS), '“Previously on…” at the start of an episode.'),
+      // Plex marks intros and credits but never recaps: those come from IntroDB.
+      tip(Object.assign(cycleRow('Skip recaps', 'recapSkip', SKIPS), pref('introDb') || pref('recapSkip') === 'off' ? {} : { value: SKIPS[pref('recapSkip')] + '  ·  needs IntroDB' }),
+        pref('introDb') || pref('recapSkip') === 'off' ? '“Previously on…” at the start of an episode. Plex doesn\'t mark these: the times come from IntroDB (below).'
+          : '“Previously on…” at the start of an episode. Plex doesn\'t mark these, so this needs Fill in from IntroDB (Intro and credits marks) turned on.'),
       tip(cycleRow('Skip ads (recordings)', 'adSkip', SKIPS), 'Ad breaks Plex marked in TV recordings.'),
       tip(stepRow('Skip back', 'skipBack'), 'How far ◀ on the remote jumps back.'),
       tip(stepRow('Skip forward', 'skipForward'), 'How far ▶ on the remote jumps ahead.'),
       { heading: 'Intro and credits marks' },
-      tip(cycleRow('From chapter names', 'chapterMarkers', CHAPTER_MARKERS), 'Find intros and credits by the file\'s chapter names (Opening, Credits…) when Plex hasn\'t marked them.'),
+      tip(cycleRow('From chapter names', 'chapterMarkers', CHAPTER_MARKERS), 'Find intros, recaps and credits by the file\'s chapter names (Intro, Recap, Credits…) when Plex hasn\'t marked them.'),
       ...(pref('chapterMarkers') === 'off' ? [] : [
         tip(patternRow('Intro chapter pattern', 'introPattern'), 'The chapter names that count as an intro: a regular expression, ignoring case. OK to edit.'),
+        tip(patternRow('Recap chapter pattern', 'recapPattern'), 'The chapter names that count as a recap (Recap, Previously on…): a regular expression, ignoring case.'),
         tip(patternRow('Credits chapter pattern', 'creditsPattern'), 'The chapter names that count as credits: a regular expression, ignoring case.'),
       ]),
       tip({ label: 'Fill in from IntroDB', value: pref('introDb') ? 'On (sends the show\'s IMDb id)' : 'Off', run: () => { setPref('introDb', !pref('introDb')); build(); } },
@@ -172,8 +176,8 @@ export function SettingsScreen() {
         run: () => { setPref('smartRows', !pref('smartRows')); build(); } }, 'Velox\'s own rows: Top 10 this week, Because you watched, moods and film series.'),
       tip(toggleRow('Airing rows', 'airingRows'), 'Recently aired and Airing soon: your shows\' episodes from the last two weeks and the next two, from Plex\'s catalogue, with premieres and finales marked. Ones not in your library yet are greyed.'),
       tip(refreshRow(), 'How often Home loads its rows again while it\'s showing.'),
-      { heading: 'Carousel' },
       tip(toggleRow('Trailers on Home', 'homeTrailers'), 'Once the focus rests on a film or show, its trailer plays without sound in place of the backdrop, on Home and Recommended.'),
+      { heading: 'Carousel' },
       tip(toggleRow('Featured carousel', 'heroCarousel'), 'Large featured titles at the top of Home.'),
       ...(pref('heroCarousel') ? [tip(cycleRow('Carousel shows', 'carouselSource', CAROUSEL_SOURCES), 'Where the featured titles come from.'),
         tip(cycleRow('Minimum score', 'carouselMinScore', MIN_SCORES),
@@ -225,8 +229,8 @@ export function SettingsScreen() {
       tip(toggleRow('Missing seasons and episodes', 'showMissing'), 'Seasons and episodes that have aired but aren\'t in your library, greyed in their places.'),
       { heading: 'Recaps' },
       tip(toggleRow('Recaps', 'recapButton'), 'YouTube recaps of a season, to pick from up to three. A show\'s menu (hold OK, or ⋯ on its page): Recap… of any season, even one you don\'t have. A season\'s menu: Recap of the season before.'),
-      ...(pref('recapButton') ? [tip({ label: 'YouTube API key', value: pref('youtubeKey') ? 'Set' : 'Not set', run: async () => { const k = await showPrompt({ title: 'YouTube API key', value: pref('youtubeKey') || '' }); if (k != null) { setPref('youtubeKey', k.trim()); build(); } } },
-        'Finding recaps needs a free key: Google Cloud → enable YouTube Data API v3 → Credentials → API key.'),
+      ...(pref('recapButton') ? [tip(textRow('YouTube API key', 'youtubeKey', 'Google Cloud → YouTube Data API v3 → Credentials', null, true),
+        'Finding recaps needs a free key: Google Cloud → enable YouTube Data API v3 → Credentials → API key. ◀▶ shows or hides it.'),
         tip(toggleRow('Subtitles', 'recapSubs'), 'YouTube\'s captions on recaps: written ones when the recap has them (CC in the list), else YouTube\'s automatic ones.'),
         tip({ label: 'Subtitle language', value: pref('recapSubLanguage') ? languageName(pref('recapSubLanguage')) : 'As your subtitles (' + languageName(pref('preferredLanguage')) + ')', run: pickRecapLanguage },
           'English when a recap has no captions in this language.')] : []),
@@ -316,8 +320,8 @@ export function SettingsScreen() {
     Video: icons.tv, Audio: icons.audio, Subtitles: icons.subtitles, Skipping: icons.forward,
     'Intro and credits marks': icons.marks, 'Up next': icons.upNext, 'When paused': icons.pauseRect,
     'Start and top bar': icons.menubar, Rows: icons.rowsIcon, Carousel: icons.stack, 'Pressing OK': icons.hand,
-    'The TV\'s home bar': icons.tv, 'Opening and layout': icons.grid3, Watched: icons.eye,
-    'Ratings and awards': icons.star, Story: icons.book, Recaps: icons.playRect, 'People and sound': icons.people,
+    'The TV\'s home bar': icons.homeBar, 'Opening and layout': icons.grid3, Watched: icons.eye,
+    'Ratings and awards': icons.star, Story: icons.book, Recaps: icons.restart, 'Requests (Seerr)': icons.plusCircle, 'People and sound': icons.people,
     Theme: icons.palette, 'Size and text': icons.textSize, Focus: icons.scope, 'Posters and badges': icons.picture,
     'Starting up': icons.sparkles,
   };
@@ -340,6 +344,10 @@ export function SettingsScreen() {
   // (A long value, such as a chapter pattern, is left out.)
   const summary = sec => sec.rows.filter(r => !r.heading && r.value && String(r.value).length <= 40).slice(0, 3).map(r => r.value).join('  ·  ');
   const single = () => sections.length === 1;
+  // A section with just one setting (Starting up, Buttons…) is listed as that
+  // setting, changed in place, rather than a level of its own.
+  const lone = sec => { const rows = sec.rows.filter(r => !r.heading); return rows.length === 1 && rows.length === sec.rows.length ? rows[0] : null; };
+  const inPlace = it => it && it.adjust && (level === 'rows' || it.lone);
 
   function enterCategory(i) {
     catIndex = i;
@@ -362,7 +370,7 @@ export function SettingsScreen() {
     sections = sectionsOf(cat);
     secIndex = Math.max(0, Math.min(secIndex, sections.length - 1));
     if (level === 'cats') items = CATEGORIES.map((c, i) => ({ label: c.name, value: '', chevron: true, run: () => enterCategory(i) }));
-    else if (level === 'sections') items = sections.map((sec, i) => ({ label: sec.name, value: summary(sec), chevron: true, run: () => enterSection(i) }));
+    else if (level === 'sections') items = sections.map((sec, i) => lone(sec) ? Object.assign(lone(sec), { lone: true }) : { label: sec.name, value: summary(sec), chevron: true, run: () => enterSection(i) });
     else items = sections[secIndex] ? sections[secIndex].rows : [];
     const inSection = level === 'rows' && !single();
     setText(eyebrow, inSection ? cat.name : '');
@@ -372,7 +380,7 @@ export function SettingsScreen() {
     if (items[index] && items[index].heading) index = nextRow(index, 1);
     items.forEach(it => {
       if (it.heading) { it.el = h('div', 'setting-head', list); it.el.textContent = it.heading; return; }
-      it.el = h('div', 'setting' + (it.adjust && level === 'rows' ? ' setting-adjust' : ''), list);
+      it.el = h('div', 'setting' + (inPlace(it) ? ' setting-adjust' : ''), list);
       h('span', 'setting-label', it.el).textContent = it.label;
       const value = h('span', 'setting-value', it.el);
       if (it.adjust) h('i', 'setting-step', value).innerHTML = icons.chevronLeft;
@@ -936,7 +944,7 @@ export function SettingsScreen() {
       tip(textRow('Seerr address', 'seerrUrl', 'http://seerr.home:5055', () => { seerr.reset(); checkSeerr(); }),
         'Where Seerr is, such as http://seerr.home:5055. Each person requests as themselves, signed in with their Plex account.'),
       tip(textRow('Seerr API key', 'seerrApiKey', 'Seerr → Settings → General → API Key', () => { seerr.reset(); checkSeerr(); }, true),
-        'From Seerr → Settings → General. The TV can\'t keep Seerr\'s sign-in, so requests go with the key, as the signed-in person.'),
+        'From Seerr → Settings → General. The TV can\'t keep Seerr\'s sign-in, so requests go with the key, as the signed-in person. ◀▶ shows or hides it.'),
     );
     if (!seerr.base()) return rows;
     rows.push(
@@ -960,17 +968,24 @@ export function SettingsScreen() {
     seerr.describeSonarr().then(v => { sonarrCheck = v; if (el.isConnected) build(); }, () => {});
   }
 
-  // Typed with the on-screen keyboard; empty clears it. secret: shown cut short.
+  // Typed with the on-screen keyboard; empty clears it. secret (API keys):
+  // dots until ◀▶ shows it (hidden again on leaving Settings or on ◀▶).
+  const revealed = new Set();
   function textRow(label, key, placeholder, changed, secret = false) {
     const v = String(pref(key) || '');
-    const shown = !v ? 'Not set' : secret ? v.slice(0, 4) + '…' + v.slice(-4) : v.length > 34 ? v.slice(0, 33) + '…' : v;
-    return { label, value: shown, run: async () => {
+    const open = revealed.has(key);
+    const cut = t => t.length > 34 ? t.slice(0, 33) + '…' : t;
+    const shown = !v ? 'Not set' : secret && !open ? '\u2022'.repeat(12) : cut(v);
+    const row = { label, value: shown, run: async () => {
       const text = await showPrompt({ title: label, value: v, placeholder });
       if (text === null) return;
       setPref(key, text || undefined);
       if (changed) changed();
       build();
     } };
+    if (secret && v) row.adjust = () => { if (open) revealed.delete(key); else revealed.add(key); build(); };
+    if (secret && open) row.reveal = v; // too long for the row: in full on the left
+    return row;
   }
 
   // Settings → About → Updates: what the last look found; OK looks now.
@@ -1042,7 +1057,7 @@ export function SettingsScreen() {
     let icon = '';
     let text = '';
     if (level === 'cats') { const c = CATEGORIES[index]; icon = c && c.icon; text = c && c.blurb || ''; }
-    else if (level === 'sections') { const sec = sections[index]; icon = sec && sec.icon; }
+    else if (level === 'sections') { const sec = sections[index]; icon = sec && sec.icon; text = it && it.lone && it.help || ''; }
     else { const sec = sections[secIndex]; icon = sec && sec.icon; text = it && it.help || ''; }
     const showPreview = level === 'rows' && sections[secIndex] && sections[secIndex].name === 'Subtitles';
     const qr = level === 'rows' && it && it.qr;
@@ -1058,6 +1073,7 @@ export function SettingsScreen() {
     }
     if (!showPreview && sideIcon._icon !== icon) { sideIcon._icon = icon; sideIcon.innerHTML = icon || ''; }
     if (showPreview) showSubPreview();
+    if (it && it.reveal && level === 'rows') text += '\n\n' + it.reveal;
     setText(sideText, text);
     foot.style.display = level === 'cats' ? '' : 'none';
   }
@@ -1195,7 +1211,7 @@ export function SettingsScreen() {
         case 'down': index = nextRow(index, 1); render(); return true;
         case 'enter': if (it) it.run(); return true;
         case 'left': case 'right':
-          if (level === 'rows' && it && it.adjust) it.adjust(action === 'left' ? -1 : 1);
+          if (inPlace(it)) it.adjust(action === 'left' ? -1 : 1);
           return true;
         case 'back':
           if (level === 'rows' && !single()) { level = 'sections'; index = secIndex; build(); return true; }

@@ -1,9 +1,9 @@
 // Diary (Insights → Diary): the films you've watched. Just me: from your plex.tv
 // account's watch history (plex/community.js: every server, films marked
 // watched in plex.tv, dates as changed there); Everyone, or when plex.tv can't
-// be read: from the server's watch history. Two views, switched at the top: Diary, each viewing by month and
-// day with its poster, year, your rating and ⟳ for one seen before; Films,
-// the films as a poster grid, last watched first, your stars under each.
+// be read: from the server's watch history. Two views, switched at the top: List, each viewing by month and
+// day with its poster, year, your rating and ⟳ for one seen before; Grid,
+// each film once as a poster grid, last watched first, your stars under each.
 // OK opens a title, holding OK rates it (ui/rating.js, half stars: on your
 // server, or in plex.tv for a film no longer on it).
 // Over Insights' period. The server's history is the server owner's to read.
@@ -20,7 +20,6 @@ import { enabled as seerrEnabled, call as seerrCall } from '../plex/seerr.js';
 import { watchHistory, setActivityDate, removeActivity, playsOf } from '../plex/community.js';
 import { showDatePick, earliestFor } from '../ui/datepick.js';
 import { setFocusLine } from '../ui/focusline.js';
-import { metaLine } from '../util/format.js';
 import { error } from '../util/log.js';
 import * as icons from '../ui/icons.js';
 import * as store from '../util/store.js';
@@ -28,7 +27,7 @@ import { W, H } from '../util/screen.js';
 
 const DISCOVER = 'https://discover.provider.plex.tv';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const VIEWS = ['Diary', 'Films'];
+const VIEWS = ['List', 'Grid'];
 const PAGE = 1000;       // history entries per request
 const MOST = 20000;      // and no more than this many
 // As the library's List view: 150-high rows 40 apart, the focused row second
@@ -138,7 +137,7 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
   const tabEls = VIEWS.map(v => { const t = h('div', 'ins-chip', tabs); t.textContent = v; return t; });
   const clock = addClock(el, { page: true });
   const note = h('div', 'ins-note diary-note', el);
-  // Films: the focused film above the grid, as in a library's grid.
+  // Grid: the focused film above the grid, as in a library's grid.
   const focusEl = h('div', 'lib-focus diary-focus', el);
   const listEl = h('div', 'diary-list', el);
   const colsEl = h('div', 'diary-cols', listEl);
@@ -226,8 +225,9 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
 
   function showFocus(item) {
     if (!item) { setFocusLine(focusEl, ''); return; }
-    // On the server: year · length · rating; gone from it, what's known.
-    setFocusLine(focusEl, item.title, item.ratingKey ? metaLine(item) : item.year ? String(item.year) : '');
+    // As a List row: title, year, then the day it was last watched.
+    const d = item.watchedAt ? new Date(item.watchedAt * 1000) : null;
+    setFocusLine(focusEl, item.title, [item.year ? String(item.year) : '', d ? 'Watched ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() : ''].filter(Boolean).join('  ·  '));
   }
 
   function render() {
@@ -390,7 +390,7 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
       if (once.has(id)) return false;
       once.add(id);
       return true;
-    }).map(e => Object.assign({}, e.item, { sub: stars(e.item.userRating) }));
+    }).map(e => Object.assign({}, e.item, { sub: stars(e.item.userRating), watchedAt: e.at }));
     pool.forEach(p => { p.at = -1; });
     if (grid) grid.setTotal(films.length);
   }

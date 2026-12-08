@@ -69,6 +69,8 @@ export const scope = line('<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="
 export const book = line('<path d="M4 4.5h6a2 2 0 0 1 2 2V20a1.6 1.6 0 0 0-1.6-1.6H4zM20 4.5h-6a2 2 0 0 0-2 2V20a1.6 1.6 0 0 1 1.6-1.6H20z"/>');
 export const people = line('<circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.8-3 2.8-4.6 5.5-4.6s4.7 1.6 5.5 4.6"/><circle cx="16.5" cy="9" r="2.4"/><path d="M15.4 14.5c2.4-.2 4.2 1.2 5 4"/>');
 export const hand = line('<path d="M9 11.5V5a1.5 1.5 0 0 1 3 0v6M12 10V8.5a1.5 1.5 0 0 1 3 0V11M15 10.5a1.5 1.5 0 0 1 3 0v4c0 3.6-2.4 6-5.8 6-2.3 0-3.7-.9-5-2.8L4.6 14a1.5 1.5 0 0 1 2.4-1.8L9 14.5"/>');
+// The TV's home bar: a TV with a row of tiles along the bottom of its screen.
+export const homeBar = line('<rect x="2.8" y="4" width="18.4" height="12.6" rx="1.6"/><path d="M12 16.6v3.6M8.2 20.2h7.6"/><rect x="5.4" y="10.6" width="3.6" height="3.4" rx=".6"/><rect x="10.2" y="10.6" width="3.6" height="3.4" rx=".6"/><rect x="15" y="10.6" width="3.6" height="3.4" rx=".6"/>');
 export const menubar = line('<rect x="2.8" y="4" width="18.4" height="16" rx="2"/><path d="M2.8 8.5h18.4M6 6.3h3M11 6.3h3"/>');
 export const rowsIcon = line('<rect x="3" y="4.5" width="18" height="6.5" rx="1.4"/><rect x="3" y="13" width="18" height="6.5" rx="1.4"/>');
 export const stack = line('<rect x="4.5" y="7.5" width="15" height="12" rx="1.6"/><path d="M6.5 5h11M8.5 2.8h7"/>');

@@ -90,8 +90,11 @@ const DEFAULTS = {
   recapSubLanguage: '', // ...in this language (ISO 639-2); '': Velox's preferred language. English if the video hasn't it
   introDb: false,         // fill in missing intro/recap/credits markers from IntroDB (sends the show's IMDb id there)
   chapterMarkers: 'missing', // intro/credits from chapter names: 'missing' (when Plex has none), 'always' or 'off'
-  introPattern: '(?:^|\\b)(?:intro(?:duction)?|opening)(?:\\b|$)|^op(?:\\s?\\d+)?$',
-  creditsPattern: '(?:^|\\b)(?:outro|credits?|ending)(?:\\b|$)|^ed(?:\\s?\\d+)?$',
+  // Chapter names: "Opening" and "Ending" only as the whole name (not "Opening
+  // Night", "The Ending"); mid- and post-credits scenes aren't credits.
+  introPattern: '\\bintro(?:duction)?\\b|^opening(?: (?:titles?|credits?|theme|song|sequence))?$|\\bmain titles?\\b|^op(?:\\s?\\d+)?$',
+  recapPattern: '\\brecap\\b|^previously\\b|^(?:last time|the story so far)\\b',
+  creditsPattern: '^(?!.*\\b(?:mid|post)[- ]?credits?\\b)(?:.*\\b(?:credits?|outro|end titles?)\\b|(?:ending(?: (?:theme|song))?|ed(?:\\s?\\d+)?)$)',
 };
 // Focus style replaced three test-build settings (focusAnim, dimOthers, focusRing).
 if (store.get('pref:focusStyle') === undefined && store.get('pref:focusAnim') !== undefined) {

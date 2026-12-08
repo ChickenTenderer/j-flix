@@ -77,6 +77,8 @@ let autoRun = { count: 0, keyAt: -1 };
 // The file's gone from the server though Plex still lists it.
 const MISSING_FILE = 'The file is missing on the server. Plex still lists it, but it may have been replaced or deleted; a library scan or emptying the trash will tidy it up.';
 const MARKER_PREFS = { intro: 'introSkip', credits: 'credits', recap: 'recapSkip', commercial: 'adSkip' };
+// No credits mark: the up-next card this long before the end.
+const UPNEXT_LEAD = 30000;
 const SKIP_LABELS = { intro: 'Skip Intro', credits: 'Skip Credits', recap: 'Skip Recap', commercial: 'Skip Ad' };
 
 function setSleep(step) {
@@ -1198,14 +1200,28 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     marks.innerHTML = '';
     if (!duration) return;
     const w = W - 192;
+    // Labels over their stretch; one that would run into the label before it
+    // (a recap straight before the intro) joins that one: "Recap · Intro".
+    const CHAR = 10; // about one letter of the 18 px label
+    let last = null;
     markers.forEach(m => {
       const from = Math.max(0, m.startTimeOffset) / duration;
       const to = Math.min(duration, m.endTimeOffset) / duration;
       if (!(to > from)) return;
       const s = h('i', 'mark-' + m.type, marks);
-      s.style.left = Math.round(from * w) + 'px';
+      const left = Math.round(from * w);
+      s.style.left = left + 'px';
       s.style.width = Math.max(4, Math.round((to - from) * w)) + 'px';
-      if ((to - from) * w > 36) h('span', '', s).textContent = MARK_NAMES[m.type] || '';
+      const name = MARK_NAMES[m.type] || '';
+      if (!name || (to - from) * w <= 36) return;
+      if (last && left < last.end + 12) {
+        if (last.el.textContent.indexOf(name) === -1) last.el.textContent += ' \u00b7 ' + name;
+        last.end = last.left + last.el.textContent.length * CHAR;
+        return;
+      }
+      const label = h('span', '', s);
+      label.textContent = name;
+      last = { el: label, left, end: left + name.length * CHAR };
     });
   }
 
@@ -1358,7 +1374,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // --- Skip intro / credits ---------------------------------------------
 
   // The server's intro and credits markers, plus (Settings → Playback →
-  // Chapter markers) chapters whose names match the intro / credits patterns:
+  // Chapter markers) chapters whose names match the intro / recap / credits patterns:
   // when the server has none of that kind, or always.
   function markersFor(it) {
     const want = type => markerMode(type) !== 'off';
@@ -1367,10 +1383,10 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const chs = it.Chapter || [];
     if (mode === 'off' || chs.length < 2) return list;
     const used = new Set(); // "Opening Credits" matches both: it counts as the intro
-    ['intro', 'credits'].forEach(type => {
+    ['intro', 'recap', 'credits'].forEach(type => {
       if (!want(type) || (mode === 'missing' && list.some(m => m.type === type))) return;
       let re;
-      try { re = new RegExp(pref(type === 'intro' ? 'introPattern' : 'creditsPattern'), 'i'); } catch (e) { return; }
+      try { re = new RegExp(pref(type + 'Pattern'), 'i'); } catch (e) { return; }
       chs.forEach((c, i) => {
         if (used.has(i) || !re.test((c.tag || '').trim())) return;
         used.add(i);
@@ -1402,10 +1418,13 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   function updateSkip(ms) {
     // The final credits bring up the up-next card instead of Skip Credits
-    // (unless credits are auto-skipped, or there's nothing next).
+    // (unless credits are auto-skipped, or there's nothing next). Without a
+    // credits mark (Plex often has none), the card comes up UPNEXT_LEAD
+    // before the end rather than only once the video has ended.
     const fc = markers.find(x => x.type === 'credits' && x.endTimeOffset >= duration - 60000);
-    const inFinal = !!fc && ms >= fc.startTimeOffset && (item.type === 'episode' || queue.length > 0)
-      && markerMode('credits') !== 'auto' && !noNext;
+    const from = fc ? (markerMode('credits') === 'auto' ? Infinity : fc.startTimeOffset)
+      : duration > 2 * UPNEXT_LEAD ? duration - UPNEXT_LEAD : Infinity;
+    const inFinal = ms >= from && (item.type === 'episode' || queue.length > 0) && !noNext;
     if (inFinal && upnextState === 'none' && !upnextDismissed) showUpnext(false);
     else if (!inFinal && upnextState === 'credits') hideUpnext();
     let m = markers.find(x => !x.dismissed && ms >= x.startTimeOffset && ms < x.endTimeOffset - 1000) || null;

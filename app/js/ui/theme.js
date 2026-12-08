@@ -20,7 +20,7 @@ const ACCENTS = [
 export const THEMES = {
   velox: { name: 'Velox', bg: '#0B0D12', surface: '#181B23', text: '#FFF7E6', accent: '#D95F0E', ambient: true },
   dark: { name: 'Dark', bg: '#121212', surface: '#1E1E1E', text: '#EDEDED', accent: '#F2F2F2', ambient: true },
-  oled: { name: 'OLED', bg: '#000000', surface: '#111111', text: '#EDEDED', accent: '#F2F2F2', ambient: false },
+  oled: { name: 'OLED', bg: '#000000', surface: '#1E1E1E', text: '#EDEDED', accent: '#F2F2F2', ambient: false },
   ember: { name: 'Ember', bg: '#130B07', surface: '#261812', text: '#FFEDE0', accent: '#FF7A3D', ambient: true },
   glacier: { name: 'Glacier', bg: '#09111A', surface: '#14212F', text: '#E8F3FF', accent: '#5AB0FF', ambient: true },
   forest: { name: 'Forest', bg: '#08110C', surface: '#132219', text: '#E8F5EC', accent: '#3FCF8E', ambient: true },
