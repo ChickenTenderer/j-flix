@@ -190,7 +190,7 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem,
     const gapX = 30;
     const w = Math.floor((W - 192 - gapX * (cols - 1)) / cols);
     grid = new Grid({
-      cols, kind: 'grid', size: { w, h: Math.round(w * 1.5) }, gapX, gapY: 18, captionH: 64,
+      cols, kind: 'grid', size: { w, h: Math.round(w * 1.5) }, gapX, gapY: 40, captionH: 64,
       top: TOP - 40, height: H - TOP + 40, total: films.length,
       getItem: i => films[i],
       onFocus: () => {},

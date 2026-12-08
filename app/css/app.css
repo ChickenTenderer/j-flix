@@ -491,6 +491,12 @@ html.mono-ratings .rating-oscar svg { -webkit-filter: grayscale(1) brightness(1.
 .btn.btn-icon { width: 72px; padding: 0; justify-content: center; }
 .btn.btn-icon svg { margin: 0; width: 32px; height: 32px; }
 .btn.btn-icon span { display: none; }
+.stars { display: inline-flex; align-items: center; flex-shrink: 0; }
+.btn .stars svg { width: 26px; height: 26px; margin-right: 2px; }
+.btn .stars svg:last-child { margin-right: 0; } /* stars alone (rated): no label after them */
+.btn .stars + span:empty { display: none; }
+.menu-end .stars svg { width: 24px; height: 24px; margin: 0 0 0 2px; color: var(--accent); }
+.menu-row.focus .menu-end .stars svg { color: inherit; }
 /* Settings → Title pages → Button labels: round icons, the focused one showing
    its words (at once: sliding open looked busy), or icons only. */
 html.btn-icons .detail-buttons .btn:not(.btn-icon):not(.focus),

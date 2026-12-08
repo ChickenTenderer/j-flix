@@ -23,7 +23,7 @@ import { showKey, ownSkip, stepSkip, SKIP_TYPES, SKIP_LABELS } from './player/sh
 import { pref, setPref, shuffleShows, hidesWatched, isWatched } from './util/prefs.js';
 import * as icons from './ui/icons.js';
 import { showFileInfo } from './ui/fileinfo.js';
-import { showRating, starText } from './ui/rating.js';
+import { showRating, starIcons } from './ui/rating.js';
 import { showFixMatch } from './ui/fixmatch.js';
 import { discoverId, onWatchlist, setWatchlisted, watchlist, exploreHubs, listed as discoverSeasons, rateDiscover, discoverRatings } from './plex/discover.js';
 import { shelfFor, pinShelf, unpinShelf, forgetShelf, setShelfOnHome, renameShelf, inBar, onHome } from './util/shelves.js';
@@ -256,7 +256,7 @@ async function openRemote(it) {
   const rows = requestRows(it).concat(id ? [wl, rate] : []);
   showMenu({ title: it.title, subtitle: (it.sub ? it.sub + '  ·  ' : '') + 'not in your library', items: rows.length ? rows : [{ label: 'Nothing to do here', run: () => {} }] });
   if (id) onWatchlist(id).then(v => { on = v; relabel(wl, v ? 'Remove from Watchlist' : 'Add to Watchlist'); }, () => {});
-  if (id) discoverRatings([id]).then(r => { rating = r[id] || 0; if (rating) relabel(rate, 'Your rating: ' + starText(rating)); }, () => {});
+  if (id) discoverRatings([id]).then(r => { rating = r[id] || 0; if (rating) relabel(rate, 'Your rating', starIcons(rating)); }, () => {});
 }
 
 async function playRemote(it) {
@@ -803,7 +803,7 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
     state.push({ icon: icons.close, label: 'Remove from playlist', run: act(() => server.removeFromPlaylist(playlist.ratingKey, item.playlistItemID)) });
   }
   if (item.type !== 'season') {
-    state.push({ icon: icons.star, label: item.userRating ? 'Your rating: ' + starText(item.userRating) : 'Rate…', run: () => rateMenu(item, act) });
+    state.push({ icon: icons.star, label: item.userRating ? 'Your rating' : 'Rate…', end: starIcons(item.userRating), run: () => rateMenu(item, act) });
   }
   if ((item.type === 'movie' || item.type === 'show') && admin) { // changes the library for everyone
     state.push({ icon: icons.search, label: 'Fix match…', run: () => fixMatch(item, changed) });

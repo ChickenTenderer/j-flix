@@ -12,6 +12,15 @@ export function starText(r) {
   return n > 0 ? '★'.repeat(Math.floor(n / 2)) + (n % 2 ? '½' : '') : '';
 }
 
+// The same as a row of star icons, a half star as its left half, to sit
+// centred beside text (the ★ glyph sits on the baseline). '' for none.
+const FULL = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7z"/></svg>';
+const HALF = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3L9.3 8.8 3 9.5l4.7 4.3L6.4 20 12 16.9z"/></svg>';
+export function starIcons(r) {
+  const n = Math.round(Number(r) || 0);
+  return n > 0 ? '<span class="stars">' + FULL.repeat(Math.floor(n / 2)) + (n % 2 ? HALF : '') + '</span>' : '';
+}
+
 // value: the rating now (0–10, 0 none); onSave(rating): 1–10, or -1 to clear.
 export function showRating({ title, subtitle = '', value = 0, onSave }) {
   const start = Math.max(0, Math.min(10, Math.round(Number(value) || 0)));

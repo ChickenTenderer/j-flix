@@ -14,7 +14,7 @@ import * as icons from '../ui/icons.js';
 import { discoverId, discoverTrailer, trailerStream, onWatchlist, setWatchlisted, rateDiscover, discoverRatings, loadDetails, reviewsFor, related } from '../plex/discover.js';
 import { reviewPanel } from './reviews.js';
 import { openPerson, openTitle } from '../nav.js';
-import { showRating, starText } from '../ui/rating.js';
+import { showRating, starIcons } from '../ui/rating.js';
 import * as seerr from '../plex/seerr.js';
 import { openRequest } from '../ui/request.js';
 import { error } from '../util/log.js';
@@ -144,7 +144,7 @@ export function RequestTitleScreen(initial, { openItem }) {
     // Rated in plex.tv (not your server's), like Plex's own apps; in the
     // library it's rated there instead (its own page).
     if (wlId && myRating != null && !(t && t.ratingKey)) {
-      add(icons.star, myRating ? starText(myRating) : 'Rate', () => showRating({
+      add(myRating ? starIcons(myRating) : icons.star, myRating ? '' : 'Rate', () => showRating({
         title: (t && t.name) || initial.title || 'Rate', subtitle: initial.year ? String(initial.year) : '', value: myRating,
         onSave: r => rateDiscover(wlId, r).then(() => { myRating = r > 0 ? r : 0; if (alive) renderButtons(); }, e => error('rating failed', e)),
       }));

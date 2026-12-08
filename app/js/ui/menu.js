@@ -35,7 +35,8 @@ export function showMenu({ title, subtitle, items, onClose, start = 0, focus = n
     it.labelEl = h('span', '', row);
     it.labelEl.textContent = it.label;
     if (it.font) it.labelEl.style.fontFamily = it.font;
-    if (it.end) h('i', 'menu-end', row).innerHTML = it.end;
+    it.rowEl = row;
+    if (it.end) (it.endEl = h('i', 'menu-end', row)).innerHTML = it.end;
     rows.push({ el: row, it });
   });
   if (anchor) placeUnder(el, box, anchor);
@@ -99,9 +100,14 @@ function placeUnder(overlay, box, anchor) {
 }
 
 // For rows whose wording is only known after a lookup (Add/Remove Watchlist).
-export function relabel(item, label) {
+export function relabel(item, label, end) {
   item.label = label;
   if (item.labelEl) item.labelEl.textContent = label;
+  if (end != null) {
+    item.end = end;
+    if (!item.endEl && item.rowEl) item.endEl = h('i', 'menu-end', item.rowEl);
+    if (item.endEl) item.endEl.innerHTML = end;
+  }
 }
 
 // One line of text (Samsung's on-screen keyboard comes up on focus).
