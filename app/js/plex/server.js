@@ -432,21 +432,6 @@ export class Server {
 
   // --- The admin's edits to a title, for everyone ---------------------------
 
-  // A show's own settings (its advanced settings in Plex: audioLanguage,
-  // subtitleLanguage, subtitleMode…), and changing them.
-  async itemPrefs(ratingKey) {
-    const mc = await this.get('/library/metadata/' + ratingKey, { includePreferences: 1 });
-    const m = (mc.Metadata || [])[0] || {};
-    const out = {};
-    ((m.Preferences || {}).Setting || []).forEach(s => { out[s.id] = s.value; });
-    return out;
-  }
-  setItemPrefs(ratingKey, prefs) {
-    // Its own query: an empty value ('' = the account's default) must be sent, which query() drops.
-    const q = Object.keys(prefs).map(k => encodeURIComponent(k) + '=' + encodeURIComponent(prefs[k] == null ? '' : prefs[k])).join('&');
-    return request(this.uri + '/library/metadata/' + ratingKey + '/prefs?' + q, { method: 'PUT', token: this.token });
-  }
-
   // The posters ('posters') or backgrounds ('arts') Plex has for a title,
   // from its agents and your own files; the one in use has selected.
   async artwork(ratingKey, list) {

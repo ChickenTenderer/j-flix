@@ -1,4 +1,5 @@
 // Boot: restore the session and go straight to Home when we can; otherwise sign in.
+import { trackSettings } from './plex/tracklangs.js';
 import { cachedHomeUsers, loadHomeUsers } from './homeUsers.js';
 import { WhosWatchingScreen } from './screens/whoswatching.js';
 import { DEV, DEV_HOST, DEV_PLEX_URL, VERSION } from './config.js';
@@ -107,6 +108,8 @@ function start() {
     verify();
     // Servers shared with you, turned on in Settings → Server: their rows join Home when reached.
     if (anySharedOn() || session.shared.length) connectShared();
+    // Your Plex account's audio and subtitle language, for Velox's own subtitle and caption picks.
+    trackSettings().catch(() => {});
     openDeepLink();
     if (!updateLooked) { updateLooked = true; notifyUpdate(); }
   } else {
