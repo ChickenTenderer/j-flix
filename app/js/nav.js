@@ -12,7 +12,6 @@ import { RowsScreen } from './screens/rows.js';
 import { HubScreen } from './screens/hub.js';
 import { mergedLibrary, sectionLabel, setWatchedEverywhere } from './plex/shared.js';
 import { logLibraryWatched, unwatchLibrary } from './ui/watchlog.js';
-import { savedChoice, forgetChoice } from './player/tracks.js';
 import { InsightsScreen } from './screens/insights.js';
 import { DiaryScreen } from './screens/diary.js';
 import { ArtworkScreen } from './screens/artwork.js';
@@ -713,7 +712,8 @@ async function fixMatch(item, changed) {
   showFixMatch(item, await matchQuery(item), changed);
 }
 
-// extra: items for the top of the menu (the detail page's audio and subtitles).
+// extra: items for the top of the menu (the detail page's audio and subtitles);
+// focus: the row focused first (one of them, coming back from its list).
 // "Details and request" for a title that isn't in the library: its page, as
 // Seerr has it (or Plex's catalogue, without Seerr).
 function requestRows(it) {
@@ -731,7 +731,7 @@ export async function openTitle(it) {
   if (local) openItem(local); else openRequestTitle(it);
 }
 
-export function itemMenu(item, { continueWatching = false, onPage = false, onChange, playlist = null, collection = null, extra = [] } = {}) {
+export function itemMenu(item, { continueWatching = false, onPage = false, onChange, playlist = null, collection = null, extra = [], focus = null } = {}) {
   if (item && (item.type === 'collection' || item.type === 'playlist')) { shelfMenu(item, { onChange }); return; }
   if (item && item.seerr) { openRequest(item); return; }
   // A missing season or episode: its page, and Request… (never
@@ -813,10 +813,6 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   if (playlist && item.playlistItemID) {
     state.push({ icon: icons.close, label: 'Remove from playlist', run: act(() => server.removeFromPlaylist(playlist.ratingKey, item.playlistItemID)) });
   }
-  // The audio and subtitles you picked while watching, which the rest of the show (or the movie) keeps.
-  if ((item.type === 'show' || item.type === 'season' || item.type === 'episode' || item.type === 'movie') && savedChoice(item)) {
-    state.push({ icon: icons.audio, label: 'Forget my audio and subtitle picks', run: () => forgetChoice(item) });
-  }
   if (item.type !== 'season') {
     state.push({ icon: icons.star, label: item.userRating ? 'Your rating' : 'Rate…', end: starIcons(item.userRating), run: () => rateMenu(item, act) });
   }
@@ -854,7 +850,7 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   if (wl) state.push(wl);
   const title = item.type === 'episode' ? item.grandparentTitle : item.title;
   const sub = item.type === 'episode' ? episodeLabel(item) + '  ' + item.title : item.type === 'season' ? item.title : item.year || '';
-  showMenu({ title, subtitle: sub, items: nav.concat([null], state) });
+  showMenu({ title, subtitle: sub, items: nav.concat([null], state), focus });
   if (wl) {
     onWatchlist(id).then(yes => {
       on = yes;

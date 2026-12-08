@@ -1849,7 +1849,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     if (col === 1) endRewindSubs(true); // your pick stands
     if (col === 0) audioStream = opt.stream;
     else subStream = opt.stream;
-    recordChoice(item, col === 0 ? { audio: opt.stream } : { subtitle: opt.stream || null });
+    recordChoice(item); // this episode keeps it, whatever the show's choice
     server.selectStreams(part.id, {
       audioStreamID: audioStream ? audioStream.id : undefined,
       subtitleStreamID: subStream ? subStream.id : 0,

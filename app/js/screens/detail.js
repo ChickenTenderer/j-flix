@@ -25,7 +25,8 @@ import { showMenu } from '../ui/menu.js';
 import { pref, hidesWatched, isWatched, originalTitleMode } from '../util/prefs.js';
 import { latinTitle, cachedLatin } from '../plex/latin.js';
 import { H } from '../util/screen.js';
-import { recordChoice } from '../player/tracks.js';
+import { recordChoice, showTracks, setShowTracks, showLanguages, languageName } from '../player/tracks.js';
+import { trackSettings, cachedTrackSettings, tagName } from '../plex/tracklangs.js';
 import { onTitleChange } from '../plex/events.js';
 import { fixStills } from '../plex/stills.js';
 
@@ -364,7 +365,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     // ⋯: everything else (the same menu as holding OK), with audio and
     // subtitles first.
     if (!item.missing) {
-      add(icons.dots, '', moreMenu);
+      add(icons.dots, '', () => moreMenu());
       buttons[buttons.length - 1].el.classList.add('btn-icon');
     }
     buttonIndex = Math.max(0, Math.min(buttonIndex, buttons.length - 1));
@@ -400,22 +401,26 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   // Picking a track saves it on the server, so the player (and any other
-  // Plex app) starts with it.
+  // Plex app) starts with it; for this episode only, whatever the show's
+  // choice. Back (or a pick) returns to ⋯.
   function pickStream(type) {
     const part = playablePart();
     const list = streamsOf(part, type);
     const cur = list.find(s => s.selected);
     const choose = s => () => {
       list.forEach(x => { x.selected = x === s; });
-      recordChoice(item, type === 2 ? { audio: s } : { subtitle: s }); // the next episodes start with it too
+      recordChoice(item);
       const ids = type === 2 ? { audioStreamID: s.id } : { subtitleStreamID: s ? s.id : 0 };
       srv.selectStreams(part.id, ids).then(() => srv.invalidate());
       renderHeader();
     };
     const items = list.map(s => ({ label: streamName(s), on: s === cur, run: choose(s) }));
     if (type === 3) items.unshift({ label: 'Off', on: !cur, run: choose(null) });
-    showMenu({ title: type === 2 ? 'Audio' : 'Subtitles', subtitle: item.title, items });
+    const row = type === 2 || streamsOf(part, 2).length < 2 ? 0 : 1;
+    showMenu({ title: type === 2 ? 'Audio' : 'Subtitles', subtitle: item.title, items, onClose: () => backToMore(row) });
   }
+  // After a list closes (and its pick has run): ⋯ again, on the row it came from.
+  const backToMore = row => setTimeout(() => { if (el.isConnected) moreMenu(row); }, 0);
 
   function streamItems() {
     const part = playablePart();
@@ -428,8 +433,41 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     return out;
   }
 
-  function moreMenu() {
-    itemMenu(item, { onPage: true, onChange: load, extra: streamItems() });
+  // A show's audio and subtitles for every episode (those you haven't picked
+  // tracks for yourself): its languages, else your Plex account's.
+  function showDefault(kind) {
+    const a = cachedTrackSettings();
+    if (!a) return 'Default';
+    if (kind === 'audio') return 'Default (' + tagName(a.defaultAudioLanguage) + ')';
+    const lang = tagName(a.defaultSubtitleLanguage);
+    return 'Default (' + (a.autoSelectSubtitle === 2 ? lang : a.autoSelectSubtitle === 1 ? lang + ' for other languages' : 'off') + ')';
+  }
+  function showTrackItems() {
+    if (item.type !== 'show') return [];
+    const t = showTracks(item);
+    const sub = t.subtitle === 'off' ? 'Off' : t.subtitle ? languageName(t.subtitle) : showDefault('subtitles');
+    return [
+      { icon: icons.audio, label: 'Show audio: ' + (t.audio ? languageName(t.audio) : showDefault('audio')), run: () => pickShowTrack('audio') },
+      { icon: icons.subtitles, label: 'Show subtitles: ' + sub, run: () => pickShowTrack('subtitle') },
+    ];
+  }
+  async function pickShowTrack(kind) {
+    const row = kind === 'audio' ? 0 : 1;
+    const langs = await showLanguages(item).catch(() => ({ audio: [], subtitles: [] }));
+    const t = showTracks(item);
+    const now = t[kind];
+    const list = (kind === 'audio' ? langs.audio : langs.subtitles).slice();
+    if (now && now !== 'off' && list.indexOf(now) === -1) list.push(now);
+    const set = v => () => { t[kind] = v; setShowTracks(item, t); };
+    const items = [{ label: showDefault(kind === 'audio' ? 'audio' : 'subtitles'), on: !now, run: set('') }];
+    if (kind === 'subtitle') items.push({ label: 'Off', on: now === 'off', run: set('off') });
+    list.forEach(l => items.push({ label: languageName(l), on: now === l, run: set(l) }));
+    showMenu({ title: kind === 'audio' ? 'Show audio' : 'Show subtitles', subtitle: 'Every episode, unless you pick others for one', items, onClose: () => backToMore(row) });
+  }
+
+  function moreMenu(focus = null) {
+    trackSettings().catch(() => {}); // for "Default (English)"
+    itemMenu(item, { onPage: true, onChange: load, extra: streamItems().concat(showTrackItems()), focus });
   }
 
   // Season posters, like the official app; OK opens the season's own page. A

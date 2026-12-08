@@ -1,7 +1,6 @@
-// What you pick while watching (audio, subtitles or none) carries on to the
-// rest of the show or to the movie next time, instead of each episode going
-// back to what the server picks by your Plex account's settings
-// (plex/tracklangs.js). Kept on this TV, per server and user.
+// A show's audio and subtitles, set on its page, for every episode you
+// haven't picked tracks for yourself; else what the server picks by your
+// Plex account's settings (plex/tracklangs.js).
 import * as store from '../util/store.js';
 import { session, serverOf } from '../session.js';
 import { log } from '../util/log.js';
@@ -27,19 +26,35 @@ const BIBLIOGRAPHIC = {
 const norm = c => { const l = String(c).toLowerCase(); return BIBLIOGRAPHIC[l] || l; };
 export const sameLang = (a, b) => !!a && !!b && norm(a) === norm(b);
 
-export const languageName = code => (LANGUAGES.find(l => sameLang(l[0], code)) || [code, code])[1];
+let displayNames = null;
+export const languageName = code => {
+  const l = LANGUAGES.find(x => sameLang(x[0], code));
+  if (l) return l[1];
+  try { // others by the engine's names (ces → Czech), else the code
+    if (!displayNames) displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
+    return displayNames.of(norm(code)) || code;
+  } catch (e) { return code; }
+};
 
-// --- What you picked ---------------------------------------------------------
+// --- A show's audio and subtitles --------------------------------------------
+// Set on the show's page (⋯): { audio: a language or '' (your account's),
+// subtitle: '' (your account's), 'off' or a language }. Kept on this TV, per
+// server and user. An episode you picked tracks for yourself (on its page or
+// while watching) keeps those: Plex saves them for that episode.
 
-// A show's (from any of its seasons or episodes) or a movie's.
-function choiceKey(item) {
-  const srv = serverOf(item);
-  const who = 'tracks:' + (srv ? srv.id : '') + ':' + ((session.user && session.user.uuid) || '') + ':';
-  const show = item.type === 'show' ? item.ratingKey : item.type === 'season' ? item.parentRatingKey
-    : item.type === 'episode' ? item.grandparentRatingKey : null;
-  if (show) return who + show;
-  if (item.type === 'movie' && item.ratingKey) return who + 'movie:' + item.ratingKey;
-  return null;
+const who = srv => (srv ? srv.id : '') + ':' + ((session.user && session.user.uuid) || '') + ':';
+const showKeyOf = item => item.type === 'show' ? item.ratingKey : item.type === 'season' ? item.parentRatingKey
+  : item.type === 'episode' ? item.grandparentRatingKey : null;
+
+export function showTracks(item) {
+  const k = showKeyOf(item);
+  const t = k ? store.get('showTracks:' + who(serverOf(item)) + k, null) : null;
+  return { audio: (t && t.audio) || '', subtitle: (t && t.subtitle) || '' };
+}
+export function setShowTracks(item, t) {
+  const k = showKeyOf(item);
+  if (!k) return;
+  store.set('showTracks:' + who(serverOf(item)) + k, t.audio || t.subtitle ? { audio: t.audio || '', subtitle: t.subtitle || '' } : undefined);
 }
 
 const label = s => [s.displayTitle, s.extendedDisplayTitle, s.title].filter(Boolean).join(' ');
@@ -48,67 +63,60 @@ export const isForced = s => !!s.forced || /forced|signs/i.test(label(s));
 export const isSDH = s => !!s.hearingImpaired || /sdh|hearing/i.test(label(s)) || /\bCC\b/.test(label(s));
 const notCommentary = s => !/commentary/i.test(s.displayTitle || '');
 
-// Where you picked it: "S2 · E4" for an episode.
-const whereOf = item => item.type === 'episode' && item.parentIndex != null && item.index != null ? 'S' + item.parentIndex + ' · E' + item.index : '';
-
-// You picked an audio track, or a subtitle (null: off), for this title.
-export function recordChoice(item, { audio, subtitle } = {}) {
-  const k = choiceKey(item);
-  if (!k) return;
-  const c = store.get(k, null) || {};
-  if (audio) { c.audio = audio.languageCode || null; c.audioWhere = whereOf(item); }
-  if (subtitle !== undefined) {
-    c.subtitle = subtitle ? subtitle.languageCode || 'und' : 'off';
-    c.forced = !!subtitle && isForced(subtitle);
-    c.sdh = !!subtitle && isSDH(subtitle);
-    c.subWhere = whereOf(item);
-  }
-  store.set(k, c);
+// You picked a track for this episode yourself: the show's choice leaves it be.
+export function recordChoice(item) {
+  if (item.type === 'episode' && item.ratingKey) store.set('trackPick:' + who(serverOf(item)) + item.ratingKey, 1);
 }
 
-// What you picked for a show (from any of its seasons or episodes) or a
-// movie: { audio, audioWhere, subtitle ('off' or a language), forced, sdh,
-// subWhere }, or null.
-export function savedChoice(item) {
-  const k = choiceKey(item);
-  const c = k ? store.get(k, null) : null;
-  return c && (c.audio || c.subtitle) ? c : null;
-}
-export function forgetChoice(item) {
-  const k = choiceKey(item);
-  if (k) store.set(k, undefined);
+// The audio and subtitle languages in a show (from its first episode,
+// without specials): { audio: [...], subtitles: [...] } (ISO 639-2).
+export async function showLanguages(item) {
+  const srv = serverOf(item);
+  const k = showKeyOf(item);
+  const mc = await srv.get('/library/metadata/' + k + '/allLeaves', { 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 6 });
+  const ep = (mc.Metadata || []).find(e => e.parentIndex !== 0) || (mc.Metadata || [])[0];
+  if (!ep) return { audio: [], subtitles: [] };
+  const full = await srv.metadata(ep.ratingKey);
+  const streams = [].concat(...(full.Media || []).map(m => [].concat(...(m.Part || []).map(pt => pt.Stream || []))));
+  const langs = type => {
+    const out = [];
+    streams.filter(s => s.streamType === type && s.languageCode && !(type === 3 && isForced(s)) && !(type === 2 && !notCommentary(s)))
+      .forEach(s => { if (!out.some(c => sameLang(c, s.languageCode))) out.push(s.languageCode); });
+    return out;
+  };
+  return { audio: langs(2), subtitles: langs(3) };
 }
 
-// Before an episode or movie plays: the part's tracks as you picked them for
-// the show or movie (else as the server picked them by your Plex account's
-// settings); saved on the server (so a conversion uses them) and marked
-// selected in the part.
+// Before an episode plays: its tracks as the show's choice has them, unless
+// you picked its own; saved on the server (so a conversion uses them) and
+// marked selected in the part.
 export async function applyTrackChoice(item, part) {
-  if (!part || (item.type !== 'episode' && item.type !== 'movie')) return false;
-  const saved = savedChoice(item);
-  if (!saved) return false;
+  if (!part || item.type !== 'episode') return false;
+  const want = showTracks(item);
+  if (!want.audio && !want.subtitle) return false;
+  if (store.get('trackPick:' + who(serverOf(item)) + item.ratingKey, null)) return false;
   const streams = part.Stream || [];
   const audios = streams.filter(s => s.streamType === 2);
   const subs = streams.filter(s => s.streamType === 3);
   const cur = audios.find(s => s.selected) || audios[0];
   let audioId = null;
-  if (saved.audio && !(cur && streamIs(cur, saved.audio))) {
-    const pick = audios.find(s => streamIs(s, saved.audio) && notCommentary(s));
+  if (want.audio && !(cur && streamIs(cur, want.audio))) {
+    const pick = audios.find(s => streamIs(s, want.audio) && notCommentary(s));
     if (pick) audioId = pick.id;
   }
   const curSub = subs.find(s => s.selected);
   let subId = null;
-  if (saved.subtitle === 'off') {
+  if (want.subtitle === 'off') {
     if (curSub) subId = 0;
-  } else if (saved.subtitle) {
-    const same = subs.filter(s => sameLang(s.languageCode, saved.subtitle));
-    const pick = same.find(s => isForced(s) === saved.forced && isSDH(s) === saved.sdh) || same.find(s => isForced(s) === saved.forced) || same[0];
+  } else if (want.subtitle) {
+    const full = subs.filter(s => streamIs(s, want.subtitle) && !isForced(s));
+    const pick = full.find(s => !isSDH(s)) || full[0];
     if (pick && pick !== curSub) subId = pick.id;
   }
   if (audioId == null && subId == null) return false;
   await serverOf(item).selectStreams(part.id, { audioStreamID: audioId, subtitleStreamID: subId });
   if (audioId != null) audios.forEach(s => { s.selected = s.id === audioId; });
   if (subId != null) subs.forEach(s => { s.selected = s.id === subId; });
-  log('tracks: ' + (item.title || '') + ' as you picked them (audio ' + (audioId != null ? audioId : '-') + ', subtitles ' + (subId != null ? subId : '-') + ')');
+  log('tracks: ' + (item.title || '') + ' by the show\'s choice (audio ' + (audioId != null ? audioId : '-') + ', subtitles ' + (subId != null ? subId : '-') + ')');
   return true;
 }

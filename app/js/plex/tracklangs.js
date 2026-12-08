@@ -49,6 +49,9 @@ export async function trackSettings(fresh = false) {
   return cache.profile;
 }
 
+// The account's settings when already read (else null).
+export const cachedTrackSettings = () => (cache && cache.token === session.token ? cache.profile : null);
+
 export async function setTrackSetting(field, value) {
   await request(USER + '/profile', { method: 'PUT', token: session.token, params: { [field]: value } });
   if (cache && cache.token === session.token) {
