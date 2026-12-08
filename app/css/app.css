@@ -1399,9 +1399,10 @@ html.no-anim .osd-face, html.no-anim .osd-person { transition: none; }
 .lib-empty .grid .ring, .lib-empty .grid .ring-pos { display: none; }
 
 /* ---------- YouTube recap player (ui/youtube.js) ---------- */
-.yt-overlay { position: fixed; inset: 0; z-index: 900; background: #000; }
-.yt-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
-.yt-cover { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.25s ease;
+/* No inset or flex gap: Tizen 6's Chrome 76 has neither. */
+.yt-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 900; background: #000; }
+.yt-frame { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.yt-cover { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; opacity: 0; transition: opacity 0.25s ease;
   background: linear-gradient(#000 0, #000 110px, rgba(0, 0, 0, 0) 170px); }
 .yt-overlay.yt-starting .yt-cover { opacity: 1; }
 .yt-overlay.yt-paused .yt-cover { opacity: 1; background: rgba(0, 0, 0, 0.88); }
@@ -1410,7 +1411,8 @@ html.no-anim .osd-face, html.no-anim .osd-person { transition: none; }
 .yt-title { font: 700 34px var(--body); color: var(--cream); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 22px; }
 .yt-line { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
 .yt-fill { height: 100%; width: 0; background: var(--cream); }
-.yt-row { display: flex; align-items: center; gap: 28px; margin-top: 16px; font: 600 22px var(--body); color: var(--cream); }
+.yt-row { display: flex; align-items: center; margin-top: 16px; font: 600 22px var(--body); color: var(--cream); }
+.yt-state, .yt-time { margin-right: 28px; }
 .yt-time { font-variant-numeric: tabular-nums; }
 .yt-state:empty { display: none; }
 .yt-keys { margin-left: auto; opacity: 0.6; }
