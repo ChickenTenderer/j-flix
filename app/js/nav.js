@@ -12,6 +12,7 @@ import { RowsScreen } from './screens/rows.js';
 import { HubScreen } from './screens/hub.js';
 import { mergedLibrary, sectionLabel, setWatchedEverywhere } from './plex/shared.js';
 import { logLibraryWatched, unwatchLibrary } from './ui/watchlog.js';
+import { openShowTracks } from './ui/showtracks.js';
 import { InsightsScreen } from './screens/insights.js';
 import { DiaryScreen } from './screens/diary.js';
 import { ArtworkScreen } from './screens/artwork.js';
@@ -811,6 +812,10 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   }
   if (playlist && item.playlistItemID) {
     state.push({ icon: icons.close, label: 'Remove from playlist', run: act(() => server.removeFromPlaylist(playlist.ratingKey, item.playlistItemID)) });
+  }
+  // The show's audio and subtitle languages (from any of its seasons or episodes too).
+  if ((item.type === 'show' || item.type === 'season' || item.type === 'episode') && !item.missing) {
+    state.push({ icon: icons.audio, label: 'Audio and subtitles\u2026', run: () => openShowTracks(item, admin) });
   }
   if (item.type !== 'season') {
     state.push({ icon: icons.star, label: item.userRating ? 'Your rating' : 'Rate…', end: starIcons(item.userRating), run: () => rateMenu(item, act) });
