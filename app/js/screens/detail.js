@@ -157,7 +157,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       .concat((item.Role || []).length ? ['Starring ' + item.Role.slice(0, 3).map(r => r.tag).join(', ')] : []);
     setText(tags, genres.concat(people).join('   ·   '));
     renderAdvisory();
-    // Settings → Library → Hide spoilers: an unwatched episode's summary is
+    // Settings → Title pages → Spoiler protection: an unwatched episode's summary is
     // blurred until Show summary is pressed.
     setText(summary, item.summary || '');
     toggleClass(summaryWrap, 'spoiler', hidden());

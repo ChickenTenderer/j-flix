@@ -94,10 +94,18 @@ export function airDate(iso) {
   return t ? 'Aired ' + new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 }
 
-// An unwatched episode whose summary is hidden (Settings → Library).
+// Settings → Title pages → Spoiler protection: an episode not yet watched to
+// the end (one partway in too: the rest is still to come), its summary hidden.
+// A rewatch shows it. The player's controls go by the same rule.
 export function spoiler(item) {
-  return item.type === 'episode' && !item.viewCount && !item.viewOffset && pref('hideSpoilers');
+  return item.type === 'episode' && !item.viewCount && pref('hideSpoilers');
 }
+
+// ...and its own picture blurred too (Spoiler protection: Summaries and pictures).
+export const spoilerPicture = item => !!item && spoiler(item) && pref('spoilerPictures');
+
+// The server blurs it (no filter on the TV's GPU), about as strongly at any size.
+export const spoilerBlur = width => ({ blur: Math.max(8, Math.round(width / 16)) });
 
 // A review card: avatar (or Rotten Tomatoes' mark for a critic), name and
 // date, stars, and the start of the text. item: { author, avatar, date,
@@ -177,7 +185,9 @@ export function fillTile(tile, item) {
   const server = serverOf(item);
   const path = artFor(item, kind);
   // The web layer is 1920x1080, so tile size is exactly the pixels we need.
-  load(tile.img, server ? server.image(path, tile.pic.w, tile.pic.h) : '');
+  // An unwatched episode's own picture (not its show's poster) blurred.
+  const blurred = !!path && path === item.thumb && spoilerPicture(item);
+  load(tile.img, server ? server.image(path, tile.pic.w, tile.pic.h, blurred ? spoilerBlur(tile.pic.w) : undefined) : '');
   setText(tile.ph, titleFor(item, kind));
   mosaic(tile, item, server);
 

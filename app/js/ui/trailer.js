@@ -64,7 +64,7 @@ export class Trailer {
     const key = rk && (server && server !== session.server ? server.id + '/' : '') + rk;
     if (key && key === this.key) return; // the same title (or its show): keep it going
     this.stop();
-    if (!key || !pref('homeTrailers') || saverUp || document.hidden) return;
+    if (!key || !pref('homeTrailers') || saverUp || document.hidden || midShow(item)) return;
     this.key = key;
     const token = this.token;
     const fail = e => warn('home trailer failed', e && e.message);
@@ -246,6 +246,15 @@ function direct(t) {
 }
 
 // The title whose trailer plays: a film, or an episode's or season's show.
+// Spoiler protection on: no trailer for a show you're partway through (an
+// episode or season of it, or the show once started): its trailer is often a
+// later season's. A film, or a show not started or seen to the end, plays.
+function midShow(item) {
+  if (!pref('hideSpoilers')) return false;
+  if (item.type === 'episode' || item.type === 'season') return true;
+  return item.type === 'show' && item.viewedLeafCount > 0 && item.viewedLeafCount < item.leafCount;
+}
+
 function keyOf(item) {
   if (item.seerr || item.remote || item.missing) return ''; // not on the server (Requests row, Discover): Plex has no trailer to give
   if (item.type === 'movie' || item.type === 'show') return String(item.ratingKey);

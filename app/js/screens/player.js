@@ -20,6 +20,7 @@ import { SUB_SIZES, SUB_COLOURS, SUB_POSITIONS, SUB_BACKS, SUB_BACK_CLASS, SUB_F
 import * as store from '../util/store.js';
 import { pref, setPref, overChannelLimit, AUDIO_CHANNELS } from '../util/prefs.js';
 import { showFileInfo } from '../ui/fileinfo.js';
+import { spoiler, spoilerPicture, spoilerBlur } from '../ui/tile.js';
 import { W } from '../util/screen.js';
 import { stopTheme } from '../ui/themeMusic.js';
 import { lastKeyAt } from '../ui/screensaver.js';
@@ -520,10 +521,9 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     showLogo(osdLogo, osdTitle, logoPath ? srv().image(logoPath, 640, 200, { format: 'png' }) : '', name, () => fitText(osdTitle, 50, 32));
     setText(osdSub, item.type === 'episode' ? episodeLabel(item) + '   ' + item.title : item.year || '');
     const summaryWhen = pref('osdSummary');
-    // Settings → Hide summaries of unwatched episodes: an episode on its first
-    // watch keeps its summary to itself here too, even partway in (it can tell
-    // what's still to come). A rewatch shows it.
-    const hideIt = pref('hideSpoilers') && item.type === 'episode' && !item.viewCount;
+    // Settings → Spoiler protection (ui/tile.js spoiler): an episode on its
+    // first watch keeps its summary to itself, even partway in.
+    const hideIt = spoiler(item);
     setText(osdSummary, summaryWhen !== 'off' && !hideIt ? item.summary || '' : '');
     toggleClass(el, 'osd-sum-paused', summaryWhen === 'paused');
     const poster = art === 'poster' ? (item.type === 'episode' ? item.grandparentThumb || item.parentThumb || item.thumb : item.thumb) : '';
@@ -1316,7 +1316,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         img.alt = '';
         const ep = it.type === 'episode';
         const art = ep ? it.thumb : it.art || it.thumb;
-        if (art) img.src = srv().image(art, 352, 198);
+        if (art) img.src = srv().image(art, 352, 198, ep && spoilerPicture(it) ? spoilerBlur(352) : undefined);
         h('div', 'chapter-name', t).textContent = ep ? episodeLabel(it) + '  ' + it.title : it.title;
         h('div', 'chapter-time', t).textContent = ep ? it.grandparentTitle || '' : String(it.year || '');
         return t;
@@ -1990,7 +1990,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const img = h('img', 'upnext-img', upnext);
     img.alt = '';
     const art = ep ? nextItem.thumb : nextItem.art || nextItem.thumb;
-    if (art) img.src = srv().image(art, 384, 216);
+    if (art) img.src = srv().image(art, 384, 216, ep && spoilerPicture(nextItem) ? spoilerBlur(384) : undefined);
     const text = h('div', 'upnext-text', upnext);
     const label = h('div', 'upnext-label', text);
     h('div', 'upnext-title', text).textContent = ep ? nextItem.grandparentTitle || nextItem.title : nextItem.title;

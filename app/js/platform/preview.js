@@ -13,9 +13,11 @@ let last = null; // [server, hubs], so a Settings change can republish
 
 function tile(server, item, play, poster) {
   const ep = item.type === 'episode';
+  // Spoiler protection: Summaries and pictures (ui/tile.js spoilerPicture): blurred here too.
+  const hide = ep && !item.viewCount && pref('hideSpoilers') && pref('spoilerPictures');
   const image = poster
     ? server.image(ep ? item.grandparentThumb || item.thumb : item.thumb, 400, 600)
-    : server.image(ep ? item.thumb : item.art || item.thumb, 640, 360);
+    : server.image(ep ? item.thumb : item.art || item.thumb, 640, 360, hide ? { blur: 40 } : undefined);
   return {
     title: ep ? item.grandparentTitle : item.title,
     // Poster tiles are narrow: the episode's own title doesn't fit.
