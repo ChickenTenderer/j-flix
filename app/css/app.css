@@ -937,8 +937,9 @@ html.no-glow .whos-user.focus .whos-pic { box-shadow: 0 0 0 6px var(--accent); }
 .settings-eyebrow { height: 26px; font: 700 20px/26px var(--body); letter-spacing: 0.09em; text-transform: uppercase; color: var(--dim); }
 .settings-title { margin-top: 6px; font: 700 52px/1.1 var(--display); color: var(--cream); }
 .settings-side { position: absolute; left: 60px; top: 300px; width: 700px; text-align: center; }
-.settings-icon { height: 300px; color: rgba(var(--cream-rgb), 0.85); }
-.settings-icon svg { display: inline-block; width: 260px; height: 260px; margin-top: 20px; }
+.settings-icon { height: 300px; color: rgb(var(--cream-rgb)); }
+/* See-through as a whole: an rgba colour would draw crossing lines twice (darker where they overlap). */
+.settings-icon svg { display: inline-block; width: 260px; height: 260px; margin-top: 20px; opacity: 0.85; }
 .settings-preview {
   position: relative; width: 534px; height: 300px; margin: 0 auto; overflow: hidden; border-radius: 14px; background: #000;
   box-shadow: inset 0 0 0 2px rgba(var(--cream-rgb), 0.15);
