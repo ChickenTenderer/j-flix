@@ -216,6 +216,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   osdLogo.style.display = 'none';
   const osdTitle = h('div', 'osd-title', osdText);
   const osdSub = h('div', 'osd-sub', osdText);
+  const osdTags = h('div', 'osd-tags hidden', osdText); // Settings → Stream tags
   const osdSummary = h('div', 'osd-summary', osdText);
   // Settings → Playback → Cast when paused: who's starring, under the title
   // while paused; ▲ from the seek bar focuses a face, OK
@@ -383,6 +384,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   function showOsd(sticky) {
     toggleClass(el, 'osd-on', true);
     renderControls();
+    renderTags();
     clearTimeout(osdTimer);
     if (!sticky && !paused) osdTimer = setTimeout(hideOsd, OSD_HIDE_MS);
   }
@@ -669,6 +671,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // A seek, track or quality change can start a new open while one is still
   // waiting on the server or AVPlay; only the latest may touch the player.
   async function open(atMs) {
+    tagAt = 0; // stream tags: ask the server again
     const gen = ++openGen;
     try {
       await openStream(atMs, gen);
@@ -1556,6 +1559,56 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   function previewSubs(on) {
     if (on && !shownCues.length) showCues([{ text: SAMPLE }]);
     else if (!on && shownCues.length === 1 && shownCues[0].text === SAMPLE) clearSubs();
+  }
+
+  // --- Stream tags (Settings → Stream tags): what plays, under the title.
+  // Converting, the server's session says what each stream became; asked at
+  // most every 5 s while the controls show.
+  const VCODECS = { hevc: 'HEVC', h264: 'H.264', av1: 'AV1', vp9: 'VP9', mpeg2video: 'MPEG-2', mpeg4: 'MPEG-4', vc1: 'VC-1' };
+  const ACODECS = { eac3: 'Dolby Digital+', ac3: 'Dolby Digital', truehd: 'TrueHD', dca: 'DTS', dts: 'DTS', aac: 'AAC', flac: 'FLAC', opus: 'Opus', mp3: 'MP3', pcm: 'PCM', vorbis: 'Vorbis' };
+  const resName = h => (!h ? '' : h >= 1600 ? '4K' : h >= 900 ? '1080p' : h >= 650 ? '720p' : 'SD');
+  const chName = n => ({ 1: 'Mono', 2: 'Stereo', 6: '5.1', 7: '6.1', 8: '7.1' }[n] || (n ? n + ' ch' : ''));
+  const vName = (codec, height, extra) => [resName(height), VCODECS[codec] || String(codec || '').toUpperCase(), extra].filter(Boolean).join(' · ');
+  const aName = a => {
+    if (!a) return '';
+    const codec = a.codec === 'dca' && /ma|hd/i.test(a.profile || '') ? 'DTS-HD MA' : ACODECS[a.codec] || String(a.codec || '').toUpperCase();
+    const atmos = /atmos/i.test((a.displayTitle || '') + ' ' + (a.extendedDisplayTitle || '')) ? ' Atmos' : '';
+    return codec + atmos + ' ' + chName(a.channels);
+  };
+  let tagSession = null;
+  let tagAt = 0;
+
+  async function renderTags() {
+    const on = pref('streamTags') && media && part;
+    toggleClass(osdTags, 'hidden', !on);
+    if (!on) return;
+    const v = streamsOf(part, 1)[0] || {};
+    const hdr = v.DOVIPresent ? 'Dolby Vision' : /pq|hlg|smpte2084/i.test(v.colorTrc || '') ? 'HDR' : '';
+    const fileVideo = vName(v.codec || media.videoCodec, v.height || media.height, hdr);
+    let video = { text: fileVideo };
+    let audio = { text: aName(mode === 'direct' ? playedAudio() : audioStream) };
+    if (mode === 'hls') {
+      if (Date.now() - tagAt > 5000) {
+        tagAt = Date.now();
+        const mc = await srv().get('/transcode/sessions').catch(() => ({}));
+        tagSession = (mc.TranscodeSession || []).find(s => s.key && s.key.indexOf(playSession) !== -1) || null;
+        if (!alive) return;
+      }
+      const t = tagSession;
+      // The session may not say the new size: the quality it was asked for, no bigger than the file.
+      const asked = +String(limitNow().resolution || '').split('x')[1] || 0;
+      const height = t && (+t.height || Math.min(asked || Infinity, v.height || media.height || Infinity));
+      if (t && t.videoDecision === 'transcode') video = { text: vName(t.videoCodec, isFinite(height) ? height : 0, ''), conv: fileVideo };
+      if (t && t.audioDecision === 'transcode') {
+        audio = { text: aName({ codec: t.audioCodec, channels: t.audioChannels }), conv: aName(audioStream) };
+      }
+    }
+    osdTags.innerHTML = '';
+    [video, audio].forEach(x => {
+      if (!x.text) return;
+      const tag = h('span', 'osd-tag' + (x.conv ? ' conv' : ''), osdTags);
+      tag.textContent = x.text + (x.conv ? '  ·  converted from ' + x.conv : '');
+    });
   }
 
   // --- Playback info: what's actually playing (direct or converted, codecs,

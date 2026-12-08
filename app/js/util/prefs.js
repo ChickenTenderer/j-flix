@@ -80,6 +80,7 @@ const DEFAULTS = {
   audioChannels: 'original', // most audio channels sent to the TV: 'original', '6' (5.1) or '2' (stereo); more is converted
   osdSummary: 'off',     // the player's controls: the summary under the title: 'off', 'paused' (only while paused) or 'always'
   osdArt: 'off',         // ...and beside it the poster ('poster'), or the title's logo in place of its name ('logo')
+  streamTags: false,     // the player's controls tag what plays (4K · HEVC · Dolby Vision, EAC3 5.1), and what Plex converts
   castOnPause: false,    // ...and while paused, who's starring (▲ focuses a face, OK opens their page)
   displayMode: 'fit',    // video: 'fit' (whole picture, black bars) or 'stretch' (fills the screen)
   recapButton: true,    // YouTube recaps (plex/recap.js): Recap… in a show's menu, Recap of the season before in a season's

@@ -352,6 +352,18 @@ html.no-glow .ring { box-shadow: none; } /* Settings → Border glow off */
   margin-top: 14px; font: 600 22px var(--body); color: var(--cream);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* A cut-off title on the focused tile scrolls in a loop (ui/focusfx.js), only
+   in the row or grid in use; elsewhere it's the plain title with its "…". */
+.tile-cap .mq-a { padding-right: 48px; } /* the gap before it comes round again (ui/focusfx.js measures it) */
+.tile-cap .mq-b { display: none; }
+.row.active .tile.mag0 .tile-cap .mq, .grid .tile.mag0 .tile-cap .mq {
+  display: inline-block; -webkit-animation: mq-run linear infinite; animation: mq-run linear infinite; will-change: transform;
+}
+.row.active .tile.mag0 .tile-cap .mq-b, .grid .tile.mag0 .tile-cap .mq-b { display: inline; }
+html.no-anim .tile-cap .mq { -webkit-animation: none; animation: none; }
+html.no-anim .tile-cap .mq-b { display: none; }
+@-webkit-keyframes mq-run { 0% { -webkit-transform: translateX(0); } 100% { -webkit-transform: translateX(var(--mq)); } }
+@keyframes mq-run { 0% { transform: translateX(0); } 100% { transform: translateX(var(--mq)); } }
 .tile-sub {
   margin-top: 4px; font: 400 19px var(--body); color: var(--dim);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -381,10 +393,13 @@ html.fast .row-track, html.fast .rows-track, html.fast .grid-track, html.fast .r
 .btn.btn-sm svg { width: 24px; height: 24px; margin-right: 10px; }
 .library.in-tools .ring { opacity: 0; }
 .lib-focus {
-  position: absolute; top: 146px; left: 96px; width: 1300px;
+  position: absolute; top: 146px; left: 96px; width: 1180px; /* clear of the count at the right */
   font: 500 26px var(--body); color: var(--cream);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.lib-focus { display: flex; }
+.lib-focus .lf-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-focus .lf-meta { flex-shrink: 0; margin-left: 26px; color: var(--dim); }
 .lib-hint { position: absolute; top: 150px; right: 96px; font: 500 22px var(--body); color: var(--dim); }
 .lib-hint .lib-count { display: inline; margin: 0 28px 0 0; font: inherit; }
 .lib-tight .lib-tabs { margin-left: 16px; }
@@ -434,6 +449,11 @@ html.fast .row-track, html.fast .rows-track, html.fast .grid-track, html.fast .r
   font: 700 70px/1.1 var(--display); max-width: 1300px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* A long title split at its colon (util/dom.js fitTitle): the rest under it. */
+/* Long with nowhere to split: two lines, then … (util/dom.js fitTitle). */
+.detail-title.title-wrap { white-space: normal; }
+.detail-title.title-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.title-rest { margin-top: 8px; font: 600 34px/1.2 var(--body); color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
 .detail-sub { margin-top: 18px; font: 600 30px var(--body); min-height: 36px; }
 .detail-meta { margin-top: 12px; font: 500 calc(23px * var(--ts, 1)) var(--body); color: var(--dim); }
 .ratings { display: block; margin: 10px 0 0; white-space: nowrap; }
@@ -669,6 +689,10 @@ html.btn-icons-only .detail-buttons .btn span { display: none; }
 .osd-sum-paused:not(.paused) .osd-top.with-poster .osd-poster { display: none; }
 .osd-sum-paused:not(.paused) .osd-top.with-poster .osd-title { max-width: calc(var(--W) - 192px); }
 .osd-sub { margin-top: 12px; font: 500 28px var(--body); color: var(--dim); }
+.osd-tags { display: flex; flex-wrap: wrap; margin-top: 14px; }
+.osd-tag { margin-right: 12px; padding: 4px 14px; border-radius: 10px; font: 600 20px var(--body); color: var(--cream);
+  background: rgba(0, 0, 0, 0.35); box-shadow: inset 0 0 0 1px rgba(var(--cream-rgb), 0.25); }
+.osd-tag.conv { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .osd-bottom {
   position: absolute; bottom: 0; left: 0; width: var(--W); height: 320px;
   background: linear-gradient(0deg, rgba(0, 0, 0, 0.85), transparent);

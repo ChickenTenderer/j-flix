@@ -19,6 +19,8 @@ import { discoverId, rateDiscover, discoverRatings, markUnwatched } from '../ple
 import { enabled as seerrEnabled, call as seerrCall } from '../plex/seerr.js';
 import { watchHistory, setActivityDate, removeActivity, playsOf } from '../plex/community.js';
 import { showDatePick, earliestFor } from '../ui/datepick.js';
+import { setFocusLine } from '../ui/focusline.js';
+import { metaLine } from '../util/format.js';
 import { error } from '../util/log.js';
 import * as icons from '../ui/icons.js';
 import * as store from '../util/store.js';
@@ -136,6 +138,8 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
   const tabEls = VIEWS.map(v => { const t = h('div', 'ins-chip', tabs); t.textContent = v; return t; });
   const clock = addClock(el, { page: true });
   const note = h('div', 'ins-note diary-note', el);
+  // Films: the focused film above the grid, as in a library's grid.
+  const focusEl = h('div', 'lib-focus diary-focus', el);
   const listEl = h('div', 'diary-list', el);
   const colsEl = h('div', 'diary-cols', listEl);
   ['Month', 'Day', 'Film', 'Rating'].forEach(t => { h('span', '', colsEl).textContent = t; });
@@ -212,7 +216,7 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
       cols, kind: 'grid', size: { w, h: Math.round(w * 1.5) }, gapX, gapY: 40, captionH: 64,
       top: TOP - 40, height: H - TOP + 40, total: films.length,
       getItem: i => films[i],
-      onFocus: () => {},
+      onFocus: item => showFocus(item),
       onSelect: go,
       onNeed: () => {},
     });
@@ -220,11 +224,19 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
     el.appendChild(grid.el);
   }
 
+  function showFocus(item) {
+    if (!item) { setFocusLine(focusEl, ''); return; }
+    // On the server: year · length · rating; gone from it, what's known.
+    setFocusLine(focusEl, item.title, item.ratingKey ? metaLine(item) : item.year ? String(item.year) : '');
+  }
+
   function render() {
     tabEls.forEach((t, i) => { toggleClass(t, 'on', i === view); toggleClass(t, 'focus', inTabs && i === view); });
     listEl.style.display = view === 0 && entries.length ? '' : 'none';
     if (view === 1 && !grid && films.length) makeGrid();
     if (grid) grid.el.style.display = view === 1 ? '' : 'none';
+    focusEl.style.display = view === 1 && grid ? '' : 'none';
+    if (view === 1 && grid) showFocus(grid.current());
     toggleClass(el, 'in-tabs', inTabs);
     setText(count, view === 0 ? plural(entries.length, 'viewing', 'viewings') : plural(films.length, 'film', 'films'));
     if (view === 0) renderList();

@@ -429,6 +429,9 @@ export async function playEpisodes(item, { random = false } = {}) {
     return;
   }
   eps = eps.filter(e => e.type === 'episode');
+  // A whole show: from S1E1, without Specials (Plex lists season 0 first),
+  // unless specials are all it has. The Specials season itself plays them.
+  if (item.type === 'show' && eps.some(e => e.parentIndex !== 0)) eps = eps.filter(e => e.parentIndex !== 0);
   if (random) eps = shuffled(eps);
   if (eps.length) playItem(eps[0], { offset: 0, queue: eps.slice(1) });
 }
@@ -441,7 +444,9 @@ export async function homeShuffle(movieSections) {
   let eps = [];
   try {
     const lists = await Promise.all(shows.map(s => session.server.allLeaves(s.key).catch(() => [])));
-    eps = shuffled([].concat.apply([], lists).filter(e => e.type === 'episode')).slice(0, 300);
+    // Specials left out, as in Play all (unless a show has nothing else).
+    const regular = list => (list.some(e => e.parentIndex !== 0) ? list.filter(e => e.parentIndex !== 0) : list);
+    eps = shuffled([].concat.apply([], lists.map(regular)).filter(e => e.type === 'episode')).slice(0, 300);
   } catch (e) {
     error('shuffle shows failed', e);
   }

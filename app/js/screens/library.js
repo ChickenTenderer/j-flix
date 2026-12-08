@@ -3,6 +3,7 @@
 // (shuffle, unwatched filter, sort, collections); yellow cycles the sort;
 // CH▲/CH▼ jump by letter (title sort) or by page.
 import { h, setText, toggleClass, fitText } from '../util/dom.js';
+import { setFocusLine } from '../ui/focusline.js';
 import { Grid } from '../ui/grid.js';
 import { KINDS } from '../ui/tile.js';
 import { W, H } from '../util/screen.js';
@@ -147,8 +148,8 @@ export function LibraryScreen(section, { collection = null, collections = false,
         }
       }
       lightRail();
-      if (!item) { setText(focusInfo, ''); return; }
-      setText(focusInfo, item.title + '   ' + (item.type === 'collectionGroup' ? item.childCount + ' collections' : item.type === 'collection' ? (item.childCount || 0) + ' ' + (item.subtype === 'show' ? 'shows' : 'movies') : metaLine(item)));
+      if (!item) { setFocusLine(focusInfo, ''); return; }
+      setFocusLine(focusInfo, item.title, item.type === 'collectionGroup' ? item.childCount + ' collections' : item.type === 'collection' ? (item.childCount || 0) + ' ' + (item.subtype === 'show' ? 'shows' : 'movies') : metaLine(item));
       ambience.set(item.UltraBlurColors);
     },
     onSelect: item => (item.type === 'collectionGroup' ? openCollectionGroup(section, { key: item.key, title: item.title })
@@ -646,7 +647,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       let li = letters.findIndex((l, k) => i >= l.start && (k === letters.length - 1 || i < letters[k + 1].start));
       li = Math.max(0, Math.min(letters.length - 1, li + dir));
       grid.focusIndex(letters[li].start);
-      setText(focusInfo, letters[li].title);
+      setFocusLine(focusInfo, letters[li].title);
     } else {
       grid.focusIndex(grid.index + dir * grid.cols * 3);
     }

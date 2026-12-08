@@ -186,10 +186,20 @@ export class AssReader {
   }
 }
 
+// A line on two layers (an outline under the fill, common in anime releases)
+// is the same text at the same time and place: drawn once, not stacked twice.
 function parseAss(text) {
   const reader = new AssReader();
   const cues = [];
-  text.split(/\r?\n/).forEach(line => { const cue = reader.line(line); if (cue) cues.push(cue); });
+  const seen = new Set();
+  text.split(/\r?\n/).forEach(line => {
+    const cue = reader.line(line);
+    if (!cue) return;
+    const key = cue.start + '|' + cue.end + '|' + cue.text + '|' + (cue.place ? cue.place.x + ',' + cue.place.y : '');
+    if (seen.has(key)) return;
+    seen.add(key);
+    cues.push(cue);
+  });
   return cues.sort((x, y) => x.start - y.start);
 }
 

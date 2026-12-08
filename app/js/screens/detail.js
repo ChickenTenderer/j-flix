@@ -1,7 +1,7 @@
 // Detail page for a movie, show or episode (seasons have their own page, season.js).
 import { addClock } from '../ui/clock.js';
 import { showLogo } from '../ui/logo.js';
-import { h, setText, setTransform, toggleClass, fitText } from '../util/dom.js';
+import { h, setText, setTransform, toggleClass, fitTitle } from '../util/dom.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { Row } from '../ui/row.js';
 import { session, serverOf } from '../session.js';
@@ -124,7 +124,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const server = srv;
     const logoPath = clearLogo(item);
     const showTitle = item.type === 'episode' ? item.grandparentTitle : item.title;
-    showLogo(logo, title, logoPath ? server.image(logoPath, 720, 240, { format: 'png' }) : '', showTitle, () => fitText(title, 70, 42));
+    showLogo(logo, title, logoPath ? server.image(logoPath, 720, 240, { format: 'png' }) : '', showTitle, () => fitTitle(title, 70, 42));
     setText(sub, item.type === 'episode' ? episodeLabel(item) + '   ' + item.title + (item.missing ? '   ·   Not in your library' : '') : (item.tagline || ''));
     renderOriginal();
     setText(meta, metaLine(item, { score: false, edition: false }));
@@ -858,7 +858,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       visible = true;
       if (item.ratingKey && (item.theme || item.grandparentTheme || shown)) playTheme(item);
       ambience.restore();
-      if (title.style.display !== 'none') fitText(title, 70, 42);
+      if (title.style.display !== 'none') fitTitle(title, 70, 42);
       // Back from the player (maybe via a season page): refresh resume
       // points and watched state.
       if (shown && router.pushCount('player') !== plays) {

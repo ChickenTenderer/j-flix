@@ -4,7 +4,7 @@
 // Request. Opened from Search's "Not in your library", Home's Requests row,
 // and the Watchlist's and Explore's titles that aren't here.
 import { addClock } from '../ui/clock.js';
-import { h, setText, toggleClass, fitText, setTransform } from '../util/dom.js';
+import { h, setText, toggleClass, fitTitle, setTransform } from '../util/dom.js';
 import { Row } from '../ui/row.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { session } from '../session.js';
@@ -92,7 +92,7 @@ export function RequestTitleScreen(initial, { openItem }) {
   function render() {
     const name = (t && t.name) || initial.title || '';
     setText(title, name);
-    fitText(title, 70, 42);
+    fitTitle(title, 70, 42);
     setText(sub, (t && t.tagline) || initial.tagline || '');
     setText(meta, metaText());
     renderRatings(ratingsEl, { type: initial.type, Rating: ratings });
@@ -252,7 +252,7 @@ export function RequestTitleScreen(initial, { openItem }) {
   return {
     el,
     name: 'request',
-    onShow() { ambience.restore(); fitText(title, 70, 42); },
+    onShow() { ambience.restore(); fitTitle(title, 70, 42); },
     onKey(action) {
       if (panel.isOpen()) return panel.onKey(action);
       if (zone >= 0) {
