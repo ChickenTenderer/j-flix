@@ -1434,6 +1434,13 @@ html.no-anim .diary-track, html.no-anim .diary-row::before { transition: none; }
 .rate-star svg { position: absolute; top: 0; left: 0; width: 76px; height: 76px; fill: rgba(var(--cream-rgb), 0.16); }
 .rate-fill { position: absolute; top: 0; left: 0; height: 76px; overflow: hidden; transition: width 0.12s ease-out; }
 .rate-fill svg { fill: var(--accent); }
+.date-cols { display: flex; justify-content: center; margin: 30px 0 4px; }
+.date-col { width: 140px; margin: 0 8px; padding: 6px 0 10px; border-radius: 18px; text-align: center; color: var(--dim); }
+.date-col.focus { background: rgba(var(--cream-rgb), 0.12); color: var(--cream); }
+.date-up, .date-down { font-size: 16px; line-height: 26px; opacity: 0; }
+.date-col.focus .date-up, .date-col.focus .date-down { opacity: 0.7; }
+.date-val { font: 700 40px/1.2 var(--display); color: var(--cream); font-variant-numeric: tabular-nums; }
+.date-name { margin-top: 2px; font: 500 18px var(--body); }
 .rate-label { text-align: center; font: 600 28px var(--body); color: var(--cream); margin-top: 8px; }
 .rate-hint { white-space: pre; text-align: center; font: 500 20px var(--body); color: var(--dim); margin-top: 18px; }
 

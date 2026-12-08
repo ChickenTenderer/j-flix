@@ -66,6 +66,27 @@ export function rateDiscover(id, rating) {
   });
 }
 
+// Watched in plex.tv (a title not on your server), as Plex's own apps mark it:
+// it goes in your watch history dated now (community.js setActivityDate moves it).
+export function markWatched(id) {
+  return request(DISCOVER + '/actions/scrobble', {
+    method: 'PUT', token: session.token, params: { identifier: 'tv.plex.provider.discover', key: id },
+  });
+}
+export function markUnwatched(id) {
+  return request(DISCOVER + '/actions/unscrobble', {
+    method: 'PUT', token: session.token, params: { identifier: 'tv.plex.provider.discover', key: id },
+  });
+}
+
+// Your plex.tv state of one title: { watched, rating (1–10, 0 none) }.
+export async function watchState(id) {
+  const json = await request(DISCOVER + '/library/metadata/' + id + '/userState', { token: session.token });
+  const st = (json.MediaContainer || {}).UserState;
+  const u = (Array.isArray(st) ? st[0] : st) || {};
+  return { watched: (u.viewCount || 0) > 0, rating: u.userRating > 0 ? u.userRating : 0 };
+}
+
 // Your ratings of these discover ids, fifty a request: id → 1–10 (unrated left out).
 export async function discoverRatings(ids) {
   const out = {};

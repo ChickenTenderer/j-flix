@@ -440,7 +440,7 @@ export function InsightsScreen({ openDiary } = {}) {
           // Diary: the films you watched, by day (Just me: your account's).
           if (pick === 6) {
             if (!openDiary) return true;
-            const open = () => openDiary({ accountID: justMe ? myAccount || null : null, from: since(period), period: PERIODS.find(x => x[0] === period)[1] });
+            const open = () => openDiary({ mine: justMe, accountID: justMe ? myAccount || null : null, from: since(period), period: PERIODS.find(x => x[0] === period)[1] });
             // Just me before your account is known: find it first, or the Diary would show everyone's.
             if (justMe && myAccount === undefined) account(session.server).catch(() => null).then(a => { myAccount = a; if (alive) open(); });
             else open();

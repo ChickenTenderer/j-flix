@@ -11,10 +11,12 @@ import { session } from '../session.js';
 import { duration } from '../util/format.js';
 import { renderRatings } from '../ui/ratings.js';
 import * as icons from '../ui/icons.js';
-import { discoverId, discoverTrailer, trailerStream, onWatchlist, setWatchlisted, rateDiscover, discoverRatings, loadDetails, reviewsFor, related } from '../plex/discover.js';
+import { discoverId, discoverTrailer, trailerStream, onWatchlist, setWatchlisted, rateDiscover, watchState, loadDetails, reviewsFor, related } from '../plex/discover.js';
 import { reviewPanel } from './reviews.js';
 import { openPerson, openTitle } from '../nav.js';
 import { showRating, starIcons } from '../ui/rating.js';
+import { logWatched, redate, unwatch } from '../ui/watchlog.js';
+import { showMenu } from '../ui/menu.js';
 import * as seerr from '../plex/seerr.js';
 import { openRequest } from '../ui/request.js';
 import { error } from '../util/log.js';
@@ -57,6 +59,7 @@ export function RequestTitleScreen(initial, { openItem }) {
   let watchlisted = null;
   let trailer = null; // its trailer in Plex's catalogue, once found
   let myRating = null; // your plex.tv rating, 1–10 (0 none); null until known
+  let watched = null;  // watched in plex.tv; null until known
   let buttons = [];
   let index = 0;
   const wlId = discoverId(initial);
@@ -149,6 +152,21 @@ export function RequestTitleScreen(initial, { openItem }) {
         onSave: r => rateDiscover(wlId, r).then(() => { myRating = r > 0 ? r : 0; if (alive) renderButtons(); }, e => error('rating failed', e)),
       }));
     }
+    // A film you saw elsewhere: logged in plex.tv on the day you pick (the
+    // Diary has it), or taken back.
+    if (wlId && watched != null && initial.type === 'movie' && !(t && t.ratingKey)) {
+      const film = { id: wlId, title: (t && t.name) || initial.title, year: (t && t.year) || initial.year, rating: myRating || 0 };
+      add(watched ? icons.check : icons.uncheck, watched ? 'Watched' : 'Mark watched', () => {
+        if (!watched) {
+          logWatched(film, st => { watched = st.watched; myRating = st.rating; if (alive) renderButtons(); });
+          return;
+        }
+        showMenu({ title: film.title || '', subtitle: 'Watched', anchor: buttons[index] && buttons[index].el, items: [
+          { icon: icons.clockIcon, label: 'Change date\u2026', run: () => redate(film) },
+          { icon: icons.uncheck, label: 'Mark unwatched', run: () => unwatch(film, () => { watched = false; if (alive) renderButtons(); }) },
+        ] });
+      });
+    }
     index = Math.max(0, Math.min(index, buttons.length - 1));
     buttons.forEach((b, i) => toggleClass(b.el, 'focus', zone < 0 && i === index));
   }
@@ -214,7 +232,7 @@ export function RequestTitleScreen(initial, { openItem }) {
 
   if (wlId) discoverTrailer(wlId).then(x => { trailer = x; if (alive && x) renderButtons(); });
   if (wlId) onWatchlist(wlId).then(on => { watchlisted = on; if (alive) renderButtons(); }, () => {});
-  if (wlId) discoverRatings([wlId]).then(r => { myRating = r[wlId] || 0; if (alive) renderButtons(); }, () => {});
+  if (wlId) watchState(wlId).then(st => { myRating = st.rating; watched = st.watched; if (alive) renderButtons(); }, () => {});
   render();
   load();
   loadShelves();

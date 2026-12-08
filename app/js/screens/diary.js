@@ -1,10 +1,12 @@
-// Diary (Insights → Diary): the films you've watched, from the server's watch
-// history. Two views, switched at the top: Diary, each viewing by month and
+// Diary (Insights → Diary): the films you've watched. Just me: from your plex.tv
+// account's watch history (plex/community.js: every server, films marked
+// watched in plex.tv, dates as changed there); Everyone, or when plex.tv can't
+// be read: from the server's watch history. Two views, switched at the top: Diary, each viewing by month and
 // day with its poster, year, your rating and ⟳ for one seen before; Films,
 // the films as a poster grid, last watched first, your stars under each.
 // OK opens a title, holding OK rates it (ui/rating.js, half stars: on your
 // server, or in plex.tv for a film no longer on it).
-// Over Insights' period. The history is the server owner's to read.
+// Over Insights' period. The server's history is the server owner's to read.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { addClock } from '../ui/clock.js';
 import { Grid } from '../ui/grid.js';
@@ -13,8 +15,10 @@ import { showMenu } from '../ui/menu.js';
 import { showRating, starText as stars } from '../ui/rating.js';
 import { load as loadImage } from '../ui/images.js';
 import { request } from '../plex/client.js';
-import { discoverId, rateDiscover, discoverRatings } from '../plex/discover.js';
+import { discoverId, rateDiscover, discoverRatings, markUnwatched } from '../plex/discover.js';
 import { enabled as seerrEnabled, call as seerrCall } from '../plex/seerr.js';
+import { watchHistory, setActivityDate, removeActivity, playsOf } from '../plex/community.js';
+import { showDatePick } from '../ui/datepick.js';
 import { error } from '../util/log.js';
 import * as icons from '../ui/icons.js';
 import * as store from '../util/store.js';
@@ -100,9 +104,23 @@ async function seerrPoster(title, year) {
   return r ? 'https://image.tmdb.org/t/p/w342' + r.posterPath : '';
 }
 
-// accountID: whose diary (Insights' Just me account); none, the owner's whole history.
+// The films on the server by their Plex guid (plex://movie/…): one listing per
+// movie library (a couple of thousand films in about a second), kept 10 minutes.
+async function libraryByGuid(server) {
+  const out = new Map();
+  if (!server) return out;
+  const secs = ((await server.get('/library/sections', {}, { maxAge: 600000 }).catch(() => ({}))).Directory || []).filter(d => d.type === 'movie');
+  for (const d of secs) {
+    const mc = await server.get('/library/sections/' + d.key + '/all', { type: 1 }, { maxAge: 600000 }).catch(() => ({}));
+    (mc.Metadata || []).forEach(m => { if (m.guid && !out.has(m.guid)) out.set(m.guid, m); });
+  }
+  return out;
+}
+
+// mine: your own diary, from your plex.tv account (Just me).
+// accountID: whose diary in the server's history (Insights' Just me account); none, everyone's.
 // from: since when (unix seconds; 0 all time), period its name (Insights' period).
-export function DiaryScreen({ accountID = null, from = 0, period = '', openItem, openRemote } = {}) {
+export function DiaryScreen({ mine = false, accountID = null, from = 0, period = '', openItem, openRemote } = {}) {
   // A film in the library: its page. One that's gone: its Details and request page.
   const go = item => {
     if (!item) return;
@@ -130,6 +148,7 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem,
   let alive = true;
   let entries = [];      // each viewing, newest first: { item, at, again }
   let films = [];        // each film once, last watched first
+  const accountPlays = []; // from your plex.tv account (loadAccount): what changing a viewing edits
   let index = 0;
   let grid = null;
 
@@ -214,6 +233,68 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem,
   const plural = (n, one, many) => (n ? n + ' ' + (n === 1 ? one : many) : '');
 
   async function load() {
+    if (mine && session.user && session.user.uuid) {
+      try { await loadAccount(); return; } catch (e) {
+        if (!alive) return;
+        error('diary: plex.tv watch history failed, using the server\'s', e);
+      }
+    }
+    await loadServer();
+  }
+
+  // From your plex.tv account: a page of 100 at a time, shown as they come.
+  async function loadAccount() {
+    setText(note, 'Reading your watch history…');
+    const lib = await libraryByGuid(session.server);
+    if (!alive) return;
+    const gone = new Map();   // discover id → the film, for those not on the server
+    const plays = accountPlays; // newest first: { item, at, id (its history entry) }
+    let after = null;
+    let done = false;
+    for (let n = 0; !done && n < MOST; n += 100) {
+      const page = await watchHistory(after);
+      if (!alive) return;
+      for (const p of page.plays) {
+        if (p.at < from) { done = true; break; } // newest first: the rest is older still
+        if (p.item.type !== 'MOVIE') continue;
+        const guid = 'plex://movie/' + p.item.id;
+        let item = lib.get(guid) || gone.get(p.item.id);
+        if (!item) {
+          item = { type: 'movie', title: p.item.title, year: p.item.year, thumb: p.item.poster, guid };
+          gone.set(p.item.id, item);
+        }
+        plays.push({ item, at: p.at, id: p.id });
+      }
+      after = page.next;
+      if (!after) done = true;
+      if (plays.length) { setEntries(plays); setText(note, ''); render(); }
+    }
+    if (!plays.length) { setText(note, from ? 'No films watched in this time.' : 'No films in your watch history yet.'); return; }
+    // The ratings of films gone from the server, kept in plex.tv.
+    const rated = await discoverRatings([...gone.keys()]).catch(() => ({}));
+    if (!alive) return;
+    gone.forEach((m, id) => { m.userRating = rated[id]; });
+    setEntries(plays);
+    render();
+    // Plex has no poster for some (old films): Seerr's, remembered (diaryCatalogue).
+    const bare = [...gone.entries()].filter(([, m]) => !m.thumb);
+    let next = 0;
+    const worker = async () => {
+      while (next < bare.length) {
+        const [id, m] = bare[next++];
+        const key = 'plex:' + id;
+        if (!catalogue.has(key)) { const t = await seerrPoster(m.title, m.year); if (t) catalogue.set(key, { thumb: t }); }
+        m.thumb = (catalogue.get(key) || {}).thumb || '';
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    if (!alive || !bare.length) return;
+    saveCatalogue();
+    setEntries(plays);
+    render();
+  }
+
+  async function loadServer() {
     setText(note, 'Reading the watch history…');
     const server = session.server;
     try {
@@ -276,12 +357,18 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem,
   // Oldest first to know which were seen before, then newest first. A film
   // not found keeps what the history says (not openable).
   function build(plays, details, found) {
-    const seen = new Set();
-    entries = plays.slice().reverse().map(p => {
+    setEntries(plays.map(p => {
       const k = keyOf(p.ratingKey || p.key);
-      const item = details[k] || found[lostKey(p)] || { title: p.title, year: yearOf(p), thumb: p.thumb };
-      const id = item.guid || k || p.title;
-      const e = { item, at: p.viewedAt, again: seen.has(id) };
+      return { item: details[k] || found[lostKey(p)] || { title: p.title, year: yearOf(p), thumb: p.thumb }, at: p.viewedAt };
+    }));
+  }
+
+  // list: each viewing, newest first ({ item, at }).
+  function setEntries(list) {
+    const seen = new Set();
+    entries = list.slice().reverse().map(p => {
+      const id = p.item.guid || p.item.ratingKey || p.item.title;
+      const e = { item: p.item, at: p.at, id: p.id, again: seen.has(id) };
       seen.add(id);
       return e;
     }).reverse();
@@ -319,6 +406,61 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem,
       if (!id) serverOf(item).invalidate();
     }, e => error('rating failed', e));
     showRating({ title: item.title, subtitle: item.year ? String(item.year) : '', value: item.userRating, onSave: set });
+  }
+
+  // Hold OK on a viewing from your plex.tv account: rate, change its day, or
+  // take it out (the film unwatched when it was its only one). Otherwise: rate.
+  function viewingMenu(e) {
+    if (!e) return;
+    if (!e.id) { rate(e.item); return; }
+    const sub = e.item.year ? String(e.item.year) : '';
+    showMenu({ title: e.item.title || '', subtitle: sub, items: [
+      { icon: icons.star, label: 'Rate\u2026', run: () => rate(e.item) },
+      { icon: icons.clockIcon, label: 'Change date\u2026', run: () => showDatePick({
+        title: 'Watched ' + (e.item.title || ''), subtitle: 'Which day?', value: new Date(e.at * 1000),
+        onSave: when => {
+          const at = Math.floor(when.getTime() / 1000);
+          setActivityDate(e.id, at).then(() => {
+            const p = accountPlays.find(x => x.id === e.id);
+            if (p) p.at = at;
+            accountPlays.sort((a, b) => b.at - a.at);
+            setEntries(accountPlays.filter(x => x.at >= from));
+            index = Math.max(0, entries.findIndex(x => x.id === e.id));
+            render();
+          }, err => error('date change failed', err));
+        },
+      }) },
+      { icon: icons.close, label: 'Remove from Diary', run: () => removeViewing(e) },
+    ] });
+  }
+
+  function removeViewing(e) {
+    showMenu({ title: 'Remove ' + (e.item.title || 'it') + '?', subtitle: 'This viewing comes out of your watch history. If it was the only one, the film is marked unwatched.',
+      items: [
+        { label: 'Remove', run: async () => {
+          try {
+            await removeActivity(e.id);
+            const at = accountPlays.findIndex(x => x.id === e.id);
+            if (at >= 0) accountPlays.splice(at, 1);
+            // Its only viewing: unwatched too (in plex.tv, and on your server when it's there).
+            const did = discoverId(e.item);
+            const left = did ? await playsOf(did).catch(() => [{}]) : accountPlays.filter(x => x.item === e.item);
+            if (!left.length) {
+              if (did) await markUnwatched(did).catch(err => error('unwatch failed', err));
+              if (e.item.ratingKey) {
+                await serverOf(e.item).unscrobble(e.item.ratingKey).catch(err => error('unwatch failed', err));
+                e.item.viewCount = 0;
+              }
+            }
+          } catch (err) { error('remove viewing failed', err); return; }
+          if (!alive) return;
+          setEntries(accountPlays.filter(x => x.at >= from));
+          index = Math.max(0, Math.min(index, entries.length - 1));
+          if (!entries.length) setText(note, 'No films watched in this time.');
+          render();
+        } },
+        { label: 'Cancel', run: () => {} },
+      ] });
   }
 
   render();
@@ -364,7 +506,7 @@ export function DiaryScreen({ accountID = null, from = 0, period = '', openItem,
           go(e && e.item);
           return true;
         }
-        case 'menu': rate(entries[index] && entries[index].item); return true;
+        case 'menu': viewingMenu(entries[index]); return true;
       }
       return false;
     },
