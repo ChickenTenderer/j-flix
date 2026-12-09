@@ -1,0 +1,38 @@
+---
+description: What Velox is and the quality bar for every change
+alwaysApply: true
+---
+
+# Velox
+
+Velox is a Plex client for Samsung Tizen TVs (Tizen 6.0 / Chromium 76 and up), laid out at 1920×1080. Plain JavaScript, no framework, one stylesheet (`app/css/app.css`). People use a remote, often with no Back key, from across the room.
+
+## Before editing
+
+Read the file you are changing, including the comment at the top. Match its structure, names, and comment voice. Extend the existing function instead of adding a second path that does the same job.
+
+## Where code goes
+
+- `app/js/screens/` — one screen: `{ el, name, onKey, onShow, onHide, destroy }`
+- `app/js/ui/` — widgets (rows, grids, menus, screensaver)
+- `app/js/plex/` — Plex and related HTTP APIs
+- `app/js/player/` — subtitles, tracks, markers
+- `app/js/platform/` — Tizen, AVPlay, and browser fallbacks
+- `app/js/util/` — prefs, DOM helpers, formatting
+- `app/css/app.css` — all styles
+
+Do not add npm dependencies, a framework, TypeScript, or a new build step. `scripts/deploy.sh --bundle` already packs modules for Tizen 6.0.
+
+## Quality bar
+
+- Smallest change that solves the problem. Do not reformat or rename surrounding code.
+- A new user-facing option needs a default in `util/prefs.js` and a row with a one-line `tip()` in `screens/settings.js`, in the category it belongs to.
+- On-screen text is short and plain, the same voice as the existing settings. No API names, codec jargon, or "error: " prefixes in the UI.
+- Every screen can be left without a Back key. Up from the top row must reach Home (or an on-screen control that does). Tab switches use `router.replace`, so Back still leaves the library.
+- An async result that can arrive after the user has moved on must be dropped (`alive`, `openGen`, `generation`, or the same pattern already in that file).
+- Titles can come from a shared server. Use `serverOf(item)` from `session.js`. Do not assume `session.server`.
+- GPL-3.0. Do not add code under an incompatible license.
+
+## Verify
+
+Say what you checked. For UI, walk the remote path: arrows, OK, Up from the top, and Back. For playback, say whether the file still direct-plays and what you could not run on a TV.

@@ -18,7 +18,7 @@ const ACCENTS = [
 // accent: picking the preset also picks this accent. ambient: whether the
 // background follows the artwork (OLED keeps true black).
 export const THEMES = {
-  velox: { name: 'Velox', bg: '#0B0D12', surface: '#181B23', text: '#FFF7E6', accent: '#D95F0E', ambient: true },
+  jflix: { name: 'J-FLIX', bg: '#0B0D12', surface: '#181B23', text: '#FFF7E6', accent: '#D95F0E', ambient: true },
   dark: { name: 'Dark', bg: '#121212', surface: '#1E1E1E', text: '#EDEDED', accent: '#F2F2F2', ambient: true },
   oled: { name: 'OLED', bg: '#000000', surface: '#1E1E1E', text: '#EDEDED', accent: '#F2F2F2', ambient: false },
   ember: { name: 'Ember', bg: '#130B07', surface: '#261812', text: '#FFEDE0', accent: '#FF7A3D', ambient: true },
@@ -29,14 +29,14 @@ export const THEMES = {
 export const ROLES = { bg: 'Background', surface: 'Surface', text: 'Text', accent: 'Accent' };
 
 export function themeId() {
-  const id = store.get('theme', 'velox');
-  return id === 'custom' || THEMES[id] ? id : 'velox';
+  const id = store.get('theme', 'jflix');
+  return id === 'custom' || THEMES[id] ? id : 'jflix';
 }
 
 // The custom theme, started from whichever preset was on when it was made.
 export function customTheme() {
   const c = store.get('customTheme', null);
-  return c && c.bg ? c : Object.assign({}, THEMES.velox);
+  return c && c.bg ? c : Object.assign({}, THEMES.jflix);
 }
 
 function colors() {

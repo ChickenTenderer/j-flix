@@ -4,6 +4,9 @@
 // A screen is { el, onKey(action) -> bool?, onShow?(), onHide?(), destroy?() }.
 import { setHandler } from './input.js';
 import { exitApp } from './platform/tizen.js';
+import { playSfx } from './ui/sfx.js';
+
+const NAV = { left: 1, right: 1, up: 1, down: 1 };
 
 const stack = [];
 let root = null;
@@ -21,10 +24,21 @@ export function init(container, onGlobalKey) {
   globalKey = onGlobalKey;
   setHandler(action => {
     if (keyGuard && keyGuard(action)) return;
-    if (modal) { modal.onKey(action); return; }
     const top = stack[stack.length - 1];
-    if (top && top.onKey && top.onKey(action) === true) return;
-    if (globalKey && globalKey(action) === true) return;
+    const silent = top && top.name === 'player';
+    if (!silent) {
+      if (action === 'enter') playSfx('select');
+      else if (action === 'back') playSfx('back');
+      else if (action === 'menu') playSfx('menu');
+    }
+    if (modal) {
+      modal.onKey(action);
+      if (!silent && NAV[action]) playSfx('move');
+      return;
+    }
+    const used = (top && top.onKey && top.onKey(action) === true) || (globalKey && globalKey(action) === true);
+    if (!silent && NAV[action]) playSfx(used ? 'move' : 'boundary');
+    if (used) return;
     if (action === 'back') back();
   });
 }

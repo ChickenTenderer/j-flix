@@ -1,13 +1,13 @@
 // Plays a YouTube video (season recaps). On the TV, YouTube's embedded player
-// fills the screen inside Velox, held by a page Velox's own service serves on
+// fills the screen inside J-FLIX, held by a page J-FLIX's own service serves on
 // 127.0.0.1 (see LOCAL_PAGE); if that service doesn't start or YouTube
 // refuses, OK opens Samsung's YouTube app instead.
-// In a desktop browser, a new tab on youtube.com (Chrome won't let Velox
+// In a desktop browser, a new tab on youtube.com (Chrome won't let J-FLIX
 // unmute an embedded player), or the embedded player if the tab is blocked.
 // YouTube's controls are hidden and the remote drives the player through
 // YouTube's postMessage API: OK / play-pause to pause, left/right (or
 // rewind/fast-forward) to skip 10 s, Back to close. The frame never takes
-// focus, so keys always reach Velox.
+// focus, so keys always reach J-FLIX.
 import { h, toggleClass } from '../util/dom.js';
 import * as router from '../router.js';
 import { isTizen } from '../platform/tizen.js';
@@ -17,10 +17,10 @@ import { stopTheme } from './themeMusic.js';
 
 const YOUTUBE_APP = '111299001912'; // Samsung's YouTube app
 // The player page (yt.html) holds YouTube's player and passes messages both
-// ways. Needed on the TV, where Velox runs from a local file and YouTube won't
-// play straight in it (error 153): Velox's own service serves it on 127.0.0.1
-// (service/youtube.js). A desktop browser loads it from Velox's own address.
-const SERVICE = 'VeloxApp01.youtube';
+// ways. Needed on the TV, where J-FLIX runs from a local file and YouTube won't
+// play straight in it (error 153): J-FLIX's own service serves it on 127.0.0.1
+// (service/youtube.js). A desktop browser loads it from J-FLIX's own address.
+const SERVICE = 'JFlixApp01.youtube';
 const LOCAL_PAGE = 'http://127.0.0.1:41817/yt.html';
 
 // Starts the service and resolves once it's serving (rejects after 5 s).
@@ -81,7 +81,7 @@ function openEmbedded(id, title, page, cc) {
   frame.tabIndex = -1;
   frame.setAttribute('frameborder', '0');
 
-  // Velox's own bar: title, a progress line and the time, shown on any key.
+  // J-FLIX's own bar: title, a progress line and the time, shown on any key.
   const bar = h('div', 'yt-bar', el);
   h('div', 'yt-title', bar).textContent = title || '';
   const line = h('div', 'yt-line', bar);
@@ -143,7 +143,7 @@ function openEmbedded(id, title, page, cc) {
     }
     if (state === 2 && checking) blocked();
     if (state === 1 && !soundTried && muted) { soundTried = true; sound(); setTimeout(() => { draw(); if (muted) show(true); }, 1200); }
-    if (state === 0 && !ended) ended = setTimeout(() => close(), 0); // back to Velox before YouTube's suggestions
+    if (state === 0 && !ended) ended = setTimeout(() => close(), 0); // back to J-FLIX before YouTube's suggestions
     if (d.event === 'onError') { state = -2; stateEl.textContent = 'YouTube can’t play this video here' + (isTizen ? ' · OK opens the YouTube app' : ''); show(true); return; }
     draw();
   };
@@ -152,7 +152,7 @@ function openEmbedded(id, title, page, cc) {
   const listen = () => { try { frame.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), origin); } catch (e) { /* not loaded */ } };
   const listening = setInterval(() => { if (heard) clearInterval(listening); else listen(); }, 400);
 
-  // No key presses while it plays: keep Velox's screensaver away.
+  // No key presses while it plays: keep J-FLIX's screensaver away.
   const awake = setInterval(wake, 30000);
   const close = () => {
     clearInterval(awake);

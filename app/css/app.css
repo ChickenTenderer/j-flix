@@ -81,31 +81,18 @@ html.playing .ambience { display: none; }
   will-change: opacity;
 }
 #splash.gone { opacity: 0; }
-/* Startup animation: the V lies on its side like a play button, the letters
-   E, L, O, X come in one at a time, then the V turns upright to spell VELOX.
-   The V pivots on its own centre (86.5px 130px in the 561x260 image). */
+/* Startup animation: the J-FLIX wordmark slides in and settles, centred. */
 .splash-logo {
   position: absolute; left: 50%; top: 50%; width: 561px; height: 260px; margin: -130px 0 0 -280.5px;
   transform: scale(var(--unzoom, 1)); /* centred, and the same size whatever the interface size */
 }
-.splash-logo img { position: absolute; left: 0; top: 0; width: 561px; height: 260px; will-change: transform, opacity; }
-.splash-chevron { transform-origin: 86.5px 130px; animation: splash-v 1700ms both; }
-.splash-letter { animation: splash-letter 340ms cubic-bezier(0.2, 0.8, 0.3, 1) both; }
-.splash-e { animation-delay: 280ms; }
-.splash-l { animation-delay: 440ms; }
-.splash-o { animation-delay: 600ms; }
-.splash-x { animation-delay: 760ms; }
-@keyframes splash-v {
-  0% { opacity: 0; transform: rotate(-90deg) scale(0.4); animation-timing-function: ease-out; }
-  10% { opacity: 1; transform: rotate(-90deg) scale(0.62); }
-  64% { opacity: 1; transform: rotate(-90deg) scale(0.62); animation-timing-function: cubic-bezier(0.25, 0.9, 0.3, 1.3); }
-  100% { opacity: 1; transform: none; }
-}
+.splash-word { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font: 700 150px/1 var(--display); color: var(--cream); white-space: nowrap; will-change: transform, opacity; animation: splash-letter 900ms cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+.splash-j { color: var(--accent); }
 @keyframes splash-letter {
   from { opacity: 0; transform: translateX(-26px) scale(0.92); }
   to { opacity: 1; transform: none; }
 }
-#splash.still .splash-logo img { animation: none; }
+#splash.still .splash-word { animation: none; }
 
 .screen { position: absolute; top: 0; left: 0; width: var(--W); height: var(--H); overflow: hidden; }
 
@@ -161,7 +148,8 @@ html.playing .ambience { display: none; }
   display: flex; align-items: center;
 }
 .brand { display: flex; align-items: center; flex-shrink: 0; }
-.brand-wordmark { width: 90px; height: 56px; display: block; }
+.brand-wordmark { font: 700 46px/56px var(--display); color: var(--cream); white-space: nowrap; }
+.brand-j { color: var(--accent); }
 .topbar.no-brand .brand { display: none; }
 .topbar.no-brand .nav { margin-left: -24px; } /* the first label's text lines up with the page edge, where the logo starts */
 
@@ -605,7 +593,7 @@ html.btn-icons-only .detail-buttons .btn span { display: none; }
 .menu-row:not(.menu-nested) + .menu-nested { margin-top: 6px; }
 .menu-nested + .menu-row:not(.menu-nested) { margin-top: 12px; }
 .prompt-box { width: 900px; }
-/* A newer Velox: its notes scroll with ▲▼, the buttons sit under them. */
+/* A newer J-FLIX: its notes scroll with ▲▼, the buttons sit under them. */
 .update-box {
   position: absolute; left: 50%; top: 50%; width: 1100px; transform: translate(-50%, -50%);
   padding: 40px 36px 30px; border-radius: 26px; background: rgba(var(--raised-rgb), 0.97);
@@ -910,7 +898,7 @@ html.btn-icons-only .detail-buttons .btn span { display: none; }
 html.no-glow .whos-user.focus .whos-pic { box-shadow: 0 0 0 6px var(--accent); }
 .whos-user.focus .whos-name { color: var(--cream); }
 .whos-status { position: absolute; left: 0; width: var(--W); top: 800px; text-align: center; font: 500 28px var(--body); color: var(--dim); }
-.login-art img { width: 288px; height: 420px; margin: 70px 136px; display: block; }
+.login-mark { width: 288px; height: 420px; margin: 70px 136px; font: 700 360px/420px var(--display); color: var(--accent); text-align: center; }
 .login-panel { position: absolute; left: 840px; top: 170px; width: 940px; }
 .login-title { font: 700 72px/1.05 var(--display); }
 .login-steps { margin-top: 28px; padding-left: 36px; font: 500 30px/1.7 var(--body); color: var(--dim); }
@@ -1020,22 +1008,17 @@ html.no-glow .whos-user.focus .whos-pic { box-shadow: 0 0 0 6px var(--accent); }
 }
 .osd-on .upnext { bottom: 300px; }
 
-/* Screensaver: the Velox logo bouncing on black (ui/screensaver.js). */
+/* Screensaver: the J-FLIX logo bouncing on black (ui/screensaver.js). */
 .saver { position: fixed; left: 0; top: 0; width: var(--W); height: var(--H); background: #000; z-index: 200; overflow: hidden; }
 .saver.hidden { display: none; }
 .saver-x, .saver-y { position: absolute; left: 0; top: 0; will-change: transform; }
 .saver-logo { position: relative; width: 460px; height: 213px; }
-.saver-velox, .saver-dvd { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.saver-jflix, .saver-dvd { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .saver-dvd-img {
   width: 100%; height: 100%; background: var(--cream);
   -webkit-mask: url(../img/saver-dvd.png) 0 0 / 100% 100%; mask: url(../img/saver-dvd.png) 0 0 / 100% 100%;
 }
-.saver-letters, .saver-chevron {
-  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
-  -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
-}
-.saver-letters { -webkit-mask-image: url(../img/saver-letters.png); mask-image: url(../img/saver-letters.png); background: var(--cream); }
-.saver-chevron { -webkit-mask-image: url(../img/saver-chevron.png); mask-image: url(../img/saver-chevron.png); background: var(--accent); }
+.saver-letters { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font: 700 130px/1 var(--display); color: var(--cream); white-space: nowrap; }
 
 /* Titles clip for the "…", and Open Sans's descenders (g, y, p) hang below a
    tight line box: give them room below without moving anything. */
@@ -1065,10 +1048,34 @@ html.no-glow .whos-user.focus .whos-pic { box-shadow: 0 0 0 6px var(--accent); }
 .saver-bd-img.kb { animation: saver-kb 14s linear both; }
 @keyframes saver-kb { from { transform: scale(1); } to { transform: scale(1.08) translate(-1%, -1%); } }
 .saver-bd::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 360px; background: linear-gradient(0deg, rgba(0, 0, 0, 0.75), transparent); }
-.saver-bd-cap { position: absolute; left: 96px; bottom: 80px; z-index: 1; max-width: 1300px; }
+.saver-bd-cap { position: absolute; left: 96px; bottom: 80px; z-index: 1; max-width: 1300px; opacity: 0; transition: opacity 1500ms ease; will-change: opacity; }
+.saver-bd-cap.on { opacity: 1; }
 .saver-bd-title { font: 700 56px/1.15 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: 0.14em; margin-bottom: -0.14em; }
 .saver-bd-sub { margin-top: 8px; font: 500 28px var(--body); color: rgba(var(--cream-rgb), 0.75); }
 .saver-bd-clock { position: absolute; right: 96px; bottom: 84px; z-index: 1; font: 600 56px var(--body); font-variant-numeric: tabular-nums; }
+/* Posters and photos: single featured filling height or width over a blurred background, or a cross-fading collage. */
+.saver-bd-fg, .saver-collage { display: none; }
+.saver-bd.saver-mode-single .saver-bd-img.on { opacity: 0.55; }
+.saver-bd.saver-mode-single .saver-bd-fg {
+  display: block; position: absolute; left: 0; top: 0; width: var(--W); height: var(--H);
+  object-fit: contain; opacity: 0; transition: opacity 1500ms ease; will-change: opacity;
+}
+.saver-bd.saver-mode-single .saver-bd-fg.on { opacity: 1; }
+.saver-bd.saver-mode-collage .saver-bd-img { display: none; }
+.saver-bd.saver-mode-collage .saver-collage {
+  display: grid; position: absolute; left: 0; top: 0; width: var(--W); height: var(--H);
+  padding: 28px; gap: 20px; box-sizing: border-box;
+  grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr);
+}
+.saver-bd.saver-mode-collage.saver-posters .saver-collage {
+  grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(2, 1fr);
+}
+.saver-tile { position: relative; overflow: hidden; border-radius: 10px; background: #111; }
+.saver-tile-img {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; transition: opacity 1200ms ease; will-change: opacity;
+}
+.saver-tile-img.on { opacity: 1; }
 
 /* Playback info panel (player → Options → Playback info). */
 .playback-info {

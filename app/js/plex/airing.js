@@ -6,7 +6,7 @@
 // Premieres and season finales are named on them ("S2 premiere", "Finale"):
 // a finale is the season's last episode as Discover lists it. Discover has
 // air dates, not times, so days only. Made in the background and kept three
-// hours (across restarts too), as Velox's other rows.
+// hours (across restarts too), as J-FLIX's other rows.
 import * as store from '../util/store.js';
 import { pref } from '../util/prefs.js';
 import { slimHub } from '../util/shelves.js';
@@ -14,7 +14,7 @@ import { log, error } from '../util/log.js';
 import { session } from '../session.js';
 import { request } from './client.js';
 
-export const AIRING = { aired: 'velox.aired', soon: 'velox.soon' };
+export const AIRING = { aired: 'jflix.aired', soon: 'jflix.soon' };
 const DISCOVER = 'https://discover.provider.plex.tv';
 const KEEP_MS = 3 * 3600 * 1000;
 const BACK_DAYS = 14;     // Recently aired: this far back

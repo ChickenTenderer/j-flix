@@ -1,9 +1,9 @@
-// Serves Velox's YouTube player page (yt.html) on http://127.0.0.1:PORT, for
-// season recaps (js/ui/youtube.js). Velox runs from a local file, and
+// Serves J-FLIX's YouTube player page (yt.html) on http://127.0.0.1:PORT, for
+// season recaps (js/ui/youtube.js). J-FLIX runs from a local file, and
 // YouTube's embedded player won't play without a website to name (error 153);
 // a page from this address is one. The page holds the player and passes
-// messages both ways, so Velox drives it as if it held the player itself.
-// Velox starts this service just before it shows the page and waits for its
+// messages both ways, so J-FLIX drives it as if it held the player itself.
+// J-FLIX starts this service just before it shows the page and waits for its
 // "ready" reply. Once the page has loaded, the player only talks to YouTube,
 // so the service quits a minute after its last request.
 var PORT = 41817;
@@ -17,7 +17,7 @@ function page() {
   var fs = require('fs');
   var tries = [];
   try { tries.push(require('path').join(__dirname, '..', 'yt.html')); } catch (e) {}
-  tries.push('/opt/usr/apps/VeloxApp01/res/wgt/yt.html');
+  tries.push('/opt/usr/apps/JFlixApp01/res/wgt/yt.html');
   for (var i = 0; i < tries.length; i++) {
     try { PAGE = fs.readFileSync(tries[i], 'utf8'); return PAGE; } catch (e) {}
   }

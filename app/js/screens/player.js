@@ -106,7 +106,7 @@ function isSidecarText(sub) {
 }
 
 // Picture subtitles: PGS or VobSub inside an MKV, or a DVD's .idx/.sub pair
-// beside the video. Velox reads them from the files and draws them itself
+// beside the video. J-FLIX reads them from the files and draws them itself
 // (player/picturesubs.js), so Plex never re-encodes the picture for them.
 // Ones that turn out unreadable (an MKV track not in the file's index) are
 // burned in by Plex as before; `unreadable` remembers them for this session.

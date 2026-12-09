@@ -1,6 +1,6 @@
 // Servers other people share with you, browsed beside your own. plex.tv lists
 // them with your servers (owned: false, sourceTitle: the owner); each has its
-// own address and token, and nothing is merged on Plex's side, so Velox asks
+// own address and token, and nothing is merged on Plex's side, so J-FLIX asks
 // each one and puts their Home rows together (mergeHubs).
 //
 // Which ones: Settings → Server turns each on (off at first). Dev builds can
@@ -93,7 +93,7 @@ export function sharedHubs() {
 // "New from friends": what the shared servers added lately that your own
 // server doesn't have (asked of it by guid), newest first. A Home row after
 // your Recently Added ones; their copies of what you do have stay versions.
-export const FRESH_ROW = 'velox.shared.recent';
+export const FRESH_ROW = 'jflix.shared.recent';
 const FRESH_MAX = 40;
 async function newFromShared(list) {
   // Their whole recently added list (a Home row holds only a dozen), else that row.

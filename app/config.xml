@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://github.com/SuperDOS/velox" version="1.7.0" viewmodes="maximized">
-    <tizen:application id="VeloxApp01.velox" package="VeloxApp01" required_version="6.0"/>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://github.com/ChickenTenderer/J-FLIX" version="1.7.0" viewmodes="maximized">
+    <tizen:application id="JFlixApp01.jflix" package="JFlixApp01" required_version="6.0"/>
     <content src="index.html"/>
     <icon src="icon.png"/>
-    <name>Velox</name>
+    <name>J-FLIX</name>
     <description>A fast Plex client for Samsung TVs</description>
     <feature name="http://tizen.org/feature/screen.size.all"/>
     <tizen:profile name="tv-samsung"/>
@@ -18,19 +18,19 @@
         <tizen:src name="index.html" reload="disable"/>
         <tizen:operation name="http://samsung.com/appcontrol/operation/eden_resume"/>
     </tizen:app-control>
-    <tizen:service id="VeloxApp01.preview" auto-restart="false" on-boot="false">
+    <tizen:service id="JFlixApp01.preview" auto-restart="false" on-boot="false">
         <tizen:content src="service/service.js"/>
         <tizen:name>preview</tizen:name>
         <tizen:icon src="icon.png"/>
-        <tizen:description>Velox home bar tiles</tizen:description>
+        <tizen:description>J-FLIX home bar tiles</tizen:description>
         <tizen:category name="http://tizen.org/category/service"/>
     </tizen:service>
     <!-- Season recaps: serves the YouTube player page on 127.0.0.1 (service/youtube.js). -->
-    <tizen:service id="VeloxApp01.youtube" auto-restart="false" on-boot="false">
+    <tizen:service id="JFlixApp01.youtube" auto-restart="false" on-boot="false">
         <tizen:content src="service/youtube.js"/>
         <tizen:name>youtube</tizen:name>
         <tizen:icon src="icon.png"/>
-        <tizen:description>Velox YouTube player page</tizen:description>
+        <tizen:description>J-FLIX YouTube player page</tizen:description>
         <tizen:category name="http://tizen.org/category/service"/>
     </tizen:service>
     <access origin="*" subdomains="true"/>

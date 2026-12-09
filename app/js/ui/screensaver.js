@@ -1,4 +1,4 @@
-// Screensaver: after a while with no key presses, a black screen with the Velox
+// Screensaver: after a while with no key presses, a black screen with the J-FLIX
 // logo bouncing around like the classic DVD logo, changing colour at each
 // wall. Not while a video is playing (paused is fine). Any key wakes it and is
 // otherwise ignored. The logo can also be the DVD one, tinted whole like the
@@ -40,7 +40,7 @@ function startScenes(container) {
   return () => { clearInterval(timer); stopScene(); };
 }
 
-const SIZES = { logo: [460, 213], dvd: [440, 194] }; // on screen; the Velox masks are 561×260, the DVD one 685×302
+const SIZES = { logo: [460, 213], dvd: [440, 194] }; // on screen; the DVD image is 685×302
 let W = 460;
 let H = 213;
 let kind = '';
@@ -54,7 +54,7 @@ let moverY = null;  // inside it, slides up/down
 let logo = null;
 let keyframes = null;
 let letters = null;
-let logo_ = null;     // the Velox logo (wordmark + mark)
+let logo_ = null;     // the J-FLIX logo (wordmark + mark)
 let ignoreKeysUntil = 0; // a preview ignores the key press that started it
 let lastActivity = Date.now();
 let running = false;
@@ -70,9 +70,9 @@ function build() {
   moverX.addEventListener('animationiteration', bounce);
   moverY.addEventListener('animationiteration', bounce);
   keyframes = h('style', '', document.head);
-  logo_ = h('div', 'saver-velox', logo);
+  logo_ = h('div', 'saver-jflix', logo);
   letters = h('div', 'saver-letters', logo_);
-  h('div', 'saver-chevron', logo_);
+  letters.textContent = 'J-FLIX';
   dvd = h('div', 'saver-dvd', logo);
 }
 
@@ -91,7 +91,7 @@ function bounce() {
   if (c >= colour) c++; // never the same colour twice
   colour = c;
   if (kind === 'dvd') dvd.firstChild.style.backgroundColor = COLOURS[colour];
-  else letters.style.backgroundColor = COLOURS[colour];
+  else letters.style.color = COLOURS[colour];
 }
 
 // The bounce is two CSS animations, left/right and up/down, each running
@@ -115,9 +115,11 @@ function stopBounce() {
 function start() {
   if (!el) build();
   running = true;
+  saverGen++;
   screensaverRunning(true);
-  if (pref('screensaverLogo') === 'backdrops') { startBackdrops(); return; }
-  const glStyle = GL_STYLES[pref('screensaverLogo')];
+  const style = pref('screensaverLogo');
+  if (style === 'backdrops' || style === 'posters' || style === 'photos') { startBackdrops(style); return; }
+  const glStyle = GL_STYLES[style];
   if (glStyle) {
     moverX.style.display = 'none';
     el.classList.remove('hidden');
@@ -126,7 +128,7 @@ function start() {
     moverX.style.display = ''; // no WebGL: fall back to the bouncing logo
   }
   moverX.style.display = '';
-  setKind(pref('screensaverLogo'));
+  setKind(style);
   bounce();
   el.classList.remove('hidden');
   startBounce();
@@ -134,6 +136,7 @@ function start() {
 
 function stop() {
   running = false;
+  saverGen++;
   screensaverRunning(false);
   el.classList.add('hidden');
   stopBounce();
@@ -141,78 +144,268 @@ function stop() {
   if (stopPipes) { stopPipes(); stopPipes = null; }
 }
 
-// --- Backdrops: the library's artwork as a slow slideshow, with the title
-// and the time. Each picture drifts (Ken Burns) and cross-fades to the next.
+// --- Backdrops, posters and photos: a slow slideshow or a cross-fading wall
+// of tiles, with the title (or file name) and the time.
 
 const SLIDE_MS = 12000;
+const COLLAGE_MS = 6000;
+const COLLAGE_COUNT = 12;
 let bd = null;
 let slides = [];
-let slidesFrom = ''; // the server id the slides came from
+let slidesKey = ''; // style + server id (+ photo library) the slides came from
 let slideIndex = 0;
 let slideTimer = 0;
+let saverGen = 0;
+let tileSeq = 0;
 
 function buildBackdrops() {
   bd = h('div', 'saver-bd', el);
   bd.layers = [h('img', 'saver-bd-img', bd), h('img', 'saver-bd-img', bd)];
-  bd.layers.forEach(i => { i.alt = ''; });
+  bd.fgLayers = [h('img', 'saver-bd-fg', bd), h('img', 'saver-bd-fg', bd)];
+  bd.layers.concat(bd.fgLayers).forEach(i => { i.alt = ''; });
   bd.front = 0;
-  const cap = h('div', 'saver-bd-cap', bd);
-  bd.titleEl = h('div', 'saver-bd-title', cap);
-  bd.sub = h('div', 'saver-bd-sub', cap);
+  bd.collage = h('div', 'saver-collage', bd);
+  bd.tiles = [];
+  for (let n = 0; n < COLLAGE_COUNT; n++) {
+    const cell = h('div', 'saver-tile', bd.collage);
+    const a = h('img', 'saver-tile-img', cell);
+    const b = h('img', 'saver-tile-img', cell);
+    a.alt = '';
+    b.alt = '';
+    bd.tiles.push({ el: cell, layers: [a, b], front: 0, shownAt: 0 });
+  }
+  bd.capLayers = [0, 1].map(() => {
+    const cap = h('div', 'saver-bd-cap', bd);
+    return { el: cap, titleEl: h('div', 'saver-bd-title', cap), sub: h('div', 'saver-bd-sub', cap) };
+  });
   bd.clock = h('div', 'saver-bd-clock', bd);
 }
 
-async function loadSlides() {
-  const server = session.server;
-  const sections = (await server.sections()).filter(s => s.type === 'movie' || s.type === 'show');
-  const lists = await Promise.all(sections.map(s => server.get('/library/sections/' + s.key + '/all', {
-    type: s.type === 'movie' ? 1 : 2, sort: 'random', 'X-Plex-Container-Size': 30, excludeFields: 'summary',
-  }).then(mc => mc.Metadata || []).catch(() => [])));
-  const list = [].concat.apply([], lists).filter(m => m.art);
-  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = list[i]; list[i] = list[j]; list[j] = t; }
-  slides = list;
-  slidesFrom = server.id;
+function sourceKey(style, server) {
+  return style + ':' + server.id + ':' + (style === 'photos' ? String(pref('screensaverPhotoLibrary') || '') : '');
 }
 
-function showSlide() {
-  if (!running || !slides.length || !session.server || session.server.id !== slidesFrom) return;
-  const it = slides[slideIndex++ % slides.length];
-  const back = bd.layers[1 - bd.front];
-  back.onload = () => {
-    if (!running) return;
-    back.classList.remove('kb');
-    void back.offsetWidth; // restart the drift
-    back.classList.add('kb', 'on');
-    bd.layers[bd.front].classList.remove('on');
-    bd.front = 1 - bd.front;
-    bd.titleEl.textContent = it.title;
-    bd.sub.textContent = [it.year, it.type === 'show' && it.childCount ? it.childCount + (it.childCount === 1 ? ' season' : ' seasons') : ''].filter(Boolean).join('  ·  ');
+function photoPath(it) {
+  return it.thumb || (it.Media && it.Media[0] && it.Media[0].Part && it.Media[0].Part[0] && it.Media[0].Part[0].key) || '';
+}
+
+function photoName(it) {
+  const file = it.Media && it.Media[0] && it.Media[0].Part && it.Media[0].Part[0] && it.Media[0].Part[0].file;
+  if (file) return file.replace(/^.*[\\/]/, '');
+  return it.title || '';
+}
+
+function slideCaption(it, style) {
+  if (style === 'photos') {
+    return {
+      title: photoName(it),
+      sub: [it.parentTitle, it.year].filter(Boolean).join('  ·  '),
+    };
+  }
+  return {
+    title: it.title || '',
+    sub: [it.year, it.type === 'show' && it.childCount ? it.childCount + (it.childCount === 1 ? ' season' : ' seasons') : ''].filter(Boolean).join('  ·  '),
   };
-  back.src = session.server.image(it.art, 1920, 1080);
+}
+
+const isPhoto = m => m && m.type === 'photo' && Array.isArray(m.Media) && m.Media.length > 0 && !m.Media[0].videoCodec && !m.duration;
+const isFolder = m => m && m.key && (!m.Media || !m.Media.length);
+
+async function fetchSectionPhotos(server, sectionKey) {
+  const found = [];
+  const TARGET = 80;
+  const MAX_DEPTH = 4;
+
+  async function walk(path, depth) {
+    if (found.length >= TARGET || depth > MAX_DEPTH) return;
+    const mc = await server.get(path, {
+      sort: 'random', 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 60,
+    }).catch(() => null);
+    const items = (mc && (mc.Metadata || mc.Directory)) || [];
+    const folders = [];
+    for (const m of items) {
+      if (isPhoto(m) && photoPath(m)) found.push(m);
+      else if (isFolder(m)) folders.push(m);
+    }
+    if (found.length >= TARGET || !folders.length) return;
+    // Shuffle subfolders so nested libraries sample across albums.
+    for (let i = folders.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const t = folders[i]; folders[i] = folders[j]; folders[j] = t;
+    }
+    for (const f of folders.slice(0, 8)) {
+      if (found.length >= TARGET) break;
+      await walk(f.key, depth + 1);
+    }
+  }
+
+  await walk('/library/sections/' + sectionKey + '/all', 0);
+  return found;
+}
+
+async function loadSlides(style) {
+  const server = session.server;
+  const key = sourceKey(style, server);
+  let lists;
+  if (style === 'photos') {
+    const all = await server.photoSections();
+    const chosen = String(pref('screensaverPhotoLibrary') || '');
+    const picked = chosen ? all.filter(s => String(s.key) === chosen) : all;
+    const sections = picked.length ? picked : all;
+    lists = await Promise.all(sections.map(s => fetchSectionPhotos(server, s.key)));
+  } else {
+    const sections = (await server.sections()).filter(s => s.type === 'movie' || s.type === 'show');
+    lists = await Promise.all(sections.map(s => server.get('/library/sections/' + s.key + '/all', {
+      type: s.type === 'movie' ? 1 : 2, sort: 'random', 'X-Plex-Container-Size': 40, excludeFields: 'summary',
+    }).then(mc => mc.Metadata || []).catch(() => [])));
+  }
+  const list = [].concat.apply([], lists).filter(m => style === 'photos' ? !!photoPath(m) : style === 'posters' ? !!m.thumb : !!m.art);
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = list[i]; list[i] = list[j]; list[j] = t; }
+  slides = list;
+  slidesKey = key;
+  slideIndex = 0;
+}
+
+function setCaption(next, cap) {
+  const layer = bd.capLayers[next];
+  layer.titleEl.textContent = cap.title;
+  layer.sub.textContent = cap.sub;
+  layer.el.classList.add('on');
+  bd.capLayers[1 - next].el.classList.remove('on');
+}
+
+function showSlide(style, gen) {
+  const server = session.server;
+  if (!running || gen !== saverGen || !slides.length || !server || slidesKey !== sourceKey(style, server)) return;
+  const it = slides[slideIndex++ % slides.length];
+  const next = 1 - bd.front;
+  const back = bd.layers[next];
+  const cap = slideCaption(it, style);
+  if (style === 'backdrops') {
+    back.onload = () => {
+      if (!running || gen !== saverGen) return;
+      back.classList.remove('kb');
+      void back.offsetWidth; // restart the drift
+      back.classList.add('kb', 'on');
+      bd.layers[bd.front].classList.remove('on');
+      bd.front = next;
+      setCaption(next, cap);
+    };
+    back.src = server.image(it.art, 1920, 1080);
+    return;
+  }
+  // Single featured poster or photo filling the screen height or width,
+  // over a server-blurred background filling the remaining gaps.
+  const fg = bd.fgLayers[next];
+  const imgPath = style === 'photos' ? photoPath(it) : it.thumb;
+  const bgPath = style === 'posters' ? (it.art || it.thumb) : imgPath;
+  const fgSrc = style === 'posters' ? server.image(imgPath, 720, 1080) : server.image(imgPath, 1920, 1080);
+  back.onload = () => {
+    if (!running || gen !== saverGen) return;
+    back.classList.add('on');
+    bd.layers[1 - next].classList.remove('on');
+  };
+  fg.onload = () => {
+    if (!running || gen !== saverGen) return;
+    fg.classList.add('on');
+    bd.fgLayers[bd.front].classList.remove('on');
+    bd.front = next;
+    setCaption(next, cap);
+  };
+  back.src = server.image(bgPath, 640, 360, { blur: 40 });
+  fg.src = fgSrc;
+}
+
+function showTile(tileIdx, style, gen) {
+  const server = session.server;
+  if (!running || gen !== saverGen || !slides.length || !server || slidesKey !== sourceKey(style, server)) return;
+  const it = slides[slideIndex++ % slides.length];
+  const tile = bd.tiles[tileIdx];
+  const next = 1 - tile.front;
+  const img = tile.layers[next];
+  img.onload = () => {
+    if (!running || gen !== saverGen) return;
+    img.classList.add('on');
+    tile.layers[tile.front].classList.remove('on');
+    tile.front = next;
+  };
+  const imgPath = style === 'photos' ? photoPath(it) : it.thumb;
+  img.src = style === 'posters' ? server.image(imgPath, 320, 480) : server.image(imgPath, 480, 360);
+}
+
+function pickCollageTile() {
+  let oldest = Infinity;
+  for (let i = 0; i < bd.tiles.length; i++) {
+    if (bd.tiles[i].shownAt < oldest) oldest = bd.tiles[i].shownAt;
+  }
+  const first = [];
+  let secondOldest = Infinity;
+  for (let i = 0; i < bd.tiles.length; i++) {
+    const t = bd.tiles[i].shownAt;
+    if (t === oldest) first.push(i);
+    else if (t < secondOldest) secondOldest = t;
+  }
+  if (first.length >= 2 || secondOldest === Infinity) {
+    return first[Math.floor(Math.random() * first.length)];
+  }
+  if (Math.random() < 0.5) return first[0];
+  const second = [];
+  for (let i = 0; i < bd.tiles.length; i++) {
+    if (bd.tiles[i].shownAt === secondOldest) second.push(i);
+  }
+  return second[Math.floor(Math.random() * second.length)];
 }
 
 function tickClock() {
   bd.clock.textContent = clockMode() === 'off' ? '' : timeOfDay(new Date());
 }
 
-async function startBackdrops() {
+async function startBackdrops(style) {
   if (!bd) buildBackdrops();
+  const gen = saverGen;
+  const collage = (style === 'posters' || style === 'photos') && pref('screensaverLayout') === 'collage';
   moverX.style.display = 'none';
   bd.style.display = '';
-  bd.classList.toggle('bare', !pref('screensaverText'));
+  bd.className = 'saver-bd'
+    + (style !== 'backdrops' ? ' saver-' + style : '')
+    + (collage ? ' saver-mode-collage' : style !== 'backdrops' ? ' saver-mode-single' : '')
+    + (!pref('screensaverText') ? ' bare' : '');
+  bd.capLayers.forEach(c => { c.el.classList.remove('on'); c.titleEl.textContent = ''; c.sub.textContent = ''; });
   el.classList.remove('hidden');
   tickClock();
   const server = session.server;
-  if (server && (!slides.length || slidesFrom !== server.id)) { try { await loadSlides(); } catch (e) { /* stays black */ } }
-  if (!running) return;
-  showSlide();
+  if (server && (!slides.length || slidesKey !== sourceKey(style, server))) {
+    try { await loadSlides(style); } catch (e) { /* stays black */ }
+  }
+  if (!running || gen !== saverGen) return;
   clearInterval(slideTimer);
-  slideTimer = setInterval(() => { showSlide(); tickClock(); }, SLIDE_MS);
+  if (collage) {
+    tileSeq = 0;
+    for (let i = 0; i < bd.tiles.length; i++) {
+      bd.tiles[i].shownAt = 0;
+      showTile(i, style, gen);
+    }
+    slideTimer = setInterval(() => {
+      const pick = pickCollageTile();
+      bd.tiles[pick].shownAt = ++tileSeq;
+      showTile(pick, style, gen);
+      tickClock();
+    }, COLLAGE_MS);
+  } else {
+    showSlide(style, gen);
+    slideTimer = setInterval(() => { showSlide(style, gen); tickClock(); }, SLIDE_MS);
+  }
 }
 
 function stopBackdrops() {
   clearInterval(slideTimer);
-  if (bd) { bd.style.display = 'none'; bd.layers.forEach(i => i.classList.remove('on', 'kb')); }
+  if (bd) {
+    bd.style.display = 'none';
+    bd.layers.forEach(i => { i.onload = null; i.classList.remove('on', 'kb'); });
+    bd.fgLayers.forEach(i => { i.onload = null; i.classList.remove('on'); });
+    bd.capLayers.forEach(c => c.el.classList.remove('on'));
+    bd.tiles.forEach(t => t.layers.forEach(i => { i.onload = null; i.classList.remove('on'); }));
+  }
 }
 
 function idle() {

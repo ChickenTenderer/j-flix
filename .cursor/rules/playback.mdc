@@ -1,0 +1,29 @@
+---
+description: Direct play, AVPlay, and Plex streaming
+globs: app/js/screens/player.js,app/js/platform/**/*.js,app/js/plex/**/*.js,app/js/player/**/*.js
+alwaysApply: false
+---
+
+# Playback
+
+Direct play is the goal: the TV decodes the file, and Plex converts only what it cannot (usually DTS). Do not put a blocking server call in front of `player.open`. Markers, chapters, and `checkFiles` load beside playback or after a failure, not before `prepare()`.
+
+`checkFiles=1` makes the server stat the file. Leave it off the start path.
+
+AVPlay buffers from the start, then a later `seekTo` buffers again. Do not prepare at 0 and seek to the resume point when the URL can start at the offset. Buffer sizes belong in `platform/player.js` (`setBufferingParam`), wrapped so an older Tizen build still opens.
+
+One transcode decision per open. PMS 1.42 rejects `start.m3u8` until `/decision` has run for that session. Uncapped transcodes stay `X-Plex-Platform=Generic` (`server.transcodeUrl`); other requests stay `Samsung`. AVPlay cannot send headers, so identity and the token stay on the URL.
+
+A newer `open()` wins. If `gen !== openGen` or `!alive`, return without touching the player.
+
+Subtitles Velox can draw (external text, embedded text, PGS/VobSub in an MKV) must not burn in or re-encode the picture. Burning 4K is capped to 1080p because the server cannot encode 4K in real time.
+
+```js
+// BAD
+const full = await srv().metadata(key, { checkFiles: true, markers: true });
+await open(offset);
+
+// GOOD
+await open(offset);
+srv().metadata(key, { markers: true, chapters: true }).then(apply).catch(warn);
+```

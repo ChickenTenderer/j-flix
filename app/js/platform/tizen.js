@@ -33,7 +33,7 @@ export function exitApp() {
 
 export function deviceInfo() {
   let model = 'Browser';
-  let name = 'Velox';
+  let name = 'J-FLIX';
   try { model = webapis.productinfo.getRealModel() || webapis.productinfo.getModel(); } catch (e) {}
   try { name = 'Samsung ' + (webapis.productinfo.getModel() || 'TV'); } catch (e) {}
   let version = '';

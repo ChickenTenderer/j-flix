@@ -1,9 +1,9 @@
-// Rows Velox makes for Home from the library and its watch history:
+// Rows J-FLIX makes for Home from the library and its watch history:
 // Top 10 on your server this week (each person counted
 // once a day, so one binge doesn't top it), Because you watched…, two mood
 // rows that change from visit to visit, Waiting on Your Shelf, and Film
 // series. Built in the background and kept four hours (across restarts
-// too), so Home never waits for them. Settings → Home → Velox rows turns
+// too), so Home never waits for them. Settings → Home → J-FLIX rows turns
 // them off; each can be moved or hidden like any other row.
 import * as store from '../util/store.js';
 import { pref } from '../util/prefs.js';
@@ -11,8 +11,8 @@ import { slimHub } from '../util/shelves.js';
 import { log, error } from '../util/log.js';
 import { session } from '../session.js';
 
-export const SMART = { top: 'velox.top10', because: 'velox.because', series: 'velox.series', mood: 'velox.mood.' };
-export const isSmart = id => String(id).indexOf('velox.') === 0;
+export const SMART = { top: 'jflix.top10', because: 'jflix.because', series: 'jflix.series', mood: 'jflix.mood.' };
+export const isSmart = id => String(id).indexOf('jflix.') === 0;
 // Where they go on Home: these two after Continue Watching and the pinned
 // rows, the rest at the end.
 export const EARLY = [SMART.top, SMART.because];
@@ -49,7 +49,7 @@ async function build(server, sections, onReady) {
     const movies = sections.filter(s => s.type === 'movie');
     const turn = (store.get('smartTurn', Math.floor(Math.random() * 100)) + 1) % 1000;
     store.set('smartTurn', turn);
-    const settle = p => p.catch(e => { error('velox row failed', e); return null; });
+    const settle = p => p.catch(e => { error('jflix row failed', e); return null; });
     const [top, because, moods, series] = await Promise.all([
       settle(top10(server)), settle(becauseYouWatched(server, movies)), settle(moodRows(server, movies, turn)), settle(filmSeries(server, movies)),
     ]);
@@ -57,7 +57,7 @@ async function build(server, sections, onReady) {
       .map(hb => slimHub(Object.assign({ type: 'mixed' }, hb)));
     if (user !== who()) return;
     store.set('smartRows', { server: server.id, user, at: Date.now(), hubs });
-    log('home: Velox rows ready: ' + hubs.map(hb => hb.title).join(', '));
+    log('home: J-FLIX rows ready: ' + hubs.map(hb => hb.title).join(', '));
     if (onReady) onReady();
   } finally {
     building = false;

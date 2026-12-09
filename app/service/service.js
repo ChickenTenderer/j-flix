@@ -3,10 +3,10 @@
 // "recipe" saying where they came from (the server, its token and each row's
 // Plex key); this background service passes the tiles to Samsung's Preview
 // API, keeps both, and replies with how that went.
-// The system also starts it on its own (when Velox is focused in the home
+// The system also starts it on its own (when J-FLIX is focused in the home
 // bar). Then there's nothing new from the app, so the service fetches the
 // rows from Plex itself (at most once a minute) and the tiles are up to date
-// even when Velox hasn't been opened since; Velox's own rows (no Plex key)
+// even when J-FLIX hasn't been opened since; J-FLIX's own rows (no Plex key)
 // keep their last tiles.
 // Tizen 6.0 provides webapis as a global in services; older guides load it
 // with require('$WEBAPIS/webapis/webapis.js'). Tizen 10's service runtime has
@@ -34,7 +34,7 @@ function log(msg) {
 
 // --- What the service keeps between runs ---------------------------------
 // The app's own data folder (the package's private one); a file per thing.
-var DIRS = ['/opt/usr/home/owner/apps_rw/VeloxApp01/data', '/opt/usr/home/owner/apps_rw/VeloxApp01/shared/data'];
+var DIRS = ['/opt/usr/home/owner/apps_rw/JFlixApp01/data', '/opt/usr/home/owner/apps_rw/JFlixApp01/shared/data'];
 var fs = null;
 try { fs = require('fs'); } catch (e) {}
 
@@ -153,7 +153,7 @@ module.exports.onRequest = function () {
     try { devLog = JSON.parse(recipe).devLog || ''; } catch (e) {}
     if (!save('recipe.json', recipe)) log('couldn\'t keep the recipe');
   }
-  // Started by the system (Velox focused in the home bar): fetch the rows again.
+  // Started by the system (J-FLIX focused in the home bar): fetch the rows again.
   if (!json) { refresh(req); return; }
   publish(req, json, function () {
     save('tiles.json', json);

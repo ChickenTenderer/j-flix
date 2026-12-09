@@ -12,8 +12,7 @@ export function LoginScreen({ onDone }) {
   const el = h('div', 'screen login');
   const ambience = useAmbience({ topLeft: '3a1a0a', topRight: '161922', bottomLeft: '1b1f2b', bottomRight: '2a140a' });
   const left = h('div', 'login-art', el);
-  const art = h('img', '', left);
-  art.src = 'img/velox-mark.png';
+  h('div', 'login-mark', left).textContent = 'J';
   const panel = h('div', 'login-panel', el);
   h('h1', 'login-title', panel).textContent = 'Sign in to Plex';
   const steps = h('ol', 'login-steps', panel);

@@ -1,6 +1,6 @@
 // Your Plex account's audio and subtitle settings (Settings → Account →
 // Audio and subtitles): kept on plex.tv, each Home user their own, and the
-// server picks a title's tracks by them in every Plex app. Velox only adds
+// server picks a title's tracks by them in every Plex app. J-FLIX only adds
 // what you pick while watching carrying on to the next episodes
 // (player/tracks.js).
 import { request } from './client.js';
@@ -60,7 +60,7 @@ export async function setTrackSetting(field, value) {
   }
 }
 
-// Velox's own uses of "your language" (subtitles while rewinding, recap
+// J-FLIX's own uses of "your language" (subtitles while rewinding, recap
 // captions) follow the account's subtitle language, else its audio language.
 function followLanguage(p) {
   const tag = String(p.defaultSubtitleLanguage || p.defaultAudioLanguage || '').split('-')[0];

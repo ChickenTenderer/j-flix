@@ -38,7 +38,8 @@ import { SKY_BANDS, zoneBand } from '../ui/nightsky.js';
 const SKIPS = { button: 'Show a button', auto: 'Skip automatically', off: 'Off' };
 const DISPLAYS = { fit: 'Fit (whole picture)', stretch: 'Stretch (fill the screen)' };
 const CHAPTER_MARKERS = { missing: 'When Plex has none', always: 'Always', off: 'Off' };
-const SAVER_STYLES = { logo: 'Velox logo', dvd: 'DVD logo', backdrops: 'Backdrops', pipes: '3D Pipes', starfield: 'Starfield', beziers: 'Bezier curves', scenes: 'Ambient scenes' };
+const SAVER_STYLES = { logo: 'J-FLIX logo', dvd: 'DVD logo', backdrops: 'Backdrops', posters: 'Posters', photos: 'Photos', pipes: '3D Pipes', starfield: 'Starfield', beziers: 'Bezier curves', scenes: 'Ambient scenes' };
+const SAVER_LAYOUTS = { single: 'Single featured', collage: 'Collage' };
 // A setting with more values than this: OK opens a list of them to pick from.
 const LIST_FROM = 5;
 // Night sky: Auto names the band the time zone gives.
@@ -49,6 +50,7 @@ const TEXT_LABELS = { small: 'Small', medium: 'Medium', large: 'Large' };
 const CLOCKS = { 24: '24-hour', 12: '12-hour', off: 'Off' };
 const VIEWS = { grid: 'Grid', list: 'List' };
 const ACTIONS = { play: 'Play', page: 'Open details' };
+const UI_SOUNDS = { off: 'Off', quiet: 'Quiet', normal: 'Normal', loud: 'Loud' };
 const SPACINGS = { tight: 'Tight', normal: 'Normal', spacious: 'Spacious' };
 const EPISODE_ART = { series: 'Show poster', season: 'Season poster', thumb: 'Episode picture (wide rows)' };
 
@@ -94,7 +96,7 @@ export function SettingsScreen() {
   const sideQr = h('div', 'settings-qr', side);
   const sideText = h('div', 'settings-side-text', side);
   const foot = h('div', 'settings-foot', el); // fixed at the bottom, under the left side
-  foot.textContent = 'Velox ' + VERSION + (DEV ? ' (dev)' : '') + ' for Samsung TV  ·  ' + (session.server ? session.server.uri.replace(/X-Plex-Token=.*/, '') : '');
+  foot.textContent = 'J-FLIX ' + VERSION + (DEV ? ' (dev)' : '') + ' for Samsung TV  ·  ' + (session.server ? session.server.uri.replace(/X-Plex-Token=.*/, '') : '');
   const clip = h('div', 'settings-clip', el);
   const list = h('div', 'settings-list', clip);
 
@@ -163,17 +165,17 @@ export function SettingsScreen() {
       tip(cycleRow('Title art with the controls', 'osdArt', { off: 'Off', poster: 'Poster', logo: 'Logo' }), 'In the player\'s controls: the poster beside the title, or the title\'s logo in place of its name (its name when it has none).'),
       tip(toggleRow('Cast when paused', 'castOnPause'), 'Paused, who\'s starring shows under the title. ▲ from the seek bar picks a face, OK opens their page.'),
     ] },
-    { name: 'Home', icon: icons.home, blurb: 'What Velox opens on, the top bar, Home\'s rows and carousel.', rows: () => [
+    { name: 'Home', icon: icons.home, blurb: 'What J-FLIX opens on, the top bar, Home\'s rows and carousel.', rows: () => [
       { heading: 'Start and top bar' },
-      tip({ label: 'Start on', value: startLabel(), run: () => pickStart() }, 'What Velox opens at launch: Home, Explore, a library or something pinned. Back from it goes to Home.'),
+      tip({ label: 'Start on', value: startLabel(), run: () => pickStart() }, 'What J-FLIX opens at launch: Home, Explore, a library or something pinned. Back from it goes to Home.'),
       tip({ label: 'Top bar', value: topBarLabel(), run: () => editTopBar() }, 'Order the top bar\'s entries and hide the ones you don\'t use.'),
       tip(cycleRow('Pinned', 'shelvesInBar', { fit: 'As many as fit, then a list', list: 'All in one list' }), 'Pinned collections and playlists in the top bar: as many as fit, then a list; or all in one list.'),
       tip({ label: 'Shuffle button plays', value: shuffleLabel(), run: () => pickShuffle() }, 'Unwatched or all movies, or episodes mixed from shows you pick.'),
-      tip(toggleRow('Velox logo', 'homeLogo'), 'The Velox wordmark at the start of the top bar.'),
+      tip(toggleRow('J-FLIX logo', 'homeLogo'), 'The J-FLIX wordmark at the start of the top bar.'),
       { heading: 'Rows' },
       tip({ label: 'Rows on Home', value: rowsLabel(), run: () => editRows() }, 'Order Home\'s rows, hide some, or add collections and playlists as rows.'),
-      tip({ label: 'Velox rows', value: pref('smartRows') ? 'Top 10 this week, Because you watched, moods, film series' : 'Off',
-        run: () => { setPref('smartRows', !pref('smartRows')); build(); } }, 'Velox\'s own rows: Top 10 this week, Because you watched, moods and film series.'),
+      tip({ label: 'J-FLIX rows', value: pref('smartRows') ? 'Top 10 this week, Because you watched, moods, film series' : 'Off',
+        run: () => { setPref('smartRows', !pref('smartRows')); build(); } }, 'J-FLIX\'s own rows: Top 10 this week, Because you watched, moods and film series.'),
       tip(toggleRow('Airing rows', 'airingRows'), 'Recently aired and Airing soon: your shows\' episodes from the last two weeks and the next two, from Plex\'s catalogue, with premieres and finales marked. Ones not in your library yet are greyed.'),
       tip(refreshRow(), 'How often Home loads its rows again while it\'s showing.'),
       tip(toggleRow('Trailers on Home', 'homeTrailers'), 'Once the focus rests on a film or show, its trailer plays without sound in place of the backdrop, on Home and Recommended.'),
@@ -193,11 +195,11 @@ export function SettingsScreen() {
         run: () => { setPref('episodeAction', pref('episodeAction') === 'play' ? 'page' : 'play'); build(); } },
       'OK on an episode in Home\'s rows and season grids: open its page, or play it.'),
       { heading: 'The TV\'s home bar' },
-      tip({ label: 'Velox tiles', value: pref('previewTiles') === 'poster' ? 'Posters' : 'Wide',
+      tip({ label: 'J-FLIX tiles', value: pref('previewTiles') === 'poster' ? 'Posters' : 'Wide',
         run: () => { setPref('previewTiles', pref('previewTiles') === 'poster' ? 'wide' : 'poster'); republishPreview(); build(); } },
-      'The tiles above Velox in the TV\'s home bar.'),
+      'The tiles above J-FLIX in the TV\'s home bar.'),
       tip({ label: 'Rows in the home bar', value: previewRowsLabel(), run: pickPreviewRows },
-        'Which of Home\'s rows show in the TV\'s home bar, up to ' + PREVIEW_MAX + '. Plex\'s rows stay up to date there even with Velox closed.'),
+        'Which of Home\'s rows show in the TV\'s home bar, up to ' + PREVIEW_MAX + '. Plex\'s rows stay up to date there even with J-FLIX closed.'),
     ] },
     { name: 'Library', icon: icons.books, blurb: 'How libraries open and look, and watched titles.', rows: () => [
       { heading: 'Opening and layout' },
@@ -266,12 +268,16 @@ export function SettingsScreen() {
       tip(cycleRow('Episode artwork', 'episodeArt', EPISODE_ART), 'What an episode shows in rows: its show\'s or season\'s poster, or its own picture (wide rows).'),
       tip(toggleRow('Episode numbers', 'showEpisodeNumber'), 'S1 · E3 on episode posters.'),
       { heading: 'Starting up' },
-      tip(toggleRow('Startup animation', 'startupAnimation'), 'The Velox animation when the app opens.'),
+      tip(toggleRow('Startup animation', 'startupAnimation'), 'The J-FLIX animation when the app opens.'),
+      { heading: 'Sound' },
+      tip(cycleRow('UI sounds', 'uiSounds', UI_SOUNDS), 'Soft clicks and ticks as you move around the interface.'),
     ]) },
-    { name: 'Screensaver', icon: icons.saverTv, blurb: 'Velox\'s own screensaver.', single: true, rows: () => [
-      tip(screensaverRow(), 'How long Velox waits without a key press before its screensaver.'),
-      tip({ label: 'Style', value: SAVER_STYLES[pref('screensaverLogo')] || 'Velox logo', run: () => pickFrom('Style', 'screensaverLogo', SAVER_STYLES), adjust: moveSaverStyle }, 'What the screensaver shows.'),
-      ...(pref('screensaverLogo') === 'backdrops' ? [tip(toggleRow('Title and clock', 'screensaverText'), 'The title and the time over the backdrops.')] : []),
+    { name: 'Screensaver', icon: icons.saverTv, blurb: 'J-FLIX\'s own screensaver.', single: true, rows: () => [
+      tip(screensaverRow(), 'How long J-FLIX waits without a key press before its screensaver.'),
+      tip({ label: 'Style', value: SAVER_STYLES[pref('screensaverLogo')] || 'J-FLIX logo', run: () => pickFrom('Style', 'screensaverLogo', SAVER_STYLES), adjust: moveSaverStyle }, 'What the screensaver shows.'),
+      ...(/^(posters|photos)$/.test(pref('screensaverLogo')) ? [tip(cycleRow('Layout', 'screensaverLayout', SAVER_LAYOUTS), 'One featured picture at a time, or a wall of them.')] : []),
+      ...(pref('screensaverLogo') === 'photos' ? [tip({ label: 'Photo library', value: photoLibLabel(), run: pickPhotoLib }, 'Which Plex photo library to show, or all of them.')] : []),
+      ...(/^(backdrops|posters|photos)$/.test(pref('screensaverLogo')) ? [tip(toggleRow('Title and clock', 'screensaverText'), 'The title and the time over the pictures.')] : []),
       ...(pref('screensaverLogo') === 'scenes' ? [{ label: 'Scene', value: SAVER_SCENES[pref('screensaverScene')] || 'Random', run: () => pickFrom('Scene', 'screensaverScene', SAVER_SCENES), adjust: moveSaverScene }] : []),
       ...(pref('screensaverLogo') === 'scenes' && /^(random|fireflies)$/.test(pref('screensaverScene'))
         ? [tip(cycleRow('Night sky', 'nightSky', nightSkies()), 'The stars over the Fireflies meadow, as they are tonight where you are: by the TV\'s time zone, or a part of the world.')] : []),
@@ -280,15 +286,15 @@ export function SettingsScreen() {
     { name: 'Account', icon: icons.person, blurb: 'Server, users, audio and subtitle languages, signing out and resetting.', single: true, rows: () => [
       // A Home user who isn't the admin sees these but can't change them.
       tip({ label: 'Server', value: session.server ? session.server.name : '—', run: isAdmin() ? switchServer : () => {} },
-        isAdmin() ? 'The Plex server Velox plays from. OK looks again or picks another.' : 'The Plex server Velox plays from.'),
+        isAdmin() ? 'The Plex server J-FLIX plays from. OK looks again or picks another.' : 'The Plex server J-FLIX plays from.'),
       // Plex Home: only when the Home has more than one user.
       ...(home.length > 1 ? [
         tip({ label: 'User', value: session.user ? session.user.title : '—', action: 'Switch', run: pickUser },
           'Each Plex Home user has their own watch history, Continue Watching and settings.'),
-        ...(isAdmin() ? [tip(toggleRow('Choose user at start', 'pickUserAtStart'), 'Ask “Who\'s watching?” each time Velox opens.')] : []),
+        ...(isAdmin() ? [tip(toggleRow('Choose user at start', 'pickUserAtStart'), 'Ask “Who\'s watching?” each time J-FLIX opens.')] : []),
       ] : []),
       isAdmin() ? tip({ label: 'Signed in as', value: session.user ? session.user.title : '—', run: confirmSignOut, action: 'Sign out' }, 'OK signs out of Plex on this TV.')
-        : tip({ label: 'Signed in as', value: session.user ? session.user.title : '—', run: () => {} }, 'The Plex account Velox uses.'),
+        : tip({ label: 'Signed in as', value: session.user ? session.user.title : '—', run: () => {} }, 'The Plex account J-FLIX uses.'),
       ...(isAdmin() ? [
         tip({ label: 'Delete in the item menu', value: pref('allowDelete') ? 'Movies and episodes, their files too' : 'Off',
           run: () => { setPref('allowDelete', !pref('allowDelete')); build(); } },
@@ -302,14 +308,12 @@ export function SettingsScreen() {
         'The usual top bar and Home rows, nothing hidden. What you pinned stays pinned.'),
     ] },
     // Focusing a row with qr shows that link as a code on the left, for a phone to scan.
-    { name: 'About', icon: icons.info, blurb: 'The version, the source code and supporting Velox.', single: true, rows: () => [
-      tip({ label: 'Version', value: VERSION + (DEV ? ' (dev)' : ''), run: () => {} }, 'Velox for Samsung TV.'),
-      tip({ label: 'Updates', value: updateLabel(), run: checkUpdate }, 'OK looks on GitHub for a newer Velox and shows what\'s new in it.'),
-      tip(toggleRow('Check for updates', 'updateCheck'), 'Look for a newer Velox when it starts, at most twice a day, and say once when there is one.'),
-      tip({ label: 'Source code', value: 'github.com/SuperDOS/velox', run: () => {}, qr: 'https://github.com/SuperDOS/velox' },
-        'Velox is free and open source. Releases, changes and bug reports are on GitHub.'),
-      tip({ label: 'Support Velox', value: 'ko-fi.com/superdos', run: () => {}, qr: 'https://ko-fi.com/superdos' },
-        'If Velox is useful to you, you can buy me a coffee on Ko-fi. Thank you!'),
+    { name: 'About', icon: icons.info, blurb: 'The version and the source code.', single: true, rows: () => [
+      tip({ label: 'Version', value: VERSION + (DEV ? ' (dev)' : ''), run: () => {} }, 'J-FLIX for Samsung TV.'),
+      tip({ label: 'Updates', value: updateLabel(), run: checkUpdate }, 'OK looks on GitHub for a newer J-FLIX and shows what\'s new in it.'),
+      tip(toggleRow('Check for updates', 'updateCheck'), 'Look for a newer J-FLIX when it starts, at most twice a day, and say once when there is one.'),
+      tip({ label: 'Source code', value: 'github.com/ChickenTenderer/J-FLIX', run: () => {}, qr: 'https://github.com/ChickenTenderer/J-FLIX' },
+        'J-FLIX is free and open source. Releases, changes and bug reports are on GitHub.'),
       tip({ label: 'Performance overlay', value: hudEnabled() ? 'On' : 'Off', run: () => { setHud(!hudEnabled()); build(); } },
         'Frames per second, the slowest frame and how fast a key press shows, in a corner of the screen.'),
     ] },
@@ -323,7 +327,7 @@ export function SettingsScreen() {
     'The TV\'s home bar': icons.homeBar, 'Opening and layout': icons.grid3, Watched: icons.eye,
     'Ratings and awards': icons.star, Story: icons.book, Recaps: icons.restart, 'Requests (Seerr)': icons.plusCircle, 'People and sound': icons.people,
     Theme: icons.palette, 'Size and text': icons.textSize, Focus: icons.scope, 'Posters and badges': icons.picture,
-    'Starting up': icons.sparkles,
+    'Starting up': icons.sparkles, Sound: icons.audio,
   };
 
   // A category's sections: its rows split at each heading (rows before the
@@ -442,7 +446,7 @@ export function SettingsScreen() {
   // (the screen itself is the preview), or copy a preset in with "Start from".
   let pendingSize = UI_SIZES[pref('uiSize')] ? Number(pref('uiSize')) : 100; // Interface size, before OK
   let editRole = 'bg';
-  let copyFrom = 'velox';
+  let copyFrom = 'jflix';
   const HSB_STEP = { h: 10, s: 5, b: 2 };
   const HSB_MAX = { h: 360, s: 100, b: 100 };
   // The exact values being edited: re-deriving them from the rounded hex each
@@ -580,7 +584,7 @@ export function SettingsScreen() {
   }
   function pickPreviewRows() {
     const choices = previewChoices();
-    if (!choices.length) { showMenu({ title: 'Rows in the home bar', subtitle: 'Open Home once first, so Velox knows its rows.', items: [{ icon: icons.check, label: 'OK', run: () => {} }] }); return; }
+    if (!choices.length) { showMenu({ title: 'Rows in the home bar', subtitle: 'Open Home once first, so J-FLIX knows its rows.', items: [{ icon: icons.check, label: 'OK', run: () => {} }] }); return; }
     const items = choices.map(c => {
       const it = { label: c.title, on: c.on, stay: true, run: () => {
         if (!it.on && items.filter(x => x.on).length >= PREVIEW_MAX) return; // full
@@ -908,6 +912,31 @@ export function SettingsScreen() {
     return { label: 'Screensaver', value: m ? 'After ' + saverTime(m) : 'Off', run: () => move(1), adjust: move };
   }
 
+  let photoSectionList = null;
+  let photoSectionsAsked = false;
+  function photoLibLabel() {
+    const key = String(pref('screensaverPhotoLibrary') || '');
+    if (!key) return 'All photo libraries';
+    if (!photoSectionsAsked && session.server) {
+      photoSectionsAsked = true;
+      session.server.photoSections().then(list => { photoSectionList = list; if (el.isConnected) build(); }, () => { photoSectionList = []; });
+    }
+    const found = (photoSectionList || []).find(s => String(s.key) === key);
+    return found ? found.title : 'All photo libraries';
+  }
+  async function pickPhotoLib() {
+    if (!photoSectionList && session.server) {
+      try { photoSectionList = await session.server.photoSections(); }
+      catch (e) { error('photo sections for screensaver failed', e); photoSectionList = []; }
+    }
+    const list = photoSectionList || [];
+    const cur = String(pref('screensaverPhotoLibrary') || '');
+    const set = v => { setPref('screensaverPhotoLibrary', v); build(); };
+    const items = [{ label: 'All photo libraries', on: !cur, run: () => set('') }]
+      .concat(list.map(s => ({ label: s.title, on: String(s.key) === cur, run: () => set(String(s.key)) })));
+    showMenu({ title: 'Photo library', subtitle: list.length ? '' : 'No photo libraries found on this server.', items });
+  }
+
   // Up next: how long the countdown runs before the next episode plays, or off.
   // Passout protection: how long autoplay runs with no key press before asking.
   function stillWatchingRow() {
@@ -1210,7 +1239,7 @@ export function SettingsScreen() {
 
   function restart() {
     // Rebuild from scratch: app.js decides between login and home.
-    window.dispatchEvent(new Event('velox:restart'));
+    window.dispatchEvent(new Event('jflix:restart'));
   }
 
   build();

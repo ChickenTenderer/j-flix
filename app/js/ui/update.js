@@ -1,4 +1,4 @@
-// A newer Velox: our GitHub releases say what the latest version is and what's
+// A newer J-FLIX: our GitHub releases say what the latest version is and what's
 // new in it (its notes' "What's new"). Updating is Apps2Samsung's: an app
 // can't install packages, but TV-Store (Apps2Samsung on the TV) can, and opens
 // on an app's page when another app asks it to (data "app": its catalog name).
@@ -9,7 +9,7 @@ import * as router from '../router.js';
 import { pref } from '../util/prefs.js';
 import { log, warn } from '../util/log.js';
 
-const LATEST = 'https://api.github.com/repos/SuperDOS/velox/releases/latest';
+const LATEST = 'https://api.github.com/repos/ChickenTenderer/J-FLIX/releases/latest';
 const TV_STORE = 'A2STVStore.Store';
 const EVERY = 12 * 3600 * 1000; // between automatic looks
 
@@ -74,7 +74,7 @@ export function hasTvStore() {
 function openTvStore() {
   return new Promise((resolve, reject) => {
     try {
-      const data = [new tizen.ApplicationControlData('app', ['Velox'])];
+      const data = [new tizen.ApplicationControlData('app', ['J-FLIX'])];
       const ctl = new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/default', null, null, null, data);
       tizen.application.launchAppControl(ctl, TV_STORE, resolve, reject, null);
     } catch (e) { reject(e); }
@@ -86,16 +86,16 @@ export function showUpdate(info) {
   const store_ = hasTvStore();
   const el = h('div', 'menu-overlay', document.body);
   const box = h('div', 'update-box', el);
-  h('div', 'menu-title', box).textContent = 'Velox ' + info.version + ' is out';
+  h('div', 'menu-title', box).textContent = 'J-FLIX ' + info.version + ' is out';
   h('div', 'menu-sub', box).textContent = 'You have ' + VERSION + '. What\'s new:';
   const clip = h('div', 'update-clip', box);
   const notes = h('div', 'update-notes', clip);
   noteBlocks(info.notes || 'See the release on GitHub.', notes);
   h('div', 'update-how', box).textContent = store_
     ? 'TV-Store installs it over this copy; your sign-in and settings stay. It can take TV-Store a few hours to get a new version.'
-    : 'To update, install Velox again with Apps2Samsung on a phone or computer; your sign-in and settings stay. With TV-Store from Apps2Samsung on this TV, you can update right here.';
+    : 'To update, install J-FLIX again with Apps2Samsung on a phone or computer; your sign-in and settings stay. With TV-Store from Apps2Samsung on this TV, you can update right here.';
   const bar = h('div', 'update-buttons', box);
-  const buttons = (store_ ? [{ label: 'Update in TV-Store', run: () => openTvStore().then(() => log('TV-Store opened on Velox'), e => warn('TV-Store did not open', e && e.message)) }] : [])
+  const buttons = (store_ ? [{ label: 'Update in TV-Store', run: () => openTvStore().then(() => log('TV-Store opened on J-FLIX'), e => warn('TV-Store did not open', e && e.message)) }] : [])
     .concat([{ label: store_ ? 'Later' : 'OK', run: () => {} }]);
   buttons.forEach(b => { b.el = h('div', 'menu-row update-button', bar); b.el.textContent = b.label; });
   let focus = 0;

@@ -50,7 +50,9 @@ export function HomeScreen() {
   const top = h('header', 'topbar', el);
   const brand = h('div', 'brand', top);
   const brandText = h('div', 'brand-text', brand);
-  h('img', 'brand-wordmark', brandText).src = 'img/velox-logo.png';
+  const brandMark = h('div', 'brand-wordmark', brandText);
+  h('span', 'brand-j', brandMark).textContent = 'J';
+  brandMark.append('-FLIX');
   // The nav is a clip with a sliding track, so any number of libraries fits.
   const navEl = h('nav', 'nav', top);
   const navTrack = h('div', 'nav-track', navEl);
@@ -429,7 +431,7 @@ export function HomeScreen() {
       store.set('collectionSections:' + me, collectionSections.length ? collectionSections : undefined);
       buildNav(sections);
       // Settings → Home → Rows: this user's order and hidden rows.
-      // Velox's own rows (Settings → Home → Velox rows): Top 10 and Because
+      // J-FLIX's own rows (Settings → Home → J-FLIX rows): Top 10 and Because
       // you watched after Continue Watching and the pinned rows, the moods and
       // film series at the end. Made in the background; Home loads again then.
       const smart = smartRows(server, sections, () => { if (!dead) load(); });

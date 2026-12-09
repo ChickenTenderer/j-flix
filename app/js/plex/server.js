@@ -94,6 +94,11 @@ export class Server {
     return (mc.Directory || []).filter(d => d.type === 'movie' || d.type === 'show').map(d => Object.assign({}, d, { $srv: this.id }));
   }
 
+  async photoSections() {
+    const mc = await this.get('/library/sections', null, { maxAge: 300000 });
+    return (mc.Directory || []).filter(d => d.type === 'photo').map(d => Object.assign({}, d, { $srv: this.id }));
+  }
+
   // Home's rows. Continue Watching comes from /hubs/continueWatching: started
   // and next-up episodes in one list (the official app's), which honours
   // "Remove from Continue Watching". It replaces the older Continue Watching
@@ -180,7 +185,7 @@ export class Server {
     return request(this.uri + '/library/collections/' + id + '/items/' + ratingKey, { method: 'DELETE', token: this.token });
   }
 
-  // Collection groups (Velox's nested collections): the labels a library's
+  // Collection groups (J-FLIX's nested collections): the labels a library's
   // collections have, the collections with one, and putting one in a group
   // (its labels become just that one; null takes `old` off).
   async collectionLabels(sectionId) {

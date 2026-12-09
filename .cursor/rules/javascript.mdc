@@ -1,0 +1,27 @@
+---
+description: JavaScript style for the Velox app
+globs: app/js/**/*.js
+alwaysApply: false
+---
+
+# JavaScript
+
+ES modules. `const` / `let`. A file-level comment says what the module is for; comments above a block say why, in complete sentences. No JSDoc, no banner headers, no commented-out code.
+
+Build DOM with `h`, `setText`, `setTransform`, and `toggleClass` from `util/dom.js`. Skip a DOM write when the value did not change — that is what those helpers are for.
+
+```js
+// BAD
+img.src = server.uri + item.thumb;
+el.textContent = title;
+
+// GOOD
+load(img, server.image(item.thumb, w, h));
+setText(el, title);
+```
+
+Log with `log`, `warn`, and `error` from `util/log.js`. Catch failures that the user can hit; do not swallow them with an empty `catch`. A missing Tizen API is the exception: `try/catch` and continue, as `platform/tizen.js` does.
+
+Prefs go through `pref` / `setPref`. Do not read `localStorage` yourself. Server calls go through `plex/server.js` (`get`, `url`, `image`), not a new `fetch` wrapper.
+
+`onKey` returns `true` when the screen consumed the key and `false` when a parent should (Up at the top, Back when the screen is already at the start).

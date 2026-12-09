@@ -3,7 +3,7 @@ import * as store from './store.js';
 
 const DEFAULTS = {
   updateCheck: true,
-  serverDot: true,       // a shared server's colour dot on its titles' posters (ui/tile.js)     // Settings → About: look on GitHub for a newer Velox (ui/update.js)
+  serverDot: true,       // a shared server's colour dot on its titles' posters (ui/tile.js)     // Settings → About: look on GitHub for a newer J-FLIX (ui/update.js)
   skipBack: 10,          // seconds, the control left of play/pause
   skipForward: 30,       // seconds, the control right of it
   introSkip: 'button',   // intro markers: 'button' (Skip Intro), 'auto' or 'off' (older setting: autoSkipIntro)
@@ -13,14 +13,17 @@ const DEFAULTS = {
   homeShuffle: 'unwatched', // home Shuffle button: 'unwatched', 'all' or { shows: [{ key, title }] }
   quality: 'auto',       // streaming quality, see util/quality.js
   screensaver: 5,        // minutes without a key press (may be fractional); 0 = off
-  screensaverLogo: 'logo', // 'logo', 'dvd', 'backdrops', 'pipes', 'starfield', 'beziers' or 'scenes'
+  screensaverLogo: 'logo', // 'logo', 'dvd', 'backdrops', 'posters', 'photos', 'pipes', 'starfield', 'beziers' or 'scenes'
   screensaverScene: 'random', // scenes: 'random', 'aurora', 'nebula', 'plasma' (shown as Silk), 'fireflies', 'lava', 'waves', 'pool' or 'blackhole'
   nightSky: 'auto',        // Fireflies' stars: 'auto' (the time zone's), 'far', 'north', 'tropics' or 'south' (ui/nightsky.js)
-  screensaverText: true,  // backdrops: title and clock over the pictures
+  screensaverText: true,  // backdrops, posters and photos: title and clock over the pictures
+  screensaverLayout: 'single', // posters and photos: 'single' (featured) or 'collage' (multi-image wall)
+  screensaverPhotoLibrary: '', // photos: '' (all photo libraries) or a photo section key
   textSize: 'medium',    // overview text on Home and the detail pages: 'small', 'medium' or 'large'
+  uiSounds: 'quiet',     // synthesized UI navigation clicks: 'off', 'quiet', 'normal' or 'loud' (ui/sfx.js)
   themeMusic: true,      // a show's theme tune on its pages
-  startupAnimation: true, // Velox logo animation while the app starts
-  homeLogo: true,        // Velox logo at the left of the home top bar
+  startupAnimation: true, // J-FLIX logo animation while the app starts
+  homeLogo: true,        // J-FLIX logo at the left of the home top bar
   stillWatching: 2,      // hours of autoplay with no key press before asking "Still watching?"; 0 = never
   stillWatchingEpisodes: 0, // or after this many episodes autoplayed in a row with no key press; 0 = no limit
   shelvesInBar: 'fit',   // pinned collections and playlists in Home's top bar: 'fit' (as many as fit, the rest in the Pinned list) or 'list' (all in the list)
@@ -48,7 +51,7 @@ const DEFAULTS = {
   cinemaTrailers: 0,    // trailers before a movie played from the start (Plex's Cinema Trailers, with the server's pre-roll video): 0–5
   rewindSubs: true,     // player: with subtitles off, a rewind shows them until it's back where it was
   allowDelete: false,   // the admin's item menu: Delete…, files and all (nav.js)
-  smartRows: true,      // Home: Velox's own rows (plex/smartrows.js)
+  smartRows: true,      // Home: J-FLIX's own rows (plex/smartrows.js)
   airingRows: false,    // Home: Recently aired and Airing soon (plex/airing.js)
   libraryTabMovies: 'recommended', // the tab a movie library opens on (ui/libtabs.js): 'recommended', 'library', 'collections' or 'genres'
   libraryTabShows: 'recommended',  // ...and a TV library
@@ -89,7 +92,7 @@ const DEFAULTS = {
   recapButton: true,    // YouTube recaps (plex/recap.js): Recap… in a show's menu, Recap of the season before in a season's
   youtubeKey: '',       // YouTube Data API key for finding recaps; empty: asked for on first use
   recapSubs: true,      // recaps: YouTube's captions on (written ones first, else automatic)
-  recapSubLanguage: '', // ...in this language (ISO 639-2); '': Velox's preferred language. English if the video hasn't it
+  recapSubLanguage: '', // ...in this language (ISO 639-2); '': J-FLIX's preferred language. English if the video hasn't it
   introDb: false,         // fill in missing intro/recap/credits markers from IntroDB (sends the show's IMDb id there)
   chapterMarkers: 'missing', // intro/credits from chapter names: 'missing' (when Plex has none), 'always' or 'off'
   // Chapter names: "Opening" and "Ending" only as the whole name (not "Opening

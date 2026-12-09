@@ -198,7 +198,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
 
   // Each label on two or more of the library's collections, as a tile: the
   // first four posters 2×2 (ui/tile.js). Plex has no collections in
-  // collections; this is Velox's (labels set with Group… or in Plex Web).
+  // collections; this is J-FLIX's (labels set with Group… or in Plex Web).
   async function collectionGroups() {
     const server = srv;
     const labels = await server.collectionLabels(section.key).catch(() => []);
@@ -726,7 +726,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
           // Refetch just the focused page afterwards: watched badges change.
           const page = Math.floor(grid.index / PAGE);
           // In a collection, a removal changes the count: reload it all.
-          if (grid.current() && grid.current().type === 'collectionGroup') return true; // Velox's, not the server's: no menu
+          if (grid.current() && grid.current().type === 'collectionGroup') return true; // J-FLIX's, not the server's: no menu
           itemMenu(grid.current(), { collection, onChange: collection || collectionList ? reload : () => { pages.delete(page); loadPage(page); } });
           return true;
         }

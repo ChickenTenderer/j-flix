@@ -69,7 +69,7 @@ function fitWindow() {
 }
 
 let pickedUser = false; // Who's watching? was shown (or skipped) this launch
-let updateLooked = false; // a newer Velox looked for this launch
+let updateLooked = false; // a newer J-FLIX looked for this launch
 
 function start() {
   // A release build installed over a dev build must not inherit its LAN shortcut.
@@ -108,7 +108,7 @@ function start() {
     verify();
     // Servers shared with you, turned on in Settings → Server: their rows join Home when reached.
     if (anySharedOn() || session.shared.length) connectShared();
-    // Your Plex account's audio and subtitle language, for Velox's own subtitle and caption picks.
+    // Your Plex account's audio and subtitle language, for J-FLIX's own subtitle and caption picks.
     trackSettings().catch(() => {});
     openDeepLink();
     if (!updateLooked) { updateLooked = true; notifyUpdate(); }
@@ -146,7 +146,7 @@ export function boot() {
   applyBadgeStyle();
   applyTextSize();
   warmDiscover(); // plex.tv TLS takes seconds on the TV; open it early
-  // Dev builds, and a desktop browser (only ever used to develop Velox).
+  // Dev builds, and a desktop browser (only ever used to develop J-FLIX).
   if (DEV || !isTizen) window.__ss = { router, session, nav, showScreensaver, themeState, PlayerScreen, seerr, setPref,
     // tools/fakeserver.py as a server shared with you ('' takes it away).
     fakeShared: uri => {
@@ -188,7 +188,7 @@ export function boot() {
   router.setKeyGuard(wake);
   initScreensaver();
   initHud(() => (router.top() && router.top().name) || '');
-  window.addEventListener('velox:restart', start);
+  window.addEventListener('jflix:restart', start);
   // A home-bar tile chosen while the app is already running.
   window.addEventListener('appcontrol', () => {
     if (!session.token || !session.server) return;

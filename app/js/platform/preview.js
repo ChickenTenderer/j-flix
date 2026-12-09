@@ -6,7 +6,7 @@ import { log, warn } from '../util/log.js';
 import { pref } from '../util/prefs.js';
 import { DEV, DEV_HOST } from '../config.js';
 
-const SERVICE = 'VeloxApp01.preview';
+const SERVICE = 'JFlixApp01.preview';
 const TILES = 12;
 
 let last = null; // [server, hubs], so a Settings change can republish
@@ -63,11 +63,11 @@ export function publishPreview(server, hubs) {
   }));
   if (!sections.length) return;
   // What the service needs to fetch the same rows again by itself when the
-  // TV starts it (Velox focused in the home bar) with Velox closed: Plex's
-  // rows have a key; Velox's own rows don't and keep their last tiles.
+  // TV starts it (J-FLIX focused in the home bar) with J-FLIX closed: Plex's
+  // rows have a key; J-FLIX's own rows don't and keep their last tiles.
   const recipe = {
     uri: server.uri, token: server.token, poster, devLog: DEV && DEV_HOST ? 'http://' + DEV_HOST + '/log' : '',
-    sections: chosen(hubs).map(hub => ({ title: hub.title, key: hub.key && !/^shelf:|^velox\./.test(hub.hubIdentifier) ? hub.key : '', play: resumable(hub) })),
+    sections: chosen(hubs).map(hub => ({ title: hub.title, key: hub.key && !/^shelf:|^jflix\./.test(hub.hubIdentifier) ? hub.key : '', play: resumable(hub) })),
   };
   send(JSON.stringify({ sections }), sections, false, JSON.stringify(recipe));
 }

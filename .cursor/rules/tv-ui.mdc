@@ -1,0 +1,27 @@
+---
+description: TV UI, remote focus, and CSS performance
+globs: app/js/screens/**/*.js,app/js/ui/**/*.js,app/css/**/*.css
+alwaysApply: false
+---
+
+# TV UI
+
+Input is a remote. Focus is a `focus` class moved in `onKey`. Do not use hover, click, or pointer events as the way to operate a control. Do not add a control that cannot be reached with the arrows.
+
+Layout is 1920×1080, scaled by `util/screen.js`. Sizes in CSS are fixed pixels. Recycling a tile must not change layout.
+
+In `app/css/app.css`, motion is `transform` or `opacity` on an element that already has its own layer. Do not add `filter: blur`, `backdrop-filter`, or an animated `box-shadow`. A full-screen gradient is a GPU texture (`ui/backdrop.js`), not a CSS gradient.
+
+Posters and backdrops are resized by the server (`server.image`) and loaded through `ui/images.js` (`load`, `prefetch`). Do not point an `<img>` at the original file.
+
+Lists of actions use `showMenu`. A new screensaver style plugs into `ui/screensaver.js` and `SAVER_STYLES` in settings; it must stop on `visibilitychange` and on any key.
+
+```js
+// BAD — Up at the top of a library does nothing unless depth >= 3
+if (action !== 'up' || router.depth() < 3) return false;
+
+// GOOD — Up from the top always offers a way Home, including a library (depth 2)
+if (action !== 'up' || router.depth() < 2) return false;
+```
+
+UI sound, if added, uses a short buffer and stays silent while AVPlay is playing. Theme music (`ui/themeMusic.js`) is the pattern for fading out when the page goes away.

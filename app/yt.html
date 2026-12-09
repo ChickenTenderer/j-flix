@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <!--
-  Velox's YouTube player page (season recaps, js/ui/youtube.js). On the TV,
-  Velox runs from a local file and YouTube's embedded player won't play without
-  a website to name (error 153), so Velox's service serves this page on
-  127.0.0.1 (service/youtube.js) and Velox shows it. The page holds the player
-  and passes messages both ways, so Velox drives the player with YouTube's
+  J-FLIX's YouTube player page (season recaps, js/ui/youtube.js). On the TV,
+  J-FLIX runs from a local file and YouTube's embedded player won't play without
+  a website to name (error 153), so J-FLIX's service serves this page on
+  127.0.0.1 (service/youtube.js) and J-FLIX shows it. The page holds the player
+  and passes messages both ways, so J-FLIX drives the player with YouTube's
   postMessage API as if it held it itself.
   yt.html?v=<video id>[&mute=1][&cc=<two-letter language: captions on>]
 -->
@@ -12,11 +12,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>Velox · YouTube</title>
+<title>J-FLIX · YouTube</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   /* The whole screen: YouTube's captions sit at the player's bottom edge, so
-     the player can't be cropped. Velox covers YouTube's title bar and More
+     the player can't be cropped. J-FLIX covers YouTube's title bar and More
      videos itself while they show (js/ui/youtube.js). */
   iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 </style>

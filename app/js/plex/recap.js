@@ -70,13 +70,13 @@ function score(v, show, n) {
   return s;
 }
 
-// ISO 639-2 (Velox's languages) to the codes YouTube's captions use.
+// ISO 639-2 (J-FLIX's languages) to the codes YouTube's captions use.
 const TWO = { eng: 'en', swe: 'sv', nor: 'no', nob: 'no', dan: 'da', fin: 'fi', ger: 'de', deu: 'de', fre: 'fr', fra: 'fr', spa: 'es', ita: 'it', dut: 'nl', nld: 'nl', por: 'pt', pol: 'pl', jpn: 'ja', kor: 'ko', chi: 'zh', zho: 'zh', rus: 'ru', ara: 'ar', hin: 'hi', tur: 'tr', ice: 'is', isl: 'is' };
 const twoLetter = code => { const l = String(code || 'eng').toLowerCase(); return TWO[l] || (l.length === 2 ? l : 'en'); };
 const KEEP_CAPTIONS_MS = 30 * 86400000;
 
 // The caption track to ask YouTube for, as its language code (en-US…), or ''
-// for none: Settings → Title pages → Recaps → Subtitle language (Velox's own
+// for none: Settings → Title pages → Recaps → Subtitle language (J-FLIX's own
 // language unless set), else English; written before automatic in each.
 // English needs no lookup: YouTube picks its written English track over the
 // automatic one itself. Another language does: a video without it doesn't get

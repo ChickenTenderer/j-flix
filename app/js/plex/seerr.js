@@ -19,7 +19,7 @@ import { pref } from '../util/prefs.js';
 import { log, warn } from '../util/log.js';
 
 const DISCOVER = 'https://discover.provider.plex.tv';
-export const ROW_ID = 'velox.requests';
+export const ROW_ID = 'jflix.requests';
 
 // Tests (tools/tveval.sh) set __ss.muteTimeline: nothing is asked for then.
 const muted = () => !!(window.__ss && window.__ss.muteTimeline);
@@ -125,7 +125,7 @@ export async function signIn() {
   state.userName = (json && (json.displayName || json.plexUsername || json.username)) || null;
   state.admin = !!(json && (json.permissions & 2)); // ADMIN
   if (!apiKey()) {
-    state.problem = 'Seerr needs its API key here first: copy it from Seerr → Settings → General → API Key into Velox\'s Settings → Library → Requests → Seerr API key.';
+    state.problem = 'Seerr needs its API key here first: copy it from Seerr → Settings → General → API Key into J-FLIX\'s Settings → Library → Requests → Seerr API key.';
     throw new SeerrError(state.problem);
   }
   state.signedFor = session.token;

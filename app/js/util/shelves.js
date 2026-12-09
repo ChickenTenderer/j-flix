@@ -138,7 +138,7 @@ export function arrangeHubs(hubs, { keepHidden = false } = {}) {
   return shown.slice().sort((a, b) => rank.get(a) - rank.get(b));
 }
 
-// A hub with only the fields Home renders (Home's cache, Velox rows' cache).
+// A hub with only the fields Home renders (Home's cache, J-FLIX rows' cache).
 export function slimHub(hub) {
   // Keep the cache small: only fields the home screen renders.
   const keep = ['ratingKey', 'key', 'type', 'title', 'grandparentTitle', 'parentTitle', 'year', 'thumb', 'art',
