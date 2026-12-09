@@ -1,6 +1,8 @@
 // Remote input. Navigation keys are applied at most once per animation frame
 // (extra presses of the same key in one frame collapse), so holding a direction
 // can never queue up work and the UI stops the instant the key is released.
+// A press that comes after a quiet frame runs at once, so its sound (ui/sfx.js)
+// starts on the keypress rather than at the next frame.
 // While a key is held, <html> gets .fast which shortens transitions.
 import { actionFor } from './platform/tizen.js';
 
@@ -12,6 +14,7 @@ let pending = null;
 let scheduled = false;
 let fastTimer = 0;
 let lastNavAt = 0;
+let lastRun = 0; // when the last navigation key was applied
 let enterTimer = 0;
 let enterDown = false;
 // An arrow held down: since when (holdJump()).
@@ -30,12 +33,17 @@ function setFast(on) {
   if (root.classList.contains('fast') !== on) root.classList.toggle('fast', on);
 }
 
+function runPending() {
+  const action = pending;
+  pending = null;
+  lastRun = performance.now();
+  if (action && handler) handler(action);
+}
+
 function flush() {
   if (!scheduled) return;
   scheduled = false;
-  const action = pending;
-  pending = null;
-  if (action && handler) handler(action);
+  runPending();
 }
 
 document.addEventListener('keydown', e => {
@@ -61,6 +69,8 @@ document.addEventListener('keydown', e => {
       fastTimer = setTimeout(() => setFast(false), 220);
     }
     pending = action;
+    // No frame is pending and the last one was a while ago: apply it now.
+    if (!scheduled && now - lastRun >= 16) { runPending(); return; }
     if (!scheduled) {
       scheduled = true;
       requestAnimationFrame(flush);
