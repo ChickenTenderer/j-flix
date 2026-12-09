@@ -2,6 +2,7 @@
 // plane under the web layer) on the TV, <video> in a desktop browser.
 //
 // listener: { onTime(ms), onBuffering(bool), onEnd(), onError(msg), onSubtitle(text, durationMs) }
+import { setAvplayActive } from '../ui/sfx.js';
 
 function avplayBackend(container, listener) {
   const av = webapis.avplay;
@@ -21,6 +22,7 @@ function avplayBackend(container, listener) {
       silenced = false;
       av.open(url);
       opened = true;
+      setAvplayActive(true);
       api.lastAspect = aspect;
       api.setDisplay(display);
       if (uhd) {
@@ -108,6 +110,7 @@ function avplayBackend(container, listener) {
     close() {
       if (!opened) return;
       opened = false;
+      setAvplayActive(false);
       try { av.stop(); } catch (e) {}
       try { av.close(); } catch (e) {}
     },

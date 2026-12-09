@@ -27,17 +27,16 @@ export function init(container, onGlobalKey) {
     const top = stack[stack.length - 1];
     const silent = top && top.name === 'player';
     if (!silent) {
-      if (action === 'enter') playSfx('select');
+      if (NAV[action]) playSfx('move');
+      else if (action === 'enter') playSfx('select');
       else if (action === 'back') playSfx('back');
       else if (action === 'menu') playSfx('menu');
     }
     if (modal) {
       modal.onKey(action);
-      if (!silent && NAV[action]) playSfx('move');
       return;
     }
     const used = (top && top.onKey && top.onKey(action) === true) || (globalKey && globalKey(action) === true);
-    if (!silent && NAV[action]) playSfx(used ? 'move' : 'boundary');
     if (used) return;
     if (action === 'back') back();
   });
