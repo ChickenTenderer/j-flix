@@ -63,8 +63,8 @@ export function edition(item, media) {
   return known ? known[1] : '';
 }
 
-// Plex's rating with its country: "au/MA 15+" is shown as "MA 15+".
-const ratingLabel = cr => String(cr).replace(/^[a-z]{2}\//i, '');
+// Plex's rating with its country: "au/MA 15+" or "au/MA15+" is shown as "MA 15+".
+const ratingLabel = cr => String(cr).replace(/^[a-z]{2}\//i, '').replace(/^(MA|R|X)(15|18)\+$/i, '$1 $2+');
 
 // The line under a title: "2019 · PG-13 · 2h 4m" style. Pass score: false
 // where ratings() is drawn next to it, edition: false where it's a chip,

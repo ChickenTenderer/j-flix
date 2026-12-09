@@ -388,13 +388,13 @@ html.fast .row-track, html.fast .rows-track, html.fast .grid-track, html.fast .r
 .library.in-tools .ring { opacity: 0; }
 .lib-focus {
   position: absolute; top: 146px; left: 96px; width: 1180px; /* clear of the count at the right */
-  font: 500 26px var(--body); color: var(--cream);
+  font: 500 26px/32px var(--body); color: var(--cream);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .lib-focus { display: flex; align-items: baseline; }
 .lib-focus .lf-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lib-focus .lf-meta { flex-shrink: 0; margin-left: 26px; font: 500 22px var(--body); color: var(--dim); }
-.lib-hint { position: absolute; top: 150px; right: 96px; font: 500 22px var(--body); color: var(--dim); }
+.lib-focus .lf-meta { flex-shrink: 0; margin-left: 26px; font: 500 22px/32px var(--body); color: var(--dim); }
+.lib-hint { position: absolute; top: 147px; right: 96px; font: 500 22px/32px var(--body); color: var(--dim); }
 .lib-hint .lib-count { display: inline; margin: 0 28px 0 0; font: inherit; }
 .lib-tight .lib-tabs { margin-left: 16px; }
 .lib-tight .lib-tab { padding: 0 14px; margin-right: 0; }
