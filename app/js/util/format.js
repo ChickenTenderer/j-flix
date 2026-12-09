@@ -68,8 +68,8 @@ const ratingLabel = cr => String(cr).replace(/^[a-z]{2}\//i, '');
 
 // The line under a title: "2019 · PG-13 · 2h 4m" style. Pass score: false
 // where ratings() is drawn next to it, edition: false where it's a chip,
-// year: false where the year is left off (the library's focus line).
-export function metaLine(item, { score = true, edition: withEdition = true, year: withYear = true } = {}) {
+// year: false / seasons: false where they are left off (the library's focus line).
+export function metaLine(item, { score = true, edition: withEdition = true, year: withYear = true, seasons: withSeasons = true } = {}) {
   const parts = [];
   if (item.type === 'episode') {
     parts.push(episodeLabel(item));
@@ -80,8 +80,11 @@ export function metaLine(item, { score = true, edition: withEdition = true, year
   const ed = withEdition && item.type === 'movie' ? edition(item) : '';
   if (ed) parts.push(ed);
   if (item.contentRating) parts.push(ratingLabel(item.contentRating));
-  if (item.type === 'show' && item.childCount) parts.push(item.childCount + (item.childCount === 1 ? ' season' : ' seasons'));
-  else if (item.duration) parts.push(duration(item.duration));
+  if (item.type === 'show') {
+    if (withSeasons && item.childCount) parts.push(item.childCount + (item.childCount === 1 ? ' season' : ' seasons'));
+  } else if (item.duration) {
+    parts.push(duration(item.duration));
+  }
   if (score && item.audienceRating) parts.push('★ ' + Number(item.audienceRating).toFixed(1));
   return parts.join('  ·  ');
 }

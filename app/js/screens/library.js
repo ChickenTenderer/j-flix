@@ -149,7 +149,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       }
       lightRail();
       if (!item) { setFocusLine(focusInfo, ''); return; }
-      setFocusLine(focusInfo, item.title, item.type === 'collectionGroup' ? item.childCount + ' collections' : item.type === 'collection' ? (item.childCount || 0) + ' ' + (item.subtype === 'show' ? 'shows' : 'movies') : metaLine(item, { year: false }));
+      setFocusLine(focusInfo, item.title, item.type === 'collectionGroup' ? item.childCount + ' collections' : item.type === 'collection' ? (item.childCount || 0) + ' ' + (item.subtype === 'show' ? 'shows' : 'movies') : metaLine(item, { year: false, seasons: false }));
       ambience.set(item.UltraBlurColors);
     },
     onSelect: item => (item.type === 'collectionGroup' ? openCollectionGroup(section, { key: item.key, title: item.title })
