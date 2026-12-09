@@ -277,7 +277,10 @@ export function SettingsScreen() {
       tip({ label: 'Style', value: SAVER_STYLES[pref('screensaverLogo')] || 'J-FLIX logo', run: () => pickFrom('Style', 'screensaverLogo', SAVER_STYLES), adjust: moveSaverStyle }, 'What the screensaver shows.'),
       ...(/^(posters|photos)$/.test(pref('screensaverLogo')) ? [tip(cycleRow('Layout', 'screensaverLayout', SAVER_LAYOUTS), 'One featured picture at a time, or a wall of them.')] : []),
       ...(pref('screensaverLogo') === 'photos' ? [tip({ label: 'Photo library', value: photoLibLabel(), run: pickPhotoLib }, 'Which Plex photo library to show, or all of them.')] : []),
-      ...(/^(backdrops|posters|photos)$/.test(pref('screensaverLogo')) ? [tip(toggleRow('Title and clock', 'screensaverText'), 'The title and the time over the pictures.')] : []),
+      ...(/^(backdrops|posters|photos)$/.test(pref('screensaverLogo')) ? [
+        tip(toggleRow('Title and clock', 'screensaverText'), 'The title and the time over the pictures.'),
+        tip(toggleRow('Bottom gradient', 'screensaverGradient'), 'A dark fade along the bottom so the title and clock stay easy to read.'),
+      ] : []),
       ...(pref('screensaverLogo') === 'scenes' ? [{ label: 'Scene', value: SAVER_SCENES[pref('screensaverScene')] || 'Random', run: () => pickFrom('Scene', 'screensaverScene', SAVER_SCENES), adjust: moveSaverScene }] : []),
       ...(pref('screensaverLogo') === 'scenes' && /^(random|fireflies)$/.test(pref('screensaverScene'))
         ? [tip(cycleRow('Night sky', 'nightSky', nightSkies()), 'The stars over the Fireflies meadow, as they are tonight where you are: by the TV\'s time zone, or a part of the world.')] : []),

@@ -1087,7 +1087,7 @@ html.no-glow .whos-user.focus .whos-pic { box-shadow: 0 0 0 6px var(--accent); }
 .pi-k { flex: 0 0 170px; color: var(--dim); }
 .pi-v { flex: 1; min-width: 0; color: var(--cream); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Backdrops with Settings → Screensaver title and clock off: just the pictures. */
-.saver-bd.bare .saver-bd-cap, .saver-bd.bare .saver-bd-clock, .saver-bd.bare::after { display: none; }
+.saver-bd.bare .saver-bd-cap, .saver-bd.bare .saver-bd-clock, .saver-bd.bare::after, .saver-bd.no-grad::after { display: none; }
 
 /* Media flags on detail pages: 4K, HDR, Atmos, 5.1… */
 .detail-flags { margin-top: 14px; height: 34px; white-space: nowrap; }

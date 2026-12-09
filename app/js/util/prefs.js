@@ -17,6 +17,7 @@ const DEFAULTS = {
   screensaverScene: 'random', // scenes: 'random', 'aurora', 'nebula', 'plasma' (shown as Silk), 'fireflies', 'lava', 'waves', 'pool' or 'blackhole'
   nightSky: 'auto',        // Fireflies' stars: 'auto' (the time zone's), 'far', 'north', 'tropics' or 'south' (ui/nightsky.js)
   screensaverText: true,  // backdrops, posters and photos: title and clock over the pictures
+  screensaverGradient: true, // backdrops, posters and photos: dark gradient along the bottom
   screensaverLayout: 'single', // posters and photos: 'single' (featured) or 'collage' (multi-image wall)
   screensaverPhotoLibrary: '', // photos: '' (all photo libraries) or a photo section key
   textSize: 'medium',    // overview text on Home and the detail pages: 'small', 'medium' or 'large'

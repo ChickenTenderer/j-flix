@@ -369,7 +369,8 @@ async function startBackdrops(style) {
   bd.className = 'saver-bd'
     + (style !== 'backdrops' ? ' saver-' + style : '')
     + (collage ? ' saver-mode-collage' : style !== 'backdrops' ? ' saver-mode-single' : '')
-    + (!pref('screensaverText') ? ' bare' : '');
+    + (!pref('screensaverText') ? ' bare' : '')
+    + (!pref('screensaverGradient') ? ' no-grad' : '');
   bd.capLayers.forEach(c => { c.el.classList.remove('on'); c.titleEl.textContent = ''; c.sub.textContent = ''; });
   el.classList.remove('hidden');
   tickClock();
