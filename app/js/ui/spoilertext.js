@@ -10,6 +10,7 @@ const BLUR = 11; // px
 
 export function blurSummary(wrap, p, on) {
   toggleClass(wrap, 'spoiler', on);
+  if (wrap._blurRaf) { cancelAnimationFrame(wrap._blurRaf); wrap._blurRaf = 0; }
   let c = wrap._blur;
   if (!on) { if (c) c.style.display = 'none'; return; }
   if (!c) {
@@ -19,9 +20,11 @@ export function blurSummary(wrap, p, on) {
   }
   c.style.display = '';
   const draw = () => paint(c, p);
-  draw();
-  // Not laid out yet (a page still being built), or its font still loading.
-  if (!p.offsetWidth) requestAnimationFrame(draw);
+  // Defer layout reads and shadowBlur canvas rendering off the keypress frame.
+  wrap._blurRaf = requestAnimationFrame(() => {
+    wrap._blurRaf = 0;
+    draw();
+  });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
 }
 

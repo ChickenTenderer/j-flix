@@ -47,7 +47,7 @@
   --dim: rgba(var(--cream-rgb), 0.62);
   --faint: rgba(var(--cream-rgb), 0.10);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --step: 450ms; --step-ease: cubic-bezier(0.45, 0, 0.2, 1); /* Home's rows stepping (ui/stepinfo.js): eases in and out */
+  --step: 280ms; --step-ease: cubic-bezier(0.16, 1, 0.3, 1); /* Home's rows stepping (ui/stepinfo.js): pure ease-out */
   --display: 'PlexCircular', 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen-Sans, Ubuntu, Cantarell, 'Helvetica Neue', sans-serif;
   --body: 'Inter', 'SamsungOneUI', sans-serif;
 }
@@ -240,6 +240,8 @@ html.fast .home .row, html.fast .rows-hero .row, html.no-anim .home .row, html.n
   will-change: transform, opacity;
   transition: opacity 250ms ease;
 }
+.row.row-far { visibility: hidden; will-change: auto; }
+.row.row-far .row-track, .row.row-far .ring { will-change: auto; }
 .row:not(.active) { opacity: 0.5; }
 .row.above { opacity: 0; }
 .home .row.above, .rows-hero .row.above { opacity: 0.5; } /* they slide on up and off the top */
@@ -250,7 +252,7 @@ html.fast .home .row, html.fast .rows-hero .row, html.no-anim .home .row, html.n
 .row-clip { position: relative; width: var(--W); }
 .row-track {
   position: absolute; top: 12px; left: 96px;
-  will-change: transform; transition: transform 260ms var(--ease);
+  will-change: transform; transition: transform 180ms var(--step-ease);
 }
 
 .ring {
@@ -261,7 +263,7 @@ html.fast .home .row, html.fast .rows-hero .row, html.no-anim .home .row, html.n
   box-shadow: 0 0 36px var(--accent-glow);
   opacity: 0; pointer-events: none;
   will-change: transform, opacity;
-  transition: opacity 200ms ease, transform 220ms var(--ease);
+  transition: opacity 160ms ease, transform 180ms var(--step-ease);
 }
 .row.active .ring, .ring.on { opacity: 1; }
 html.no-glow .ring { box-shadow: none; } /* Settings → Border glow off */
@@ -416,10 +418,10 @@ html.fast .row-track, html.fast .rows-track, html.fast .grid-track, html.fast .r
 .grid { position: absolute; left: 48px; width: calc(var(--W) - 64px); overflow: hidden; } /* 40px of room for the ring's glow (grid.js PAD) */
 .grid-track {
   position: absolute; top: 52px; left: 48px;
-  will-change: transform; transition: transform 260ms var(--ease);
+  will-change: transform; transition: transform 180ms var(--step-ease);
 }
 .grid-row { position: absolute; top: 0; left: 0; will-change: transform; }
-.grid-track .ring-pos { position: absolute; top: 0; left: 0; will-change: transform; transition: transform 220ms var(--ease); }
+.grid-track .ring-pos { position: absolute; top: 0; left: 0; will-change: transform; transition: transform 180ms var(--step-ease); }
 .grid-track .ring { top: 0; } /* the grid positions its ring's holder itself */
 .tile-list .tile-frame { border-radius: 12px; }
 .tile-body { position: absolute; left: 128px; top: 14px; width: calc(var(--W) - 192px - 128px - 24px); }
@@ -1198,21 +1200,28 @@ html.focus-magnify .row-title { transform: translateY(-14px); } /* room for the 
 
 /* Pop (focus-magnify + focus-pop): only the focused poster grows, 10% with a thin accent
    border, in 80 ms; the neighbours keep their size and nothing dims. Only two posters
-   change per press, so it costs least of the styles. */
+   change per press, so it costs least of the styles. Border uses a compositor-only
+   pseudo-element (opacity) instead of an animated box-shadow. */
 html.focus-pop .tile-frame { will-change: auto; }
-html.focus-pop .tile-frame, html.focus-pop .tile-cap, html.focus-pop .tile-sub { transition: transform 80ms ease-out, box-shadow 80ms ease-out; }
+html.focus-pop .row.active .tile-frame, html.focus-pop .grid .tile-frame { will-change: transform; }
+html.focus-pop .tile-frame, html.focus-pop .tile-cap, html.focus-pop .tile-sub { transition: transform 80ms ease-out; }
+html.focus-pop .tile-frame::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 2;
+  border: 3px solid var(--accent); border-radius: inherit;
+  opacity: 0; pointer-events: none; transition: opacity 80ms ease-out;
+}
 html.focus-pop .row.active .tile.mag1 .tile-frame, html.focus-pop .row.active .tile.mag2 .tile-frame,
 html.focus-pop .grid .tile.mag1 .tile-frame, html.focus-pop .grid .tile.mag2 .tile-frame,
 html.focus-pop .row.active .tile.mag1 .tile-cap, html.focus-pop .row.active .tile.mag1 .tile-sub,
 html.focus-pop .row.active .tile.mag2 .tile-cap, html.focus-pop .row.active .tile.mag2 .tile-sub { transform: none; }
-html.focus-pop .row.active .tile.mag0 .tile-frame, html.focus-pop .grid:not(.grid-list) .tile.mag0 .tile-frame { box-shadow: 0 0 0 3px var(--accent); }
-html.focus-pop .row-person.active .tile.mag0 .tile-frame { box-shadow: 0 0 0 3px var(--accent); }
-html.focus-pop .season:not(.in-grid) .grid .tile.mag0 .tile-frame, html.focus-pop .library.in-tools .grid .tile.mag0 .tile-frame { box-shadow: none; }
+html.focus-pop .row.active .tile.mag0 .tile-frame::before, html.focus-pop .grid:not(.grid-list) .tile.mag0 .tile-frame::before { opacity: 1; }
+html.focus-pop .row-person.active .tile.mag0 .tile-frame::before { opacity: 1; }
+html.focus-pop .season:not(.in-grid) .grid .tile.mag0 .tile-frame::before, html.focus-pop .library.in-tools .grid .tile.mag0 .tile-frame::before { opacity: 0; }
 
 /* Settings → Appearance → Focus animation off: every style jumps (after the rules above, to win). */
 html.no-anim .tile-list, html.no-anim .tile-list::before,
 html.no-anim .row-track, html.no-anim .grid-track, html.no-anim .rows-track, html.no-anim .ring, html.no-anim .ring-pos,
-html.no-anim .tile-frame, html.no-anim .tile-frame::after, html.no-anim .tile-cap, html.no-anim .tile-sub { transition: none; }
+html.no-anim .tile-frame, html.no-anim .tile-frame::before, html.no-anim .tile-frame::after, html.no-anim .tile-cap, html.no-anim .tile-sub { transition: none; }
 
 /* Fix match (ui/fixmatch.js): candidates as posters, the focused one's details below. */
 .fm { position: absolute; top: 0; left: 0; width: var(--W); height: var(--H); z-index: 50; background: var(--bg); overflow: hidden; } /* a page wider than the screen makes the TV shrink everything to fit */

@@ -247,9 +247,9 @@ export function HomeScreen() {
   function onFocusItem(item) {
     if (zone === 'hero') return; // the carousel owns the hero
     clearTimeout(heroTimer);
-    // While a key is held, skip the text repaint until the user settles.
-    if (isFast()) heroTimer = setTimeout(() => showHero(item), 160);
-    else showHero(item);
+    // Defer hero text/logo/spoiler updates so the focus transition commits on
+    // frame 0 with no synchronous layout work blocking it.
+    heroTimer = setTimeout(() => showHero(item), isFast() ? 160 : 60);
   }
 
   function setFeatured(r) {
@@ -313,6 +313,7 @@ export function HomeScreen() {
     rows.forEach((r, i) => {
       r.setActive(zone === 'rows' && i === rowIndex);
       toggleClass(r.el, 'above', i < rowIndex);
+      toggleClass(r.el, 'row-far', Math.abs(i - rowIndex) > 2);
       setTransform(r.el, 'translateY(' + ((offsets[i] || 0) - (i < rowIndex ? DETAILS_H : 0)) + 'px)');
     });
     setTransform(track, 'translateY(' + (ROWS_TOP - (offsets[rowIndex] || 0)) + 'px)');

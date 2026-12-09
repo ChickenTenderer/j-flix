@@ -73,8 +73,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     if (!it) return;
     if (!withHero) { ambience.set(it.UltraBlurColors); return; }
     clearTimeout(heroTimer);
-    if (isFast()) heroTimer = setTimeout(() => showHero(it), 160);
-    else showHero(it);
+    heroTimer = setTimeout(() => showHero(it), isFast() ? 160 : 60);
   }
   const libTabs = tabSection ? LibTabs(h('header', 'lib-head', el), tabSection, tab) : null;
   const titleEl = libTabs ? null : h('h1', 'lib-title rows-title', el);
@@ -94,7 +93,10 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
   function render() {
     if (libTabs) libTabs.setActive(inTabs);
     if (art && inTabs) { art.stopTrailer(); heroItem = null; }
-    rows.forEach((r, i) => r.setActive(!inTabs && i === rowIndex));
+    rows.forEach((r, i) => {
+      r.setActive(!inTabs && i === rowIndex);
+      toggleClass(r.el, 'row-far', Math.abs(i - rowIndex) > 2);
+    });
     const row = rows[rowIndex];
     if (row && !inTabs) onFocusItem(row.current());
     if (withHero) rows.forEach((r, i) => { toggleClass(r.el, 'above', i < rowIndex); setTransform(r.el, i < rowIndex ? 'translateY(' + (-DETAILS_H) + 'px)' : ''); });

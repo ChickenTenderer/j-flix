@@ -9,7 +9,7 @@
 // old ones does the leaving while the real ones arrive.
 import { isFast } from '../input.js';
 
-const MS = 450; // as app.css --step
+const MS = 280; // as app.css --step
 let endsAt = 0;
 
 // How long until the step under way has landed (0: none): the new backdrop
@@ -28,19 +28,31 @@ export const DETAILS_H = 620;
 export function stepDetails(info, gone, from) {
   if (!info.parentNode || isFast() || document.documentElement.classList.contains('no-anim')) return;
   endsAt = Date.now() + MS;
+  if (info._stepRaf) { cancelAnimationFrame(info._stepRaf); info._stepRaf = 0; }
+  if (info._ghostTimer) { clearTimeout(info._ghostTimer); info._ghostTimer = 0; }
+  if (info._ghost && info._ghost.parentNode) info._ghost.parentNode.removeChild(info._ghost);
   const ghost = info.cloneNode(true);
   ghost.classList.add('info-ghost');
   info.parentNode.insertBefore(ghost, info);
-  requestAnimationFrame(() => {
-    ghost.style.transform = 'translateY(' + gone + 'px)';
-    ghost.style.opacity = '0';
-  });
-  setTimeout(() => { if (ghost.parentNode) ghost.parentNode.removeChild(ghost); }, MS + 80);
+  info._ghost = ghost;
   info.classList.remove('info-step');
   info.style.transform = 'translateY(' + from + 'px)';
   info.style.opacity = '0';
-  void info.offsetHeight;
-  info.classList.add('info-step');
-  info.style.transform = '';
-  info.style.opacity = '';
+  // Double-rAF lets the browser commit the starting transform without a
+  // synchronous reflow (offsetHeight) blocking the keypress frame.
+  info._stepRaf = requestAnimationFrame(() => {
+    info._stepRaf = requestAnimationFrame(() => {
+      info._stepRaf = 0;
+      ghost.style.transform = 'translateY(' + gone + 'px)';
+      ghost.style.opacity = '0';
+      info.classList.add('info-step');
+      info.style.transform = '';
+      info.style.opacity = '';
+    });
+  });
+  info._ghostTimer = setTimeout(() => {
+    info._ghostTimer = 0;
+    if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
+    if (info._ghost === ghost) info._ghost = null;
+  }, MS + 80);
 }
