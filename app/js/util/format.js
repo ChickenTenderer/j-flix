@@ -63,19 +63,23 @@ export function edition(item, media) {
   return known ? known[1] : '';
 }
 
+// Plex's rating with its country: "au/MA 15+" is shown as "MA 15+".
+const ratingLabel = cr => String(cr).replace(/^[a-z]{2}\//i, '');
+
 // The line under a title: "2019 · PG-13 · 2h 4m" style. Pass score: false
-// where ratings() is drawn next to it, edition: false where it's a chip.
-export function metaLine(item, { score = true, edition: withEdition = true } = {}) {
+// where ratings() is drawn next to it, edition: false where it's a chip,
+// year: false where the year is left off (the library's focus line).
+export function metaLine(item, { score = true, edition: withEdition = true, year: withYear = true } = {}) {
   const parts = [];
   if (item.type === 'episode') {
     parts.push(episodeLabel(item));
-    if (item.originallyAvailableAt) parts.push(item.originallyAvailableAt.slice(0, 4));
-  } else if (item.year) {
+    if (withYear && item.originallyAvailableAt) parts.push(item.originallyAvailableAt.slice(0, 4));
+  } else if (withYear && item.year) {
     parts.push(item.year);
   }
   const ed = withEdition && item.type === 'movie' ? edition(item) : '';
   if (ed) parts.push(ed);
-  if (item.contentRating) parts.push(item.contentRating);
+  if (item.contentRating) parts.push(ratingLabel(item.contentRating));
   if (item.type === 'show' && item.childCount) parts.push(item.childCount + (item.childCount === 1 ? ' season' : ' seasons'));
   else if (item.duration) parts.push(duration(item.duration));
   if (score && item.audienceRating) parts.push('★ ' + Number(item.audienceRating).toFixed(1));

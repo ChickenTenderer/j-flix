@@ -86,6 +86,11 @@ function subFor(item, kind) {
       : episodeLabel(item) + '  ' + episodeTitle(item);
   }
   if (item.type === 'season') return item.leafCount ? item.leafCount + ' episodes' : '';
+  // A show: its seasons, or its episodes when it has just the one season.
+  if (item.type === 'show') {
+    if (item.childCount === 1 && item.leafCount) return item.leafCount + (item.leafCount === 1 ? ' episode' : ' episodes');
+    return item.childCount ? item.childCount + (item.childCount === 1 ? ' season' : ' seasons') : '';
+  }
   return item.year || '';
 }
 
