@@ -118,7 +118,7 @@ ok "Developer Mode is on and points at this computer"
 
 # --- 3. Signing certificate -----------------------------------------------------
 bold "3/4  Signing certificate"
-PROFILE="$(get_env TIZEN_SIGN_PROFILE)"; PROFILE="${PROFILE:-velox}"
+PROFILE="$(get_env TIZEN_SIGN_PROFILE)"; PROFILE="${PROFILE:-jflix}"
 set_env TIZEN_SIGN_PROFILE "$PROFILE"
 if "$TIZEN" security-profiles list 2>/dev/null | grep -q "^$PROFILE "; then
   ok "profile '$PROFILE' already exists"

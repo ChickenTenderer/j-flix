@@ -86,7 +86,7 @@ TARGET="$TV_IP:${TV_SDB_PORT:-26101}"
 APP_ID=$(sed -n 's/.*tizen:application id="\([^"]*\)".*/\1/p' "$ROOT/app/config.xml")
 
 rm -f "$ROOT"/build/*.wgt
-"$TIZEN" package -t wgt -s "${TIZEN_SIGN_PROFILE:-velox}" -o "$ROOT/build" -- "$OUT" >/dev/null
+"$TIZEN" package -t wgt -s "${TIZEN_SIGN_PROFILE:-jflix}" -o "$ROOT/build" -- "$OUT" >/dev/null
 # The package is named after the app ("j-flix.wgt"); the installer chokes on spaces.
 WGT="$ROOT/build/j-flix.wgt"
 mv "$(ls "$ROOT"/build/*.wgt | head -1)" "$WGT"
