@@ -64,7 +64,8 @@ export class Trailer {
     const key = rk && (server && server !== session.server ? server.id + '/' : '') + rk;
     if (key && key === this.key) return; // the same title (or its show): keep it going
     this.stop();
-    if (!key || !pref('homeTrailers') || saverUp || document.hidden || midShow(item)) return;
+    const trailerMode = pref('homeTrailers');
+    if (!key || !trailerMode || trailerMode === 'off' || saverUp || document.hidden || midShow(item)) return;
     this.key = key;
     const token = this.token;
     const fail = e => warn('home trailer failed', e && e.message);
@@ -117,7 +118,7 @@ export class Trailer {
     };
     fit();
     v.onloadedmetadata = fit;
-    v.muted = true;
+    v.muted = pref('homeTrailers') !== 'on';
     v.playsInline = true;
     // The TV says "playing" while the first frame still stands a second or
     // two; it plays hidden under the backdrop until its clock has really run

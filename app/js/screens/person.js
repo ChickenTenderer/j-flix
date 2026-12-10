@@ -36,9 +36,10 @@ export function PersonScreen(person) {
   const text = h('div', 'person-text', body);
   const nameEl = h('h1', 'person-name', text);
   nameEl.textContent = person.title;
-  const meta = h('div', 'person-meta', text);
-  const summary = h('p', 'person-summary', text);
-  const moreBtn = h('div', 'btn btn-sm person-more hidden', text);
+  const bio = h('div', 'person-bio', text);
+  const meta = h('div', 'person-meta', bio);
+  const summary = h('p', 'person-summary', bio);
+  const moreBtn = h('div', 'btn btn-sm person-more hidden', bio);
   moreBtn.innerHTML = icons.info;
   h('span', '', moreBtn).textContent = 'More';
   // Full bio when the one on the page is clipped (same overlay as detail pages).
@@ -117,31 +118,45 @@ export function PersonScreen(person) {
     setTransform(body, 'translateY(' + (row ? -row.top : 0) + 'px)');
   }
 
+  // Bio, dates and birthplace, filled in as soon as Discover answers.
+  function showInfo(info) {
+    if (!info) return;
+    if (info.thumb && info.thumb !== person.thumb) setPhoto(info.thumb);
+    const bits = [];
+    if (info.bornAt) bits.push('Born ' + longDate(info.bornAt) + (info.diedAt ? '' : ' (age ' + age(info.bornAt) + ')'));
+    if (info.diedAt) bits.push('Died ' + longDate(info.diedAt) + (info.diedAt ? ' (age ' + age(info.bornAt || info.diedAt, info.diedAt) + ')' : ''));
+    if (info.birthPlace) bits.push(info.birthPlace);
+    setText(meta, bits.join('  ·  '));
+    setText(summary, info.summary || '');
+    setText(moreText, info.summary || '');
+    toggleClass(moreBtn, 'hidden', summary.scrollHeight <= summary.clientHeight + 2);
+    toggleClass(bio, 'ready', true);
+  }
+
+  // Each part paints as soon as it is ready. The bio is one small call; the
+  // library is local to this server, so its row usually lands first; the
+  // filmography waits for the credits and the library, since the library says
+  // which titles are already here.
   async function load() {
+    const libraryP = libraryItems();
+    const creditsP = person.tagKey ? fetchCredits(person.tagKey).catch(e => { error('person credits failed', e); return []; }) : Promise.resolve([]);
+    const infoP = person.tagKey ? fetchPerson(person.tagKey).catch(e => { error('person info failed', e); return null; }) : Promise.resolve(null);
+    infoP.then(info => { if (alive) showInfo(info); });
     try {
-      const [info, groups, local] = await Promise.all([
-        person.tagKey ? fetchPerson(person.tagKey).catch(e => { error('person info failed', e); return null; }) : null,
-        person.tagKey ? fetchCredits(person.tagKey).catch(e => { error('person credits failed', e); return []; }) : [],
-        libraryItems(),
-      ]);
+      const local = await libraryP;
       if (!alive) return;
-      if (info) {
-        if (info.thumb && info.thumb !== person.thumb) setPhoto(info.thumb);
-        const bits = [];
-        if (info.bornAt) bits.push('Born ' + longDate(info.bornAt) + (info.diedAt ? '' : ' (age ' + age(info.bornAt) + ')'));
-        if (info.diedAt) bits.push('Died ' + longDate(info.diedAt) + ' (age ' + age(info.bornAt || info.diedAt, info.diedAt) + ')');
-        if (info.birthPlace) bits.push(info.birthPlace);
-        setText(meta, bits.join('  ·  '));
-        setText(summary, info.summary || '');
-        setText(moreText, info.summary || '');
-        toggleClass(moreBtn, 'hidden', summary.scrollHeight <= summary.clientHeight + 2);
-      }
       addRow('In your library', local);
+      const groups = await creditsP;
+      if (!alive) return;
       addRow('Filmography', filmography(groups, local));
-      if (!rows.length) setText(summary, summary.textContent || 'Nothing found for ' + person.title + '.');
+      // Let the bio land first, so the empty-page message below sees its text.
+      await infoP;
+      if (!alive) return;
+      if (!rows.length) { setText(summary, summary.textContent || 'Nothing found for ' + person.title + '.'); toggleClass(bio, 'ready', true); }
     } catch (e) {
       error('person load failed', e);
       setText(summary, 'Couldn\'t load ' + person.title + '.');
+      toggleClass(bio, 'ready', true);
     }
   }
   load();

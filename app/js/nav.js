@@ -343,14 +343,14 @@ export async function shuffle({ sections = [], collection = null, total = 0, unw
       picks = pages.map(p => p.items[0]).filter(Boolean);
     } else {
       const lists = await Promise.all(sections.map(s =>
-        server.items(s.key, 0, SHUFFLE_SIZE, { sort: 'random', type: 1, unwatched })));
+        server.items(s.key, 0, SHUFFLE_SIZE, { sort: 'random', type: s.type === 'show' ? 4 : 1, unwatched })));
       picks = shuffled([].concat.apply([], lists.map(l => l.items))).slice(0, SHUFFLE_SIZE);
     }
   } catch (e) {
     error('shuffle failed', e);
     return;
   }
-  picks = picks.filter(m => m.type === 'movie' && !(unwatched && m.viewCount));
+  picks = picks.filter(m => (m.type === 'movie' || m.type === 'episode') && !(unwatched && m.viewCount));
   if (picks.length) playItem(picks[0], { offset: 0, queue: picks.slice(1) });
 }
 
@@ -437,21 +437,16 @@ export async function playEpisodes(item, { random = false } = {}) {
   if (eps.length) playItem(eps[0], { offset: 0, queue: eps.slice(1) });
 }
 
-// The home Shuffle button: unwatched movies (default), all movies, or random
-// episodes mixed from the shows picked in Settings.
-export async function homeShuffle(movieSections) {
-  const shows = shuffleShows();
-  if (!shows.length) { shuffle({ sections: movieSections, unwatched: pref('homeShuffle') !== 'all' }); return; }
-  let eps = [];
-  try {
-    const lists = await Promise.all(shows.map(s => session.server.allLeaves(s.key).catch(() => [])));
-    // Specials left out, as in Play all (unless a show has nothing else).
-    const regular = list => (list.some(e => e.parentIndex !== 0) ? list.filter(e => e.parentIndex !== 0) : list);
-    eps = shuffled([].concat.apply([], lists.map(regular)).filter(e => e.type === 'episode')).slice(0, 300);
-  } catch (e) {
-    error('shuffle shows failed', e);
-  }
-  if (eps.length) playItem(eps[0], { offset: 0, queue: eps.slice(1) });
+// The home Shuffle button: unwatched/all movies, unwatched/all TV shows, or anything.
+export async function homeShuffle(sections) {
+  const mode = pref('homeShuffle');
+  const movies = sections.filter(s => s.type === 'movie');
+  const shows = sections.filter(s => s.type === 'show');
+  if (mode === 'all') { shuffle({ sections: movies, unwatched: false }); return; }
+  if (mode === 'unwatchedShows') { shuffle({ sections: shows, unwatched: true }); return; }
+  if (mode === 'allShows') { shuffle({ sections: shows, unwatched: false }); return; }
+  if (mode === 'anything') { shuffle({ sections: movies.concat(shows), unwatched: false }); return; }
+  shuffle({ sections: movies, unwatched: true });
 }
 
 // --- Playlists and shelves -------------------------------------------------

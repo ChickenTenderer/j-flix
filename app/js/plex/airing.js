@@ -27,19 +27,23 @@ let building = false;
 const who = () => (session.user && session.user.uuid) || '';
 const ours = (cached, server) => !!cached && cached.server === server.id && cached.user === who();
 
+const enabled = id => (id === AIRING.aired && pref('airingAired')) || (id === AIRING.soon && pref('airingSoon'));
+
 // The rows as last made, making them again when old; onReady when new ones are in.
 export function airingRows(server, sections, onReady) {
-  if (!pref('airingRows')) return [];
+  if (!pref('airingAired') && !pref('airingSoon')) return [];
   const cached = store.get('airingRows', null);
   const mine = ours(cached, server) ? cached : null;
   if (!mine || Date.now() - mine.at > KEEP_MS) build(server, sections, onReady);
-  return mine ? mine.hubs : [];
+  return mine ? mine.hubs.filter(hb => enabled(hb.hubIdentifier)) : [];
 }
 
 // Every row this server could have, for Settings → Home → Rows.
 export function airingRowList(server) {
   const cached = store.get('airingRows', null);
-  return ours(cached, server) ? cached.hubs.map(hb => ({ hubIdentifier: hb.hubIdentifier, title: hb.title })) : [];
+  return ours(cached, server)
+    ? cached.hubs.filter(hb => enabled(hb.hubIdentifier)).map(hb => ({ hubIdentifier: hb.hubIdentifier, title: hb.title }))
+    : [];
 }
 
 // --- Dates -----------------------------------------------------------------

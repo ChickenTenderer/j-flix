@@ -12,7 +12,20 @@ import { log, error } from '../util/log.js';
 import { session } from '../session.js';
 
 export const SMART = { top: 'jflix.top10', because: 'jflix.because', series: 'jflix.series', mood: 'jflix.mood.' };
+export const SMART_KINDS = { top: 'Top 10 this week', because: 'Because you watched', mood: 'Moods', series: 'Film series' };
 export const isSmart = id => String(id).indexOf('jflix.') === 0;
+function kindOf(id) {
+  if (id === SMART.top) return 'top';
+  if (id === SMART.because) return 'because';
+  if (id === SMART.series) return 'series';
+  if (String(id).indexOf(SMART.mood) === 0) return 'mood';
+  return '';
+}
+export function smartRowEnabled(kind) {
+  if (!pref('smartRows')) return false;
+  const hidden = pref('smartRowsHidden') || [];
+  return !hidden.includes(kind);
+}
 // Where they go on Home: these two after Continue Watching and the pinned
 // rows, the rest at the end.
 export const EARLY = [SMART.top, SMART.because];
@@ -27,13 +40,15 @@ export function smartRows(server, sections, onReady) {
   const cached = store.get('smartRows', null);
   const mine = ours(cached, server) ? cached : null;
   if (!mine || Date.now() - mine.at > KEEP_MS) build(server, sections, onReady);
-  return mine ? mine.hubs : [];
+  return mine ? mine.hubs.filter(hb => smartRowEnabled(kindOf(hb.hubIdentifier))) : [];
 }
 
 // Every row this server could have, for Settings → Home → Rows.
 export function smartRowList(server) {
   const cached = store.get('smartRows', null);
-  return ours(cached, server) ? cached.hubs.map(hb => ({ hubIdentifier: hb.hubIdentifier, title: hb.title })) : [];
+  return ours(cached, server)
+    ? cached.hubs.filter(hb => smartRowEnabled(kindOf(hb.hubIdentifier))).map(hb => ({ hubIdentifier: hb.hubIdentifier, title: hb.title }))
+    : [];
 }
 
 // Made for this server and this user (a kid's account mustn't get rows made

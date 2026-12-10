@@ -5,6 +5,7 @@ import * as store from '../util/store.js';
 import { setAmbienceTheme } from './backdrop.js';
 
 const ACCENTS = [
+  ['Amber', '#E5A00D'],
   ['Burnt orange', '#D95F0E'],
   ['Coral', '#FF4C42'],
   ['Blue', '#3D8BFD'],
@@ -12,13 +13,12 @@ const ACCENTS = [
   ['Purple', '#9B6BFF'],
   ['Pink', '#FF5FA2'],
   ['White', '#F2F2F2'],
-  ['Amber', '#E5A00D'],
 ];
 
 // accent: picking the preset also picks this accent. ambient: whether the
 // background follows the artwork (OLED keeps true black).
 export const THEMES = {
-  jflix: { name: 'J-FLIX', bg: '#0B0D12', surface: '#181B23', text: '#FFF7E6', accent: '#D95F0E', ambient: true },
+  jflix: { name: 'J-FLIX', bg: '#0B0D12', surface: '#181B23', text: '#FFF7E6', accent: '#E5A00D', ambient: true },
   dark: { name: 'Dark', bg: '#121212', surface: '#1E1E1E', text: '#EDEDED', accent: '#F2F2F2', ambient: true },
   oled: { name: 'OLED', bg: '#000000', surface: '#1E1E1E', text: '#EDEDED', accent: '#F2F2F2', ambient: false },
   ember: { name: 'Ember', bg: '#130B07', surface: '#261812', text: '#FFEDE0', accent: '#FF7A3D', ambient: true },

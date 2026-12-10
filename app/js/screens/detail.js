@@ -181,7 +181,11 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       loadDetails(item).then(() => { if (alive && item === was) { renderAdvisory(); renderButtons(); } });
     }
     const a = pref('showAdvisory') && d && d.advisory;
-    setText(advisoryEl, a ? 'Common Sense Media' + (a.age ? ': age ' + a.age + '+' : '') + (a.line ? '   ·   ' + a.line : '') : '');
+    advisoryEl.innerHTML = '';
+    if (!a) return;
+    if (a.age) h('span', 'advisory-age', advisoryEl).textContent = a.age + '+';
+    if (a.line) h('span', 'advisory-line', advisoryEl).textContent = a.line;
+    else if (!a.age) h('span', 'advisory-line', advisoryEl).textContent = 'Common Sense Media';
   }
 
   // Settings → Appearance → Reviews (plex/discover.js).

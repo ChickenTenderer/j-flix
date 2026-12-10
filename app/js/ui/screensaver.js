@@ -147,7 +147,8 @@ function stop() {
 // --- Backdrops, posters and photos: a slow slideshow or a cross-fading wall
 // of tiles, with the title (or file name) and the time.
 
-const SLIDE_MS = 12000;
+const SLIDE_MS = 20000; // as the backdrop's zoom (app.css saver-kb); includes 3s before the caption fades in
+const CAPTION_DELAY_MS = 3000;
 const COLLAGE_MS = 6000;
 const COLLAGE_COUNT = 12;
 let bd = null;
@@ -155,6 +156,7 @@ let slides = [];
 let slidesKey = ''; // style + server id (+ photo library) the slides came from
 let slideIndex = 0;
 let slideTimer = 0;
+let capTimer = 0;
 let saverGen = 0;
 let tileSeq = 0;
 
@@ -274,6 +276,16 @@ function setCaption(next, cap) {
   bd.capLayers[1 - next].el.classList.remove('on');
 }
 
+// Clear the previous name right away, then reveal the new one after 3s.
+function scheduleCaption(next, cap, gen) {
+  clearTimeout(capTimer);
+  bd.capLayers.forEach(c => c.el.classList.remove('on'));
+  capTimer = setTimeout(() => {
+    capTimer = 0;
+    if (running && gen === saverGen) setCaption(next, cap);
+  }, CAPTION_DELAY_MS);
+}
+
 function showSlide(style, gen) {
   const server = session.server;
   if (!running || gen !== saverGen || !slides.length || !server || slidesKey !== sourceKey(style, server)) return;
@@ -289,7 +301,7 @@ function showSlide(style, gen) {
       back.classList.add('kb', 'on');
       bd.layers[bd.front].classList.remove('on');
       bd.front = next;
-      setCaption(next, cap);
+      scheduleCaption(next, cap, gen);
     };
     back.src = server.image(it.art, 1920, 1080);
     return;
@@ -310,7 +322,7 @@ function showSlide(style, gen) {
     fg.classList.add('on');
     bd.fgLayers[bd.front].classList.remove('on');
     bd.front = next;
-    setCaption(next, cap);
+    scheduleCaption(next, cap, gen);
   };
   back.src = server.image(bgPath, 640, 360, { blur: 40 });
   fg.src = fgSrc;
@@ -400,6 +412,8 @@ async function startBackdrops(style) {
 
 function stopBackdrops() {
   clearInterval(slideTimer);
+  clearTimeout(capTimer);
+  capTimer = 0;
   if (bd) {
     bd.style.display = 'none';
     bd.layers.forEach(i => { i.onload = null; i.classList.remove('on', 'kb'); });

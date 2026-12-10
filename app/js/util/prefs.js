@@ -10,10 +10,10 @@ const DEFAULTS = {
   credits: 'button',     // credits markers: 'button' (Skip Credits), 'auto' (skip by itself) or 'off' (ignore them; the server's credits detection is often off)
   recapSkip: 'button',   // "previously on" markers, same choices as introSkip
   adSkip: 'button',      // commercial markers (DVR recordings), same choices
-  homeShuffle: 'unwatched', // home Shuffle button: 'unwatched', 'all' or { shows: [{ key, title }] }
+  homeShuffle: 'unwatched', // home Shuffle button: 'unwatched', 'all', 'unwatchedShows', 'allShows' or 'anything'
   quality: 'auto',       // streaming quality, see util/quality.js
   screensaver: 5,        // minutes without a key press (may be fractional); 0 = off
-  screensaverLogo: 'logo', // 'logo', 'dvd', 'backdrops', 'posters', 'photos', 'pipes', 'starfield', 'beziers' or 'scenes'
+  screensaverLogo: 'backdrops', // 'logo', 'dvd', 'backdrops', 'posters', 'photos', 'pipes', 'starfield', 'beziers' or 'scenes'
   screensaverScene: 'random', // scenes: 'random', 'aurora', 'nebula', 'plasma' (shown as Silk), 'fireflies', 'lava', 'waves', 'pool' or 'blackhole'
   nightSky: 'auto',        // Fireflies' stars: 'auto' (the time zone's), 'far', 'north', 'tropics' or 'south' (ui/nightsky.js)
   screensaverText: true,  // backdrops, posters and photos: title and clock over the pictures
@@ -21,7 +21,7 @@ const DEFAULTS = {
   screensaverLayout: 'single', // posters and photos: 'single' (featured) or 'collage' (multi-image wall)
   screensaverPhotoLibrary: '', // photos: '' (all photo libraries) or a photo section key
   textSize: 'medium',    // overview text on Home and the detail pages: 'small', 'medium' or 'large'
-  uiSounds: 'quiet',     // synthesized UI navigation clicks: 'off', 'quiet', 'normal' or 'loud' (ui/sfx.js)
+  uiSounds: 'normal',    // synthesized UI navigation clicks: 'off', 'quiet', 'normal' or 'loud' (ui/sfx.js)
   themeMusic: true,      // a show's theme tune on its pages
   startupAnimation: true, // J-FLIX logo animation while the app starts
   homeLogo: true,        // J-FLIX logo at the left of the home top bar
@@ -36,11 +36,11 @@ const DEFAULTS = {
   badgeStyle: 'box',     // watched / unwatched-count badge: 'box' (Plex's corner box) or 'pill'
   previewTiles: 'wide',  // home-bar tiles: 'wide' (16:9 art) or 'poster' (2:3)
   previewRows: undefined, // home-bar rows: Home's row ids (platform/preview.js); unset: Continue Watching and recently added films and shows
-  homeTrailers: false,   // Home and Recommended: the focused film's or show's trailer plays muted over its backdrop (ui/trailer.js)
+  homeTrailers: 'off',   // Home and Recommended: 'on', 'muted' or 'off' (ui/trailer.js)
   heroCarousel: true,    // Home: the hero rotates through featured items until you move into the rows
   carouselSource: 'mixed', // what it shows: ui/carousel.js CAROUSEL_SOURCES
-  carouselMinScore: 0,   // ...only titles the audience rated this high (out of 10; 0 any)
-  carouselReleased: '',  // ...only titles released within: '', '-90d', '-180d', '-1y' or '-2y' (ui/carousel.js RELEASED)
+  carouselMinScore: 7,   // ...only titles the audience rated this high (out of 10; 0 any)
+  carouselReleased: '-180d', // ...only titles released within: '', '-90d', '-180d', '-1y' or '-2y' (ui/carousel.js RELEASED)
   episodeAction: 'page', // OK on an episode tile (outside Continue Watching): 'page' opens it, 'play' plays
   startupSection: 'home', // 'home' or a library section key to open at launch
   libraryView: 'grid',   // libraries: 'grid' or 'list' (each library can override with its toolbar button)
@@ -53,7 +53,10 @@ const DEFAULTS = {
   rewindSubs: true,     // player: with subtitles off, a rewind shows them until it's back where it was
   allowDelete: false,   // the admin's item menu: Delete…, files and all (nav.js)
   smartRows: true,      // Home: J-FLIX's own rows (plex/smartrows.js)
+  smartRowsHidden: [],  // J-FLIX row kinds hidden on Home: 'top', 'because', 'mood', 'series'
   airingRows: false,    // Home: Recently aired and Airing soon (plex/airing.js)
+  airingAired: false,   // Home: Recently aired row (plex/airing.js)
+  airingSoon: false,    // Home: Airing soon row (plex/airing.js)
   libraryTabMovies: 'recommended', // the tab a movie library opens on (ui/libtabs.js): 'recommended', 'library', 'collections' or 'genres'
   libraryTabShows: 'recommended',  // ...and a TV library
   originalTitle: 'original', // title pages: a title's name in its own language, when it differs: 'off', 'original' (as written), 'latin' (plex/latin.js) or 'both'
@@ -71,8 +74,10 @@ const DEFAULTS = {
   scrollTitles: true,    // a cut-off title (focused tile, menu title) scrolls round in a loop (ui/focusfx.js); off: it ends in "…"
   focusGlow: true,       // the soft glow around the focus border
   ratingLogos: 'colour', // rating source logos: 'colour' or 'mono' (one colour)
+  ratingOrder: ['rt', 'imdb', 'tmdb', 'oscars'],
+  ratingHidden: [],
   showOscars: true,
-  reviews: 'both',       // title pages' Ratings & Reviews row: 'both' (Plex users and Rotten Tomatoes critics), 'users', 'critics' or 'off'
+  reviews: 'critics',    // title pages' Ratings & Reviews row: 'both' (Plex users and Rotten Tomatoes critics), 'users', 'critics' or 'off'
   showAdvisory: true,    // Common Sense Media's age and one line on detail pages (from plex.tv)      // a film's Oscars next to its ratings (from plex.tv)
   clockOnDetails: true,  // the clock on detail and season pages too (off: Home only)
   pickUserAtStart: false, // Plex Home: "Who's watching?" when the app starts (off: the last user)
@@ -88,7 +93,7 @@ const DEFAULTS = {
   osdSummary: 'off',     // the player's controls: the summary under the title: 'off', 'paused' (only while paused) or 'always'
   osdArt: 'off',         // ...and beside it the poster ('poster'), or the title's logo in place of its name ('logo')
   streamTags: false,     // the player's controls tag what plays (4K · HEVC · Dolby Vision, EAC3 5.1), and what Plex converts
-  castOnPause: false,    // ...and while paused, who's starring (▲ focuses a face, OK opens their page)
+  castOnPause: true,     // ...and while paused, who's starring (▲ focuses a face, OK opens their page)
   displayMode: 'fit',    // video: 'fit' (whole picture, black bars) or 'stretch' (fills the screen)
   recapButton: true,    // YouTube recaps (plex/recap.js): Recap… in a show's menu, Recap of the season before in a season's
   youtubeKey: '',       // YouTube Data API key for finding recaps; empty: asked for on first use
