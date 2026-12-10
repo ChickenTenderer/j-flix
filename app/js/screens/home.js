@@ -3,12 +3,11 @@
 import { h, setText, setTransform, toggleClass, fitText } from '../util/dom.js';
 import { Row } from '../ui/row.js';
 import { pickCarousel, notInterested } from '../ui/carousel.js';
-import { addClock } from '../ui/clock.js';
 import { showLogo } from '../ui/logo.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
-import { session, serverOf, isShared } from '../session.js';
-import { sharedHubs, mergeHubs, onSharedChange, sharedSections, sectionLabel, serverDot } from '../plex/shared.js';
+import { session, serverOf } from '../session.js';
+import { sharedHubs, mergeHubs, onSharedChange, sharedSections } from '../plex/shared.js';
 import { metaLine } from '../util/format.js';
 import { spoiler, spoilerTitle } from '../ui/tile.js';
 import { blurSummary } from '../ui/spoilertext.js';
@@ -17,20 +16,19 @@ import { isFast } from '../input.js';
 import * as store from '../util/store.js';
 import { pref, shuffleShows, prefsVersion } from '../util/prefs.js';
 import * as icons from '../ui/icons.js';
-import { openItem, playItem, selectEpisode, openLibrary, openSearch, openSettings, openWatchlist, openExplore, openInsights, openHub, homeShuffle, itemMenu, removedFromContinueWatching, openShelf, openPlaylists, openAllCollections, openMergedLibrary } from '../nav.js';
-import { shelves, barShelves, arrangeHubs, withShelfRows, shelvesVersion, slimHub } from '../util/shelves.js';
+import { openItem, playItem, selectEpisode, openHub, itemMenu, removedFromContinueWatching } from '../nav.js';
+import { shelves, arrangeHubs, withShelfRows, shelvesVersion, slimHub } from '../util/shelves.js';
 import { smartRows, EARLY } from '../plex/smartrows.js';
 import { airingRows } from '../plex/airing.js';
 import { homeRow as seerrRow, onRowChange as onSeerrRow, ROW_ID as SEERR_ROW } from '../plex/seerr.js';
-import { arrangeNav, topBarVersion } from '../util/topbar.js';
 import { error, log } from '../util/log.js';
 import { onLibraryChange, onTitleChange } from '../plex/events.js';
-import { isAdmin } from '../homeUsers.js';
 import { publishPreview } from '../platform/preview.js';
+import { TopNav } from '../ui/topnav.js';
 import { showMenu } from '../ui/menu.js';
+import { exitApp } from '../platform/tizen.js';
 
 const ROWS_TOP = 600;
-const NAV_PAD = 80; // wider than the 64px edge fade in app.css
 
 export function heroArtPath(item) {
   if (item.type === 'episode' || item.type === 'season') return item.grandparentArt || item.art;
@@ -47,16 +45,7 @@ export function HomeScreen() {
   const ambience = useAmbience();
   const hero = new HeroArt(el, 'hero-art home-art');
 
-  const top = h('header', 'topbar', el);
-  const brand = h('div', 'brand', top);
-  const brandText = h('div', 'brand-text', brand);
-  const brandMark = h('div', 'brand-wordmark', brandText);
-  h('span', 'brand-j', brandMark).textContent = 'J';
-  brandMark.append('-FLIX');
-  // The nav is a clip with a sliding track, so any number of libraries fits.
-  const navEl = h('nav', 'nav', top);
-  const navTrack = h('div', 'nav-track', navEl);
-  const clock = addClock(top);
+  const bar = TopNav(el, { current: 'home' });
 
   const info = h('div', 'hero-info', el);
   const heroEyebrow = h('div', 'hero-eyebrow', info); // the carousel's theme, while it has focus
@@ -98,9 +87,6 @@ export function HomeScreen() {
   let slideTimer = 0;
   let builtWith = prefsVersion();
   let carouselWas = pref('heroCarousel');
-  let navItems = [];
-  let navIndex = 0;
-  let navScroll = 0;
   let loadedAt = 0;
   let lastShared = null; // the shared servers' rows at the last load
   let visible = true; // this screen is on top (not behind another screen or playback)
@@ -109,102 +95,15 @@ export function HomeScreen() {
   let reportedPaint = false;
 
   let builtShelves = shelvesVersion();
-  let hasPlaylists = !!store.get('hasPlaylists:' + ((session.user && session.user.uuid) || ''));
-  // Libraries with collections (a Collections entry when there are any).
-  let collectionSections = store.get('collectionSections:' + ((session.user && session.user.uuid) || ''), []);
 
-  // This user's pinned shelves (collections, playlists) sit with the
-  // libraries as long as the bar has room before the clock; the rest (or
-  // all, on a big interface size) go into a Shelves entry with a list.
-  let inlineShelves = Infinity;
-  let builtTopBar = -1;
-  let navFitted = false;
-
+  // The top bar's entries: the libraries, the shared servers' libraries, the shelves and icons.
   function buildNav(sections) {
     homeSections = sections; // the carousel's random picks come from these
-    const all = barShelves();
-    // Settings → Home → Shelves in the top bar: as many as fit, or all in the list.
-    const inline = pref('shelvesInBar') === 'list' ? [] : all.slice(0, inlineShelves);
-    navTrack.innerHTML = '';
-    // Settings → Home → Top bar: this user's order; Home stays first. The
-    // shelves are one block, opened up here into names and the Shelves list.
-    const extra = session.shared.length ? extraSections : [];
-    const firstOfKind = {};
-    const entries = sections.map(s => {
-      const also = firstOfKind[s.type] ? [] : extra.filter(x => x.type === s.type);
-      firstOfKind[s.type] = true;
-      return { navId: 'section:' + s.key, items: [{ label: s.title, id: 'section', section: s, also }] };
-    }).concat(extra.filter(x => !sections.some(s => s.type === x.type))
-      .map(x => ({ navId: 'section:' + x.$srv + ':' + x.key, items: [{ label: sectionLabel(x), id: 'section', section: x, also: [] }] })))
-      .concat(all.length ? [{ navId: 'shelves', items: inline.map(sh => ({ label: sh.title, id: 'shelf', shelf: sh }))
-        .concat(all.length > inline.length ? [{ label: 'Pinned', id: 'shelves' }] : []) }] : [])
-      .concat([{ navId: 'explore', items: [{ label: 'Explore', id: 'explore', icon: icons.compass }] }])
-      .concat([{ navId: 'watchlist', items: [{ label: 'Watchlist', id: 'watchlist', icon: icons.bookmark }] }])
-      .concat(collectionSections.length ? [{ navId: 'collections', items: [{ label: 'Collections', id: 'collections', icon: icons.collection }] }] : [])
-      .concat(hasPlaylists ? [{ navId: 'playlists', items: [{ label: 'Playlists', id: 'playlists', icon: icons.list }] }] : [])
-      .concat(sections.some(s => s.type === 'movie' || s.type === 'show') ? [{ navId: 'shuffle', items: [{ label: 'Shuffle', id: 'shuffle', icon: icons.shuffle }] }] : [])
-      // The watch history is the server owner's to read.
-      .concat(isAdmin() ? [{ navId: 'insights', items: [{ label: 'Insights', id: 'insights', icon: icons.insights }] }] : [])
-      .concat([{ navId: 'search', items: [{ label: 'Search', id: 'search', icon: icons.search }] },
-        { navId: 'settings', items: [{ label: 'Settings', id: 'settings', icon: icons.gear }] }]);
-    navItems = [{ label: 'Home', id: 'home' }].concat([].concat.apply([], arrangeNav(entries).map(e => e.items)));
-    builtTopBar = topBarVersion();
-    navIndex = Math.min(navIndex, navItems.length - 1);
-    navItems.forEach((n, i) => {
-      // A line between names and icons, wherever one turns into the other, and
-      // around the pinned ones, so they don't read as libraries.
-      const pinned = x => x.id === 'shelf' || x.id === 'shelves';
-      if (i > 0 && (!!n.icon !== !!navItems[i - 1].icon || pinned(n) !== pinned(navItems[i - 1]))) h('i', 'nav-sep', navTrack);
-      n.el = h('div', 'nav-item' + (n.icon ? ' nav-icon' : '') + (n.id === 'shelf' ? ' nav-shelf' : ''), navTrack);
-      if (n.icon) n.el.innerHTML = n.icon;
-      else h('span', '', n.el).textContent = n.label + (n.id === 'shelves' || (n.also && n.also.length) ? '  ▾' : '');
-    });
-    fitNav();
-    renderNav();
-  }
-
-  // Fewer shelves in the bar until it fits (measured, so the interface size
-  // and the names' widths count). Libraries alone that don't fit scroll as before.
-  function fitNav() {
-    const room = navEl.clientWidth;
-    if (!room) { navFitted = false; return; } // hidden: try again when shown
-    navFitted = true;
-    const count = navItems.filter(n => n.id === 'shelf').length;
-    if (navTrack.offsetWidth > room && count > 0) {
-      inlineShelves = count - 1;
-      buildNav(homeSections);
-    }
-  }
-
-  function refitNav() {
-    inlineShelves = Infinity;
-    buildNav(homeSections);
-  }
-
-  // Slide the track just enough to keep the focused item clear of the edge fades.
-  function scrollNav() {
-    const room = navEl.clientWidth;
-    if (!room) return; // hidden screen: nothing to measure
-    const max = Math.max(0, navTrack.offsetWidth - room);
-    const n = navItems[navIndex];
-    if (zone === 'nav' && n) {
-      const left = n.el.offsetLeft;
-      const right = left + n.el.offsetWidth;
-      if (left - NAV_PAD < navScroll) navScroll = left - NAV_PAD;
-      else if (right + NAV_PAD > navScroll + room) navScroll = right + NAV_PAD - room;
-    }
-    navScroll = Math.round(Math.max(0, Math.min(max, navScroll)));
-    setTransform(navTrack, 'translateX(' + (-navScroll) + 'px)');
-    toggleClass(navEl, 'more-left', navScroll > 0);
-    toggleClass(navEl, 'more-right', navScroll < max - 1);
+    bar.build(sections, extraSections);
   }
 
   function renderNav() {
-    scrollNav(); // measure before the class writes below dirty the style
-    navItems.forEach((n, i) => {
-      toggleClass(n.el, 'focus', zone === 'nav' && i === navIndex);
-      toggleClass(n.el, 'current', n.id === 'home');
-    });
+    bar.focus(zone === 'nav');
     toggleClass(el, 'in-nav', zone === 'nav');
   }
 
@@ -422,13 +321,10 @@ export function HomeScreen() {
       ]);
       builtShelves = shelvesVersion();
       const me = (session.user && session.user.uuid) || '';
-      if (lists) {
-        hasPlaylists = lists.length > 0;
-        store.set('hasPlaylists:' + me, hasPlaylists || undefined);
-      }
+      if (lists) store.set('hasPlaylists:' + me, lists.length > 0 || undefined);
       // Which libraries have collections: a count each (no items fetched).
       const counts = await Promise.all(sections.map(s => server.collections(s.key, 0, 0).then(r => r.total || 0, () => 0)));
-      collectionSections = sections.filter((s, i) => counts[i] > 0).map(s => ({ key: s.key, title: s.title, type: s.type }));
+      const collectionSections = sections.filter((s, i) => counts[i] > 0).map(s => ({ key: s.key, title: s.title, type: s.type }));
       store.set('collectionSections:' + me, collectionSections.length ? collectionSections : undefined);
       buildNav(sections);
       // Settings → Home → Rows: this user's order and hidden rows.
@@ -501,54 +397,26 @@ export function HomeScreen() {
     if (![...ids].some(onHome)) return;
     if (visible) load(); else loadedAt = 0;
   });
-  // Inter swaps in after first paint and changes the label widths.
-  if (document.fonts) document.fonts.ready.then(refitNav);
   load();
 
-  function activateNav(n) {
-    if (n.id === 'section' && n.also && n.also.length) libraryMenu(n);
-    else if (n.id === 'section') openLibrary(n.section);
-    else if (n.id === 'shelf') openShelf(n.shelf);
-    else if (n.id === 'shelves') {
-      showMenu({ title: 'Pinned', anchor: n.el, oneLine: true, items: barShelves().map(sh => ({
-        icon: sh.kind === 'playlist' ? icons.list : icons.collection, label: sh.title, run: () => openShelf(sh),
-      })) });
-    }
-    else if (n.id === 'playlists') openPlaylists();
-    else if (n.id === 'collections') openAllCollections(collectionSections);
-    else if (n.id === 'shuffle') homeShuffle(navItems.filter(x => x.section && (x.section.type === 'movie' || x.section.type === 'show')).map(x => x.section));
-    else if (n.id === 'watchlist') openWatchlist();
-    else if (n.id === 'explore') openExplore();
-    else if (n.id === 'insights') openInsights();
-    else if (n.id === 'search') openSearch();
-    else if (n.id === 'settings') openSettings();
-  }
-
-  // Movies ▾: every movie library at once, or one of them (yours, then the
-  // shared ones, named with their owner).
-  function libraryMenu(n) {
-    const type = n.section.type;
-    const own = homeSections.filter(s => s.type === type);
-    const libs = own.concat(n.also);
-    const all = type === 'show' ? 'All TV shows' : 'All movies';
-    showMenu({ title: n.label, anchor: n.el, oneLine: true, items: [
-      { icon: type === 'show' ? icons.tv : icons.film, label: all, run: () => openMergedLibrary(all, libs) },
-      null,
-    ].concat(libs.map(s => ({ end: isShared(s) ? serverDot(serverOf(s)) : undefined, label: sectionLabel(s), run: () => openLibrary(s) }))) });
+  function confirmQuit() {
+    showMenu({ title: 'Quit J-FLIX?', start: 0, items: [
+      { label: 'Stay', run: () => {} },
+      { icon: icons.close, label: 'Quit', run: exitApp },
+    ] });
   }
 
   return {
     el,
     name: 'home',
-    destroy() { dead = true; unwatchSeerr(); clock.stop(); clearInterval(refreshTimer); clearInterval(slideTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchShared(); unwatchTitles(); hero.destroy(); },
+    destroy() { dead = true; unwatchSeerr(); bar.destroy(); clearInterval(refreshTimer); clearInterval(slideTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchShared(); unwatchTitles(); hero.destroy(); },
     onHide() { visible = false; armSlides(); hero.stopTrailer(); },
     onShow() {
       visible = true;
       ambience.restore();
       if (hideWatched !== (pref('hideWatched') !== 'off')) { hideWatched = pref('hideWatched') !== 'off'; load(); }
-      toggleClass(top, 'no-brand', !pref('homeLogo'));
-      if (!navFitted || builtShelves !== shelvesVersion() || builtTopBar !== topBarVersion()) refitNav();
-      renderNav(); // widths can't be measured while the screen was hidden
+      bar.show(); // widths can't be measured while the screen was hidden
+      renderNav();
       if (builtWith !== prefsVersion()) {
         // Settings changed tile looks or the carousel: rebuild from the last data.
         const c = store.get('homeCache');
@@ -568,12 +436,10 @@ export function HomeScreen() {
     },
     onKey(action) {
       if (zone === 'nav') {
-        if (action === 'left') { navIndex = Math.max(0, navIndex - 1); renderNav(); return true; }
-        if (action === 'right') { navIndex = Math.min(navItems.length - 1, navIndex + 1); renderNav(); return true; }
+        if (bar.onKey(action)) return true;
         if (action === 'down' && heroOn()) { setZone('hero'); return true; }
         if (action === 'down' && rows.length) { setZone('rows'); return true; }
-        if (action === 'enter') { activateNav(navItems[navIndex]); return true; }
-        if (action === 'back') return false;
+        if (action === 'back') { confirmQuit(); return true; }
         return true;
       }
       if (zone === 'hero') {
@@ -587,6 +453,7 @@ export function HomeScreen() {
           case 'info': if (item) openItem(item); return true;
           // Hold OK: the item's menu, with Not interested first (out of the carousel for good).
           case 'menu': if (item) itemMenu(item, { onChange: load, extra: [{ icon: icons.close, label: 'Not interested', run: () => { notInterested(item); load(); } }] }); return true;
+          case 'back': confirmQuit(); return true;
         }
         return false;
       }
@@ -594,6 +461,7 @@ export function HomeScreen() {
       if (!row) {
         if (action === 'up') { zone = 'nav'; renderNav(); return true; }
         if (action === 'enter') { load(); return true; }
+        if (action === 'back') { confirmQuit(); return true; }
         return false;
       }
       switch (action) {
@@ -617,7 +485,8 @@ export function HomeScreen() {
             return true;
           }
           if (heroOn()) { setZone('hero'); return true; }
-          return false;
+          confirmQuit();
+          return true;
       }
       return false;
     },

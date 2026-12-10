@@ -6,7 +6,7 @@ import { serverOf, isShared } from '../session.js';
 import { serverColour, PEOPLE } from '../plex/shared.js';
 import { airLabel } from '../plex/airing.js';
 import { progress, episodeLabel, metaLine } from '../util/format.js';
-import { check, collection as collectionIcon } from './icons.js';
+import { check, dots, bookmarkFilled, stack as stackIcon, collection as collectionIcon } from './icons.js';
 import { pref, prefsVersion } from '../util/prefs.js';
 import { W } from '../util/screen.js';
 
@@ -68,6 +68,8 @@ function artFor(item, kind) {
     return item.grandparentThumb || item.parentThumb || item.thumb;
   }
   if (item.type === 'season') return item.thumb || item.parentThumb;
+  if (item.type === 'album') return item.thumb || item.parentThumb;
+  if (item.type === 'track') return item.thumb || item.parentThumb || item.grandparentThumb;
   // A playlist's mosaic of its items, poster-shaped like a collection's.
   if (item.type === 'playlist' && !item.thumb && item.composite) return item.composite + (item.composite.indexOf('?') < 0 ? '?width=400&height=600' : '');
   return item.thumb;
@@ -86,6 +88,9 @@ function subFor(item, kind) {
       : episodeLabel(item) + '  ' + episodeTitle(item);
   }
   if (item.type === 'season') return item.leafCount ? item.leafCount + ' episodes' : '';
+  if (item.type === 'artist') return item.childCount ? item.childCount + (item.childCount === 1 ? ' album' : ' albums') : '';
+  if (item.type === 'album') return [item.parentTitle, item.year].filter(Boolean).join('  ·  ');
+  if (item.type === 'track') return [item.grandparentTitle, item.parentTitle].filter(Boolean).join('  ·  ');
   // A show: its seasons, or its episodes when it has just the one season.
   if (item.type === 'show') {
     if (item.childCount === 1 && item.leafCount) return item.leafCount + (item.leafCount === 1 ? ' episode' : ' episodes');
@@ -178,6 +183,78 @@ function mosaic(tile, item, server) {
   tile.mosaicImgs.forEach((img, i) => { img.src = server ? server.image(paths[i % paths.length], w, hh) : ''; });
 }
 
+// Plex does not return viewedLeafCount on artist or album items (only
+// viewCount, which counts total track plays). For artists/albums with
+// viewCount > 0, check once whether every track has been played ('done'),
+// some tracks have ('partial'), or none ('none'), cached per server + item.
+const musicListened = new Map();
+const musicPending = new Map();
+const musicQueue = [];
+let musicInFlight = 0;
+
+export function clearArtistListened(ratingKey) {
+  if (!ratingKey) { musicListened.clear(); return; }
+  const suffix = ':' + ratingKey;
+  for (const k of musicListened.keys()) {
+    if (k.endsWith(suffix)) musicListened.delete(k);
+  }
+}
+
+function pumpMusicQueue() {
+  while (musicInFlight < 3 && musicQueue.length) {
+    const job = musicQueue.shift();
+    musicInFlight++;
+    const path = '/library/metadata/' + job.ratingKey + (job.type === 'artist' ? '/allLeaves' : '/children');
+    job.server.get(path, {
+      excludeElements: 'Media', excludeFields: 'summary,tagline',
+    }).then(mc => {
+      const tracks = (mc.Metadata || []).filter(t => t.type === 'track');
+      if (!tracks.length) return 'none';
+      const played = tracks.filter(t => t.viewCount > 0).length;
+      return played === tracks.length ? 'done' : played > 0 ? 'partial' : 'none';
+    }, () => 'none').then(state => {
+      musicInFlight--;
+      musicListened.set(job.key, state);
+      const cbs = musicPending.get(job.key);
+      musicPending.delete(job.key);
+      if (cbs) cbs.forEach(fn => fn(state));
+      pumpMusicQueue();
+    });
+  }
+}
+
+function checkMusicListened(item, server, onDone) {
+  const key = server.id + ':' + item.ratingKey;
+  if (musicListened.has(key)) return musicListened.get(key);
+  let cbs = musicPending.get(key);
+  if (!cbs) {
+    cbs = new Set();
+    musicPending.set(key, cbs);
+    musicQueue.push({ key, ratingKey: item.ratingKey, type: item.type, server });
+    pumpMusicQueue();
+  }
+  cbs.add(onDone);
+  return 'none';
+}
+
+function musicBadge(state) {
+  return state === 'done' ? '✓' : state === 'partial' ? '…' : '';
+}
+
+function applyBadge(tile, badge) {
+  show(tile.badge, !!badge);
+  if (tile.badge._v !== badge) {
+    tile.badge._v = badge;
+    if (badge === '✓') tile.badge.innerHTML = check;
+    else if (badge === '…') tile.badge.innerHTML = dots;
+    else if (badge === 'wl') tile.badge.innerHTML = bookmarkFilled;
+    else setText(tile.badge, badge);
+  }
+  toggleClass(tile.badge, 'done', badge === '✓' || badge === '…' || badge === 'wl');
+  toggleClass(tile.badge, 'wl', badge === 'wl');
+  if (tile.inLib) toggleClass(tile.inLib, 'beside', !!badge);
+}
+
 export function fillTile(tile, item) {
   // A settings change (prefsVersion) re-fills the same item.
   if (tile.item === item && tile.gen === prefsVersion()) return;
@@ -189,6 +266,7 @@ export function fillTile(tile, item) {
     setText(tile.ph, '');
     show(tile.bar, false);
     show(tile.badge, false);
+    if (tile.inLib) show(tile.inLib, false);
     show(tile.ep, false);
     if (tile.cap) { setText(tile.cap, ''); setText(tile.sub, ''); }
     if (tile.text) setText(tile.text, '');
@@ -213,26 +291,42 @@ export function fillTile(tile, item) {
   // (Not aired yet: not greyed, it isn't missing anything.)
   toggleClass(tile.el, 'tile-missing', !!item.missing && !item.upcoming);
 
-  // Unwatched episode count on shows/seasons, check on watched items.
+  // Unwatched episode count on shows/seasons, check on watched items,
+  // bookmark on Explore titles that are on the Watchlist.
   let badge = '';
   // Settings → Library → Unwatched counts / Watched marks.
   if (item.missing) {
     badge = '';
+  } else if (item.watchlisted) {
+    badge = 'wl';
   } else if ((item.type === 'show' || item.type === 'season') && item.leafCount) {
     const left = item.leafCount - (item.viewedLeafCount || 0);
     if (left > 0) badge = pref('showUnwatchedCount') ? String(left) : '';
     else badge = pref('showWatched') ? '✓' : '';
+  } else if (item.type === 'artist' || item.type === 'album') {
+    if (item.leafCount && (item.viewedLeafCount || 0) >= item.leafCount) {
+      badge = pref('showWatched') ? '✓' : '';
+    } else if (item.viewCount && server && pref('showWatched')) {
+      const state = checkMusicListened(item, server, st => {
+        if (tile.item === item && pref('showWatched')) applyBadge(tile, musicBadge(st));
+      });
+      badge = musicBadge(state);
+    }
   } else if (item.viewCount && !item.viewOffset && item.type !== 'show' && item.type !== 'playlist' && item.type !== 'collection') {
     // (A playlist's viewCount is how often it was played, not "all watched".)
     badge = pref('showWatched') ? '✓' : '';
   }
-  show(tile.badge, !!badge);
-  if (tile.badge._v !== badge) {
-    tile.badge._v = badge;
-    if (badge === '✓') tile.badge.innerHTML = check;
-    else setText(tile.badge, badge);
+  applyBadge(tile, badge);
+
+  // Explore titles that are already in your library.
+  if (item.inLibrary && !tile.inLib) {
+    tile.inLib = h('div', 'tile-inlib', tile.frame);
+    tile.inLib.innerHTML = stackIcon;
   }
-  toggleClass(tile.badge, 'done', badge === '✓');
+  if (tile.inLib) {
+    show(tile.inLib, !!item.inLibrary);
+    toggleClass(tile.inLib, 'beside', !!badge);
+  }
 
   // From a server someone shared with you: its people icon in its colour,
   // bottom left (above a progress bar), on a dark disc.
@@ -255,7 +349,8 @@ export function fillTile(tile, item) {
 
   if (kind === 'list') {
     setText(tile.cap, titleFor(item, kind));
-    setText(tile.sub, item.type === 'collection' ? (item.childCount || 0) + ' items' : metaLine(item));
+    setText(tile.sub, item.type === 'collection' ? (item.childCount || 0) + ' items'
+      : item.sub != null ? [item.sub, metaLine(item)].filter(Boolean).join('  ·  ') : metaLine(item));
     setText(tile.text, spoiler(item) ? '' : item.summary || '');
   } else if (tile.cap) {
     setText(tile.cap, kind === 'episode' ? episodeTitle(item) : titleFor(item, kind));

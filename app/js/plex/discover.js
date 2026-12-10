@@ -98,17 +98,40 @@ export async function discoverRatings(ids) {
   return out;
 }
 
-// --- Explore: Plex's own suggestion rows (Trending on Your Services, Most
-// Watchlisted This Week, Coming Soon…), as Plex promotes them, with their
-// first movies and shows. Trailer and browse-by rows are left out.
+// --- Explore: Plex's own rows (Trending on Your Services, Best Movies of the
+// Year, Trending Trailers, Browse by Award…), as Plex promotes them: the
+// promoted hubs, then the movie and show pages' own. Each row's first items
+// come back as Discover gives them (titles, trailers, or lists to browse);
+// Explore turns them into tiles. Genres and decades are left out.
+
+const EXPLORE_PAGES = ['/hubs/promoted', '/hubs/sections/movies', '/hubs/sections/shows'];
+const SKIP_HUB = /genres|decades|preferred-services/i;
+const SKIP_HUB_TITLE = /available on your (streaming )?services/i;
+
+// A Discover container's entries: its titles (Metadata) and its folders
+// (Directory: genres, awards, collections), the folders marked so.
+function entriesOf(mc) {
+  return (mc.Metadata || []).concat((mc.Directory || []).map(d => Object.assign({ isDirectory: true }, d)));
+}
 
 export async function exploreHubs(count = 20) {
-  const json = await request(DISCOVER + '/hubs/promoted', { token: session.token, params: { includeMeta: 1 } });
-  const hubs = ((json.MediaContainer || {}).Hub || [])
-    .filter(hb => hb.key && !/trailer|genres|decades|award|preferred-services/i.test(hb.key));
+  const pages = await Promise.all(EXPLORE_PAGES.map(path => request(DISCOVER + path, { token: session.token, params: { includeMeta: 1 } })
+    .then(json => (json.MediaContainer || {}).Hub || [], () => [])));
+  const seen = new Set();
+  const hubs = [].concat(...pages).filter(hb => {
+    if (!hb.key || SKIP_HUB.test(hb.key) || SKIP_HUB_TITLE.test(hb.title || '') || seen.has(hb.key)) return false;
+    seen.add(hb.key);
+    return true;
+  });
   return Promise.all(hubs.map(hb => request(DISCOVER + hb.key, { token: session.token, params: { count, includeMeta: 1 } })
-    .then(j => ({ title: hb.title, items: ((j.MediaContainer || {}).Metadata || []).filter(m => m.type === 'movie' || m.type === 'show') }),
+    .then(j => ({ title: hb.title, items: entriesOf(j.MediaContainer || {}) }),
       () => ({ title: hb.title, items: [] }))));
+}
+
+// The entries of one Discover list (an award, a collection), up to 200.
+export function browseDiscover(key) {
+  return request(DISCOVER + key, { token: session.token, params: { count: 200, includeMeta: 1 } })
+    .then(json => entriesOf(json.MediaContainer || {}));
 }
 
 // --- A title's Discover record (plex.tv) ----------------------------------
@@ -251,6 +274,24 @@ export function activity(item) {
       () => { activityCache.delete(id); return []; }));
   }
   return activityCache.get(id);
+}
+
+// Recent Watchlist additions from you and your Plex friends, newest first:
+// [{ name, avatar, date, item: { id, type, title, year, thumb, guid } }].
+const WL_ACT_FIELDS = 'nodes { __typename date userV2 { username displayName avatar } ... on ActivityWatchlist { metadataItem { id type title year images { coverPoster } } } }';
+export async function watchlistActivity(n = 40) {
+  let d = await community('query($n: PaginationInt!) { activityFeed(first: $n, types: [WATCHLIST]) { ' + WL_ACT_FIELDS + ' } }', { n }).catch(() => ({}));
+  if (!d.activityFeed) d = await community('query($n: PaginationInt!) { activityFeed(first: $n) { ' + WL_ACT_FIELDS + ' } }', { n }).catch(() => ({}));
+  return ((d.activityFeed || {}).nodes || [])
+    .filter(a => a && a.__typename === 'ActivityWatchlist' && a.metadataItem && a.metadataItem.id && a.metadataItem.title)
+    .map(a => {
+      const m = a.metadataItem;
+      const type = m.type === 'SHOW' ? 'show' : 'movie';
+      return {
+        name: userName(a.userV2), avatar: a.userV2 && a.userV2.avatar, date: a.date,
+        item: { id: m.id, type, title: m.title, year: m.year, thumb: (m.images && m.images.coverPoster) || '', guid: 'plex://' + type + '/' + m.id },
+      };
+    });
 }
 
 // --- Missing seasons and episodes (Settings → Appearance → Missing seasons

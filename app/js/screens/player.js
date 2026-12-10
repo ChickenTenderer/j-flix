@@ -55,7 +55,7 @@ const LANGUAGES = {
   en: 'English', sv: 'Swedish', no: 'Norwegian', nb: 'Norwegian', da: 'Danish', fi: 'Finnish',
   de: 'German', fr: 'French', es: 'Spanish', it: 'Italian', nl: 'Dutch', pt: 'Portuguese', pl: 'Polish',
 };
-const PANEL_ROWS = 11;
+const PANEL_ROWS = 16;
 
 const SYNC_STEP = 250;
 
@@ -178,9 +178,16 @@ function wholeFileReader(server, key) {
 }
 
 function subtitleLabel(s) {
-  const title = s.displayTitle && s.displayTitle !== 'Unknown' ? s.displayTitle : (s.language || '');
-  const kind = (s.codec || '').toUpperCase() + (s.key ? ' · external' : '');
-  return title ? title + (s.key ? ' · external' : '') : kind || 'Subtitle';
+  const base = s.displayTitle && s.displayTitle !== 'Unknown' ? s.displayTitle : (s.language || '');
+  const has = w => w && base.toLowerCase().indexOf(w.toLowerCase()) !== -1;
+  const parts = [base || 'Subtitle'];
+  if (s.title && !has(s.title)) parts.push(s.title);
+  if (s.forced && !has('forced')) parts.push('Forced');
+  if (s.hearingImpaired && !has('sdh')) parts.push('SDH');
+  const codec = (s.codec || '').toUpperCase();
+  if (codec && !has(codec)) parts.push(codec);
+  if (s.key) parts.push('External');
+  return parts.join(' · ');
 }
 
 // queue: what plays after this (shuffle), instead of the next episode.
@@ -225,6 +232,9 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // while paused; ▲ from the seek bar focuses a face, OK
   // opens their page.
   const osdCast = h('div', 'osd-cast', osdText);
+  const osdClockBox = h('div', 'osd-clock-box', osdTop);
+  const osdClock = h('div', 'osd-clock', osdClockBox);
+  const tInfo = h('div', 'osd-info', osdClockBox);
   const osdBottom = h('div', 'osd-bottom', osd);
   const bar = h('div', 'osd-bar', osdBottom);
   const barFill = h('div', 'osd-fill', bar);
@@ -235,28 +245,27 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   seekThumb.onload = () => toggleClass(seekThumb, 'on', true);
   const times = h('div', 'osd-times', osdBottom);
   const tNow = h('span', 'osd-now', times);
-  const tInfo = h('span', 'osd-info', times);
   const tLeft = h('span', 'osd-left', times);
-  // The control row under the seek bar; ▼ reaches it. Stop sits at the left
-  // edge, the jumps and play/pause in the middle, the overlays at the right
-  // (Chapters only when the file has them).
+  // The control row under the seek bar; ▼ reaches it, and ▼ again opens
+  // Chapters. Audio & Subtitles sit at the left, jumps and play/pause in the
+  // middle, queue and Options at the right.
   const back = pref('skipBack');
   const forward = pref('skipForward');
   // Skip intro / credits / recaps: the show's own choice (its menu → Skipping…),
   // else Settings → Playback's; commercials always Settings'.
   const markerMode = type => (type === 'commercial' ? pref(MARKER_PREFS[type]) : skipMode(item, type));
   const CONTROLS = [
-    { group: 'left', icon: icons.stop, run: () => exit() },
+    { group: 'left', icon: icons.subtitles, name: 'Audio & Subtitles', run: () => openPanel() },
     { group: 'mid', icon: icons.skip(-1, back), run: () => jumpBy(-back * 1000) },
     { group: 'mid', pause: true, run: () => togglePause() },
     { group: 'mid', icon: icons.skip(1, forward), run: () => jumpBy(forward * 1000) },
-    { group: 'right', icon: icons.chapters, name: 'Chapters', run: () => openChapters(), hidden: true },
     { group: 'right', icon: icons.list, name: 'Play queue', run: () => openQueue(), hidden: true },
-    { group: 'right', icon: icons.subtitles, name: 'Audio & Subtitles', run: () => openPanel() },
     { group: 'right', icon: icons.gear, name: 'Options', run: () => openOptions() },
   ];
   const PLAY_CTL = 2;
   const controls = h('div', 'osd-controls', osdBottom);
+  const chaptersHint = h('div', 'osd-chapters-hint hidden', osdBottom);
+  chaptersHint.innerHTML = '<span>Chapters</span><span class="osd-chapters-arrow">▼</span>';
   const groups = {};
   ['left', 'mid', 'right'].forEach(g => { groups[g] = h('div', 'osd-ctl-' + g, controls); });
   const ctlEls = CONTROLS.map(c => {
@@ -266,7 +275,6 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     toggleClass(b, 'hidden', !!c.hidden);
     return b;
   });
-  const CHAPTERS_CTL = CONTROLS.findIndex(c => c.name === 'Chapters');
   const QUEUE_CTL = CONTROLS.findIndex(c => c.name === 'Play queue');
   // Chapter marks on the seek bar, and the chapter strip.
   const ticks = h('div', 'osd-ticks', bar);
@@ -319,6 +327,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   let lastSeekAt = 0;
   let seekTimer = 0;
   let osdTimer = 0;
+  let pauseBadgeTimer = 0;
+  let clockTimer = 0;
   let timelineTimer = 0;
   let subTimer = 0;
   let lastText = 0;
@@ -386,11 +396,14 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   function showOsd(sticky) {
     toggleClass(el, 'osd-on', true);
+    setText(osdClock, timeOfDay(new Date()));
     renderControls();
     renderTags();
     clearTimeout(osdTimer);
     if (!sticky && !paused) osdTimer = setTimeout(hideOsd, OSD_HIDE_MS);
   }
+  setText(osdClock, timeOfDay(new Date()));
+  clockTimer = setInterval(() => setText(osdClock, timeOfDay(new Date())), 5000);
 
   function hideOsd() {
     clearTimeout(osdTimer);
@@ -410,6 +423,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   let shownCues = [];
   let shownKey = '';
+  let subPreview = false;
   function applySubStyle() {
     subs.style.fontSize = SUB_SIZES[subStyle.size][1] + 'px';
     subs.style.color = SUB_COLOURS[subStyle.colour][1];
@@ -427,16 +441,19 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   }
 
   // What's showing: unplaced lines in the usual block (in the file's colour
-  // when it gives one), placed ones each where the file puts them.
+  // when it gives one), placed ones each where the file puts them. With
+  // fileSubStyle off, every line uses J-FLIX's own style and position.
   function showCues(list) {
-    const plain = list.filter(c => !c.place);
-    const placed = list.filter(c => c.place);
-    const key = list.map(c => c.text + (c.place ? '@' + c.place.x + ',' + c.place.y : '')).join('|');
+    if (subPreview && !list.length) list = [{ text: SAMPLE }];
+    const useFile = pref('fileSubStyle');
+    const plain = useFile ? list.filter(c => !c.place) : list;
+    const placed = useFile ? list.filter(c => c.place) : [];
+    const key = (useFile ? 'F:' : 'J:') + list.map(c => c.text + (useFile && c.place ? '@' + c.place.x + ',' + c.place.y : '')).join('|');
     if (key === shownKey) return;
     shownKey = key;
     shownCues = list;
     setText(subsText, plain.map(c => c.text).join('\n'));
-    const colour = plain.length && plain[0].colour;
+    const colour = useFile && plain.length && plain[0].colour;
     subs.style.color = colour || SUB_COLOURS[subStyle.colour][1];
     subsPlaced.innerHTML = '';
     // Lines sharing a spot stack: each moves past the lines of the ones before
@@ -513,13 +530,23 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     setTimeout(() => router.push(PersonScreen(person)), 0);
   }
 
+  function runtimeText(ms) {
+    if (!ms) return '';
+    const min = Math.round(ms / 60000);
+    if (min < 60) return min + ' min';
+    const hrs = Math.floor(min / 60), rem = min % 60;
+    return hrs + ' hr' + (rem ? ' ' + rem + ' min' : '');
+  }
+
   function renderTitles() {
     renderCast();
     const art = pref('osdArt');
     const name = item.type === 'episode' ? item.grandparentTitle : item.title;
     const logoPath = art === 'logo' ? clearLogo(item) : '';
     showLogo(osdLogo, osdTitle, logoPath ? srv().image(logoPath, 640, 200, { format: 'png' }) : '', name, () => fitText(osdTitle, 50, 32));
-    setText(osdSub, item.type === 'episode' ? episodeLabel(item) + '   ' + episodeTitle(item) : item.year || '');
+    const baseSub = item.type === 'episode' ? episodeLabel(item) + '   ' + episodeTitle(item) : String(item.year || '');
+    const rt = runtimeText(duration || item.duration);
+    setText(osdSub, [baseSub.trim(), rt].filter(Boolean).join('   ·   '));
     const summaryWhen = pref('osdSummary');
     // Settings → Hide spoilers (ui/tile.js spoiler): an episode on its
     // first watch keeps its summary to itself, even partway in.
@@ -1048,14 +1075,18 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   function togglePause() {
     if (!started) return;
+    clearTimeout(pauseBadgeTimer);
     if (paused) {
       player.play();
       paused = false;
       focusCast(-1);
+      toggleClass(pauseBig, 'on', false);
       showOsd();
     } else {
       player.pause();
       paused = true;
+      toggleClass(pauseBig, 'on', true);
+      pauseBadgeTimer = setTimeout(() => toggleClass(pauseBig, 'on', false), 3000);
       showOsd(true);
     }
     toggleClass(el, 'paused', paused);
@@ -1167,8 +1198,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   function setChapters(list) {
     chapters = list.length > 1 ? list : [];
-    CONTROLS[CHAPTERS_CTL].hidden = !chapters.length;
-    toggleClass(ctlEls[CHAPTERS_CTL], 'hidden', !chapters.length);
+    toggleClass(chaptersHint, 'hidden', !chapters.length);
     ticks.innerHTML = '';
     if (!duration) return;
     chapters.slice(1).forEach(c => {
@@ -1535,6 +1565,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       sub('Weight', SUB_WEIGHTS[subStyle.weight][0], look('weight', SUB_WEIGHTS)),
       sub('Position', SUB_POSITIONS[subStyle.position][0], look('position', SUB_POSITIONS)),
       sub('Style', SUB_BACKS[subStyle.back], look('back', SUB_BACKS)),
+      sub('Subtitle styling', pref('fileSubStyle') ? 'File\u2019s own' : 'J-FLIX', () => { setPref('fileSubStyle', !pref('fileSubStyle')); applySubStyle(); }),
       Object.assign(sub('Sync', syncLabel(), dir => setDelay(subDelay + dir * SYNC_STEP)), { reset: () => setDelay(0) }),
     ];
   }
@@ -1576,6 +1607,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // so changes can be seen.
   const SAMPLE = 'Subtitles will look like this';
   function previewSubs(on) {
+    subPreview = !!on;
     if (on && !shownCues.length) showCues([{ text: SAMPLE }]);
     else if (!on && shownCues.length === 1 && shownCues[0].text === SAMPLE) clearSubs();
   }
@@ -2105,7 +2137,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     if (!alive) return;
     alive = false;
     if (started && position < duration) report('stopped');
-    [seekTimer, osdTimer, subTimer, thumbTimer].forEach(clearTimeout);
+    [seekTimer, osdTimer, subTimer, thumbTimer, pauseBadgeTimer].forEach(clearTimeout);
+    clearInterval(clockTimer);
     clearInterval(infoTimer);
     clearInterval(timelineTimer);
     clearInterval(upnextTimer);
@@ -2190,7 +2223,10 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
           showOsd(paused);
           return true;
         }
-        if (action === 'down') return true;
+        if (action === 'down') {
+          if (chapters.length) openChapters();
+          return true;
+        }
       }
       if (skipFor && seekTarget == null) {
         if (action === 'enter') { skip(); return true; }

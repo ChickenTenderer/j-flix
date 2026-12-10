@@ -15,11 +15,12 @@ import { isFast } from '../input.js';
 import * as icons from '../ui/icons.js';
 import { openItem, playItem, openCollection, openCollectionGroup, shuffle, itemMenu } from '../nav.js';
 import { LibTabs } from '../ui/libtabs.js';
+import { TopNav, sectionBarId } from '../ui/topnav.js';
 import { showMenu, showPrompt, relabel } from '../ui/menu.js';
 import { editSmartCollection } from '../ui/smartedit.js';
 import { isAdmin } from '../homeUsers.js';
 import { error } from '../util/log.js';
-import { metaLine } from '../util/format.js';
+import { metaLine, duration, clock } from '../util/format.js';
 import * as store from '../util/store.js';
 import { pref, prefsVersion, SPACING, hidesWatched, isWatched } from '../util/prefs.js';
 import { onLibraryChange, onTitleChange } from '../plex/events.js';
@@ -27,14 +28,69 @@ import { onLibraryChange, onTitleChange } from '../plex/events.js';
 const PAGE = 140;
 // Server filters offered under Filter, in this order (unwatched has its own button;
 // people/locations/labels have too many values to pick from a list).
-const FILTER_KEYS = ['genre', 'decade', 'year', 'contentRating', 'resolution', 'hdr', 'dovi', 'hdr10plus', 'atmos',
-  'inProgress', 'audioLanguage', 'subtitleLanguage', 'country', 'studio', 'videoCodec', 'audioCodec', 'editionTitle'];
+const FILTER_KEYS = ['genre', 'style', 'mood', 'decade', 'year', 'contentRating', 'resolution', 'hdr', 'dovi', 'hdr10plus', 'atmos',
+  'inProgress', 'audioLanguage', 'subtitleLanguage', 'country', 'studio', 'videoCodec', 'audioCodec', 'format', 'editionTitle'];
+const MUSIC_TYPES = [
+  { id: 8, label: 'Artists', noun: 'artists' },
+  { id: 9, label: 'Albums', noun: 'albums' },
+  { id: 10, label: 'Tracks', noun: 'tracks' },
+];
 const SORTS = [
   { id: 'titleSort', label: 'A–Z' },
   { id: 'addedAt:desc', label: 'Recently added' },
   { id: 'originallyAvailableAt:desc', label: 'Release date' },
   { id: 'audienceRating:desc', label: 'Rating' },
 ];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function fmtDate(d) {
+  return d && !isNaN(d) ? d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() : '';
+}
+
+function fmtBytes(n) {
+  if (!n) return '';
+  if (n >= 1073741824) return (n / 1073741824).toFixed(1) + ' GB';
+  return Math.round(n / 1048576) + ' MB';
+}
+
+// The value a library is sorted by, shown under each poster whenever the sort
+// isn't A–Z (or Random). Returns null to keep the tile's usual subtitle.
+function sortMetric(item, sortKey) {
+  const key = String(sortKey || '').split(':')[0];
+  if (!key || key === 'titleSort' || key === 'random') return null;
+  const media = (item.Media || [])[0];
+  switch (key) {
+    case 'originallyAvailableAt': {
+      if (item.originallyAvailableAt) {
+        const p = String(item.originallyAvailableAt).split('-');
+        if (p.length === 3) return fmtDate(new Date(+p[0], +p[1] - 1, +p[2]));
+      }
+      return item.year ? String(item.year) : '';
+    }
+    case 'year': return item.year ? String(item.year) : '';
+    case 'duration': return item.duration ? (item.type === 'track' ? clock(item.duration) : duration(item.duration)) : '';
+    case 'addedAt': return item.addedAt ? fmtDate(new Date(item.addedAt * 1000)) : '';
+    case 'updatedAt': return item.updatedAt ? fmtDate(new Date(item.updatedAt * 1000)) : '';
+    case 'audienceRating': return item.audienceRating != null ? Number(item.audienceRating).toFixed(1) : '';
+    case 'rating': return item.rating != null ? Number(item.rating).toFixed(1) : '';
+    case 'userRating': return item.userRating != null ? (item.userRating / 2).toFixed(1).replace(/\.0$/, '') + ' ★' : 'Unrated';
+    case 'viewCount': return item.viewCount ? item.viewCount + (item.viewCount === 1 ? ' play' : ' plays') : '0 plays';
+    case 'unwatchedLeafCount': return item.leafCount != null ? Math.max(0, item.leafCount - (item.viewedLeafCount || 0)) + ' unwatched' : '';
+    case 'leafCount': return item.leafCount ? item.leafCount + (item.type === 'show' ? ' episodes' : ' tracks') : '';
+    case 'mediaSize': {
+      const bytes = media && (media.Part || []).reduce((s, p) => s + (p.size || 0), 0);
+      return fmtBytes(bytes);
+    }
+    case 'mediaBitrate': {
+      const kbps = media && media.bitrate;
+      return kbps ? (kbps >= 1000 ? (kbps / 1000).toFixed(1) + ' Mbps' : kbps + ' kbps') : '';
+    }
+    case 'mediaHeight': return media && media.videoResolution ? String(media.videoResolution).toUpperCase() : '';
+    case 'contentRating': return item.contentRating || '';
+    case 'studio': return item.studio || '';
+  }
+  return null;
+}
 
 // filter: start filtered ({ key, value, label }), e.g. a genre from Genres.
 // tabs: the library's tabs across the top (ui/libtabs.js).
@@ -48,11 +104,14 @@ export function LibraryScreen(section, { collection = null, collections = false,
   const sk = isShared(section) ? srv.id + ':' + section.key : section.key;
   // In someone else's library every title is theirs: no owner on each tile.
   if (isShared(section)) el.classList.add('shared-lib');
-  const head = h('header', 'lib-head', el);
+  const topBar = withTabs && !collection ? TopNav(el, { current: sectionBarId(section) }) : null;
+  if (topBar) el.classList.add('has-bar');
+  const head = h('header', 'lib-head' + (topBar ? ' under-bar' : ''), el);
   // The tabs and the toolbar are one row: ◀▶ along both.
   const libTabs = withTabs && !collection ? LibTabs(head, section, collections ? 'collections' : 'library', {
     onRight: () => { if (tools.length) { zone = 'tools'; toolIndex = 0; renderZone(); } },
   }) : null;
+  if (topBar) topBar.load();
   const titleEl = libTabs ? null : h('h1', 'lib-title', head);
   if (libTabs) {
     // The library's icon and its tabs.
@@ -63,7 +122,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
     // toolbar leaves no room for a long library name.
     titleEl.classList.add('lib-icon');
     head.classList.add('lib-head-icon');
-    titleEl.innerHTML = section.type === 'show' ? icons.tv : icons.film;
+    titleEl.innerHTML = section.type === 'show' ? icons.tv : section.type === 'artist' ? icons.music : icons.film;
   }
   const count = h('div', 'lib-count', head);
   const toolsEl = h('div', 'lib-tools', head);
@@ -80,16 +139,21 @@ export function LibraryScreen(section, { collection = null, collections = false,
 
   const whole = !collection && !collections && !group;
   const collectionList = collections || !!group;
-  const movies = section.type !== 'show';
-  const noun = collectionList ? 'collections' : movies ? 'movies' : 'shows';
+  const music = section.type === 'artist';
+  const movies = section.type === 'movie';
+  let musicType = music && whole && !startFilter ? (store.get('musicType:' + sk, 8) || 8) : 8;
+  const musicKind = () => MUSIC_TYPES.find(t => t.id === musicType) || MUSIC_TYPES[0];
+  const noun = () => (collectionList ? 'collections' : music ? musicKind().noun : movies ? 'movies' : 'shows');
   // The sort as Plex takes it ("titleSort", "audienceRating:desc", "random")
   // and its name; a whole library remembers it.
   const savedSort = whole && !startFilter ? store.get('sort:' + sk, null) : null;
-  let sort = savedSort ? savedSort.key : 'titleSort';
-  let sortLabel = savedSort ? savedSort.label : 'A–Z';
+  // A "Date viewed" sort saved before it was removed falls back to A–Z.
+  const keptSort = savedSort && !/^lastViewedAt/.test(savedSort.key) ? savedSort : null;
+  let sort = keptSort ? keptSort.key : 'titleSort';
+  let sortLabel = keptSort ? keptSort.label : 'A–Z';
   let serverSorts = null;
   // Settings → Hide watched → Everywhere: a library opens on Unwatched (it can still be turned off).
-  let unwatched = whole && (hidesWatched() || !!store.get('unwatched:' + sk, false));
+  let unwatched = whole && !music && (hidesWatched() || !!store.get('unwatched:' + sk, false));
   // Active filters, by Plex filter key: { value, label, neg }. A screen opened
   // on a filter (a genre from Genres) starts with just that one and doesn't
   // remember changes; a whole library remembers its filters.
@@ -107,9 +171,9 @@ export function LibraryScreen(section, { collection = null, collections = false,
   let tools = [];
   let toolIndex = 0;
 
-  const type = movies ? 1 : 2;
+  const type = () => (music ? musicType : movies ? 1 : 2);
 
-  hint.innerHTML = whole ? '<i class="key-yellow"></i> Sort &nbsp;&nbsp; CH ▲▼ Jump' : 'CH ▲▼ Jump';
+  hint.textContent = 'CH ▲▼ Jump';
   // With the tabs there's no room in the header: the count goes on the line
   // under the tools.
   if (libTabs) hint.insertBefore(count, hint.firstChild);
@@ -127,17 +191,18 @@ export function LibraryScreen(section, { collection = null, collections = false,
     if (listView()) return { cols: 1, kind: 'list', size: KINDS.list, gapX: 0, gapY: 40, captionH: 0 };
     const cols = pref('libraryDensity') || 7;
     const gapX = SPACING[pref('gridSpacing')] || SPACING.normal;
-    const w = Math.floor((W - 64 - 80 - gapX * (cols - 1)) / cols); // grid.css width less the ring's PAD both sides
-    return { cols, kind: 'grid', size: { w, h: Math.round(w * 1.5) }, gapX, gapY: Math.round(gapX * 0.7), captionH: 70 };
+    const w = Math.floor((W - 192 - gapX * (cols - 1)) / cols); // 96px margin each side, clear of the A–Z rail
+    return { cols, kind: 'grid', size: { w, h: music ? w : Math.round(w * 1.5) }, gapX, gapY: Math.round(gapX * 0.7), captionH: 70 };
   }
 
   let ready = false;
+  const gridTop = 200;
   let grid = makeGrid(gridShape());
   let builtWith = prefsVersion();
   function makeGrid(shape) {
     ready = false;
     const g = new Grid(Object.assign({}, shape, {
-      top: 200, height: H - 200, total: 0,
+      top: gridTop, height: H - gridTop, total: 0,
     getItem: i => items[i],
     onFocus: (item, index) => {
       // Warm posters for the row just past the recycled pool.
@@ -193,7 +258,8 @@ export function LibraryScreen(section, { collection = null, collections = false,
   const filterLabels = () => Object.keys(filters).map(k => filters[k].label).join(', ');
   function countText(total) {
     const labels = filterLabels();
-    return total + ' ' + (unwatched ? 'unwatched ' : '') + (total === 1 ? noun.replace(/s$/, '') : noun) + (labels ? '  ·  ' + labels : '');
+    const n = noun();
+    return total + ' ' + (unwatched ? 'unwatched ' : '') + (total === 1 ? n.replace(/s$/, '') : n) + (labels ? '  ·  ' + labels : '');
   }
 
   // Each label on two or more of the library's collections, as a tile: the
@@ -244,7 +310,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       });
     }
     if (collections) return server.collections(section.key, start, size).then(r => Object.assign(r, { items: r.items.map(c => Object.assign({ librarySectionID: section.key }, c)) }));
-    return server.items(section.key, start, size, { sort, type, unwatched, query: filterQuery(), summary: listView() });
+    return server.items(section.key, start, size, { sort, type: type(), unwatched, query: filterQuery(), summary: listView() });
   }
 
   async function loadPage(p) {
@@ -256,7 +322,10 @@ export function LibraryScreen(section, { collection = null, collections = false,
     try {
       const res = await fetchPage(p * PAGE, PAGE);
       if (gen !== generation) return;
-      res.items.forEach((it, i) => { items[p * PAGE + i] = it; });
+      res.items.forEach((it, i) => {
+        const sub = whole ? sortMetric(it, sort) : null;
+        items[p * PAGE + i] = sub != null ? Object.assign({}, it, { sub }) : it;
+      });
       pages.set(p, true);
       if (grid.total !== res.total) {
         grid.setTotal(res.total);
@@ -286,7 +355,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
     setText(count, countText(0));
     const make = tools.findIndex(t => t.make);
     setText(emptyEl, collections ? 'No collections in ' + section.title + ' yet.' + (make >= 0 ? ' Make one with New smart collection.' : '')
-      : group ? 'No collections here.' : 'No ' + noun + (filterLabels() || unwatched ? ' match.' : ' here yet.'));
+      : group ? 'No collections here.' : 'No ' + noun() + (filterLabels() || unwatched ? ' match.' : ' here yet.'));
     if (tools.length && zone === 'grid') {
       zone = 'tools';
       toolIndex = make >= 0 ? make : 0;
@@ -299,7 +368,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
     if (!whole || sort !== 'titleSort') return;
     const gen = generation;
     try {
-      const mc = await srv.get('/library/sections/' + section.key + '/firstCharacter', Object.assign({ type, unwatched: unwatched ? 1 : undefined }, filterQuery()));
+      const mc = await srv.get('/library/sections/' + section.key + '/firstCharacter', Object.assign({ type: type(), unwatched: unwatched ? 1 : undefined }, filterQuery()));
       if (gen !== generation) return;
       let start = 0;
       letters = (mc.Directory || []).map(d => {
@@ -389,7 +458,10 @@ export function LibraryScreen(section, { collection = null, collections = false,
       const total = results[0].res.total;
       const focusedKey = grid.current() && grid.current().ratingKey;
       const next = [];
-      results.forEach(({ p, res }) => res.items.forEach((it, i) => { next[p * PAGE + i] = it; }));
+      results.forEach(({ p, res }) => res.items.forEach((it, i) => {
+        const sub = whole ? sortMetric(it, sort) : null;
+        next[p * PAGE + i] = sub != null ? Object.assign({}, it, { sub }) : it;
+      }));
       // A new poster or background counts as a change too, so its tile draws again.
       const changed = total !== grid.total || next.some((it, i) => !items[i] || items[i].ratingKey !== it.ratingKey || items[i].viewCount !== it.viewCount
         || items[i].viewOffset !== it.viewOffset || items[i].thumb !== it.thumb || items[i].art !== it.art || items[i].title !== it.title);
@@ -448,11 +520,15 @@ export function LibraryScreen(section, { collection = null, collections = false,
       tools[tools.length - 1].make = true;
     }
     if (whole) {
-      add(unwatched ? icons.check : icons.uncheck, 'Unwatched', () => {
-        unwatched = !unwatched;
-        store.set('unwatched:' + sk, unwatched);
-        reload();
-      });
+      if (music) {
+        add(icons.music, musicKind().label, openMusicTypes);
+      } else {
+        add(unwatched ? icons.check : icons.uncheck, 'Unwatched', () => {
+          unwatched = !unwatched;
+          store.set('unwatched:' + sk, unwatched);
+          reload();
+        });
+      }
       add(icons.sort, sortLabel, openSorts);
       const n = Object.keys(filters).length;
       add(icons.filter, n ? 'Filters (' + n + ')' : 'Filter', openFilters);
@@ -469,12 +545,38 @@ export function LibraryScreen(section, { collection = null, collections = false,
   }
 
   function renderZone() {
-    toggleClass(el, 'in-tools', zone === 'tools' || zone === 'tabs');
+    toggleClass(el, 'in-tools', zone === 'tools' || zone === 'tabs' || zone === 'bar');
+    if (topBar) topBar.focus(zone === 'bar');
     if (libTabs && libTabs.active !== (zone === 'tabs')) libTabs.setActive(zone === 'tabs', tabsFromTools);
     tabsFromTools = false;
     toggleClass(el, 'in-letters', zone === 'letters');
+    grid.setActive(zone === 'grid');
     lightRail();
     tools.forEach((t, i) => toggleClass(t.el, 'focus', zone === 'tools' && i === toolIndex));
+  }
+
+  function openMusicTypes() {
+    showMenu({
+      title: 'Browse ' + sectionLabel(section),
+      items: MUSIC_TYPES.map(t => ({
+        icon: icons.music,
+        label: t.label,
+        on: t.id === musicType,
+        run: () => {
+          if (t.id === musicType) return;
+          musicType = t.id;
+          if (remember) store.set('musicType:' + sk, musicType);
+          serverSorts = null;
+          filterKinds = null;
+          filters = {};
+          if (remember) store.set('filters:' + sk, filters);
+          sort = 'titleSort';
+          sortLabel = 'A–Z';
+          reload();
+          loadSorts();
+        },
+      })),
+    });
   }
 
   // Filters: Title (typed), yes/no ones cycled with ◀▶ or OK (Any, Yes, No),
@@ -483,7 +585,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   async function openFilters() {
     if (!filterKinds) {
       try {
-        const mc = await srv.get('/library/sections/' + section.key + '/filters', { type }, { maxAge: 600000 });
+        const mc = await srv.get('/library/sections/' + section.key + '/filters', { type: type() }, { maxAge: 600000 });
         const byKey = {};
         (mc.Directory || []).forEach(d => { byKey[d.filter] = d; });
         filterKinds = FILTER_KEYS.map(k => byKey[k]).filter(Boolean);
@@ -546,6 +648,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   }
 
   function extraFilters() {
+    if (music) return [];
     const out = [
       { key: 'rating>>', title: 'Critic rating', values: [['6', '60% and up'], ['7', '70% and up'], ['8', '80% and up'], ['9', '90% and up']] },
       { key: 'audienceRating>>', title: 'Audience rating', values: [['6', '6 and up'], ['7', '7 and up'], ['8', '8 and up'], ['9', '9 and up']] },
@@ -574,7 +677,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   // A value list for one filter (genres, studios…); picking one goes back to Filters.
   async function pickValue(kind) {
     try {
-      const mc = await srv.get('/library/sections/' + section.key + '/' + kind.filter, { type }, { maxAge: 600000 });
+      const mc = await srv.get('/library/sections/' + section.key + '/' + kind.filter, { type: type() }, { maxAge: 600000 });
       const cur = filters[kind.filter];
       const values = (mc.Directory || []).map(d => ({
         label: d.title, on: !!cur && String(cur.value) === String(d.key),
@@ -591,29 +694,31 @@ export function LibraryScreen(section, { collection = null, collections = false,
     }
   }
 
-  // Sort: the server's sorts for this library, a few more Plex has but
-  // doesn't list (offered when its first title differs each way round), and
-  // Random last; the one in use again turns it around.
-  async function openSorts() {
+  // Sort: the server's sorts for this library, a few standard extras Plex
+  // supports, and Random last; the one in use again turns it around.
+  async function loadSorts() {
+    if (serverSorts) return serverSorts;
     const server = srv;
-    if (!serverSorts) {
-      let list = [];
-      try {
-        const mc = await server.get('/library/sections/' + section.key + '/sorts', { type }, { maxAge: 600000 });
-        list = (mc.Directory || []).filter(d => d.key && d.title)
-          .map(d => ({ key: d.key, descKey: d.descKey || d.key + ':desc', title: d.title, desc: d.defaultDirection === 'desc' }));
-      } catch (e) { error('sorts failed', e); }
-      if (!list.length) list = SORTS.map(o => ({ key: o.id.replace(':desc', ''), descKey: o.id.replace(':desc', '') + ':desc', title: o.label, desc: /:desc$/.test(o.id) }));
-      const extra = [['viewCount', 'Plays'], ['mediaSize', 'File size'], ['mediaBitrate', 'Bitrate'], ['updatedAt', 'Last updated'], ['year', 'Year'], ['userRating', 'Your rating']]
-        .filter(e => !list.some(c => c.key === e[0]));
-      const first = o => server.get('/library/sections/' + section.key + '/all', { type, sort: o, 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 1, excludeFields: 'summary,tagline' })
-        .then(mc => ((mc.Metadata || [])[0] || {}).ratingKey, () => null);
-      const works = await Promise.all(extra.map(e => Promise.all([first(e[0]), first(e[0] + ':desc')]).then(([a, b]) => !!a && !!b && a !== b)));
-      list = list.concat(extra.filter((e, i) => works[i]).map(e => ({ key: e[0], descKey: e[0] + ':desc', title: e[1], desc: true })));
-      const r = list.findIndex(c => c.key === 'random');
-      const random = r >= 0 ? list.splice(r, 1)[0] : { key: 'random', descKey: 'random', title: 'Random', desc: false };
-      serverSorts = list.concat([random]);
-    }
+    let list = [];
+    try {
+      const mc = await server.get('/library/sections/' + section.key + '/sorts', { type: type() }, { maxAge: 600000 });
+      list = (mc.Directory || []).filter(d => d.key && d.title && d.key !== 'lastViewedAt')
+        .map(d => ({ key: d.key, descKey: d.descKey || d.key + ':desc', title: d.title, desc: d.defaultDirection === 'desc' }));
+    } catch (e) { error('sorts failed', e); }
+    if (!list.length) list = SORTS.map(o => ({ key: o.id.replace(':desc', ''), descKey: o.id.replace(':desc', '') + ':desc', title: o.label, desc: /:desc$/.test(o.id) }));
+    const extra = [['viewCount', 'Plays'], ['updatedAt', 'Last updated'], ['userRating', 'Your rating']]
+      .concat(music ? [] : [['year', 'Year']])
+      .concat(movies ? [['mediaSize', 'File size'], ['mediaBitrate', 'Bitrate']] : [])
+      .filter(e => !list.some(c => c.key === e[0]));
+    list = list.concat(extra.map(e => ({ key: e[0], descKey: e[0] + ':desc', title: e[1], desc: true })));
+    const r = list.findIndex(c => c.key === 'random');
+    const random = r >= 0 ? list.splice(r, 1)[0] : { key: 'random', descKey: 'random', title: 'Random', desc: false };
+    serverSorts = list.concat([random]);
+    return serverSorts;
+  }
+
+  async function openSorts() {
+    await loadSorts();
     const items = serverSorts.map(c => {
       const inUse = c.key === sort || c.descKey === sort;
       const isDesc = sort === c.descKey && c.key !== c.descKey;
@@ -636,6 +741,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   }
 
   reload();
+  if (whole) loadSorts();
   // A Collections tab Home already knows is empty: the message and the
   // toolbar from the first frame, not after the server answers.
   const me = (session.user && session.user.uuid) || '';
@@ -656,11 +762,12 @@ export function LibraryScreen(section, { collection = null, collections = false,
   return {
     el,
     name: 'library',
-    destroy() { clearInterval(refreshTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchTitles(); },
+    destroy() { if (topBar) topBar.destroy(); clearInterval(refreshTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchTitles(); },
     onHide() { visible = false; },
     onShow() {
       visible = true;
       ambience.restore();
+      if (topBar) topBar.show();
       if (builtWith !== prefsVersion()) {
         // Settings → Library changed the grid; a new default view applies unless
         // this library has its own.
@@ -674,13 +781,19 @@ export function LibraryScreen(section, { collection = null, collections = false,
       if (Date.now() - refreshedAt > 5000) softRefresh();
     },
     onKey(action) {
+      if (zone === 'bar') {
+        if (topBar.onKey(action)) return true;
+        if (action === 'down') { zone = 'tabs'; renderZone(); return true; }
+        return action !== 'back';
+      }
       if (zone === 'tabs') {
-        if ((action === 'down' || action === 'back') && !grid.total) {
-          if (action === 'back') return false;
+        if (action === 'back') return false;
+        if (action === 'up' && topBar) { zone = 'bar'; renderZone(); return true; }
+        if (action === 'down' && !grid.total) {
           if (tools.length) { zone = 'tools'; toolIndex = Math.max(0, tools.findIndex(t => t.make)); renderZone(); }
           return true;
         }
-        if (action === 'down' || action === 'back') { zone = 'grid'; renderZone(); return true; }
+        if (action === 'down') { zone = 'grid'; renderZone(); return true; }
         return libTabs.onKey(action);
       }
       if (zone === 'tools') {
@@ -689,11 +802,14 @@ export function LibraryScreen(section, { collection = null, collections = false,
             if (toolIndex === 0 && libTabs) { zone = 'tabs'; tabsFromTools = true; renderZone(); return true; }
             toolIndex = Math.max(0, toolIndex - 1); renderZone(); return true;
           case 'right': toolIndex = Math.min(tools.length - 1, toolIndex + 1); renderZone(); return true;
-          case 'down': case 'back':
-            if (!grid.total) return action === 'back' ? false : true; // nothing below: Back leaves
+          case 'down':
+            if (!grid.total) return true;
             zone = 'grid'; renderZone(); return true;
+          case 'back': return false;
           case 'enter': if (tools[toolIndex]) tools[toolIndex].run(); return true;
-          case 'up': return false; // the Home button
+          case 'up':
+            if (topBar) { zone = 'bar'; renderZone(); return true; }
+            return false;
         }
         return true;
       }

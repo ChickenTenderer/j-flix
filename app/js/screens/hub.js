@@ -8,50 +8,71 @@ import { pref, SPACING } from '../util/prefs.js';
 import { serverOf } from '../session.js';
 import { metaLine } from '../util/format.js';
 import { error } from '../util/log.js';
+import { LibTabs } from '../ui/libtabs.js';
+import { TopNav, sectionBarId } from '../ui/topnav.js';
 
 const PAGE = 60;
 
 // hub: { title, key }; select(item) and menu(item) as the row had them.
 // Or hub.loadAll(): the whole list at once (a library merged across servers).
-// tools: buttons above the grid (▲ from the top row), [{ icon, label, run }];
-// label can be a function, read again by refresh(). run({ reload, refresh, el }):
-// reload refetches the list (after a removal), el is the button.
+// tools: buttons above the grid (▲ from the top row), [{ icon, label, active?, run }];
+// icon and label can be functions, read again by refresh(); active lights the
+// button. run({ reload, refresh, el }): reload refetches the list (after a
+// removal), el is the button.
 // menu(item, reload) likewise.
-export function HubScreen(hub, { select, menu, play, tools = [] }) {
+// redraw(): the same items, filled again (one changed in place, e.g. on the Watchlist).
+export function HubScreen(hub, { select, menu, play, tools = [], tabs: tabSection = null, tab = null, square = false }) {
   const el = h('div', 'screen library hub-page');
   const ambience = useAmbience();
-  const head = h('header', 'lib-head', el);
-  h('h1', 'lib-title', head).textContent = hub.title;
+  const topBar = tabSection ? TopNav(el, { current: sectionBarId(tabSection) }) : null;
+  if (topBar) el.classList.add('has-bar');
+  const head = h('header', 'lib-head' + (topBar ? ' under-bar' : ''), el);
+  let inTabs = false;
+  let inTools = false;
+  let inBar = false;
+  let toolIndex = 0;
+  const libTabs = tabSection ? LibTabs(head, tabSection, tab, {
+    onRight: () => { if (tools.length) { inTabs = false; inTools = true; toolIndex = 0; renderTools(); } },
+  }) : null;
+  if (topBar) topBar.load();
+  if (!libTabs) h('h1', 'lib-title', head).textContent = hub.title;
   const count = h('div', 'lib-count', head);
   const toolsEl = h('div', 'lib-tools', head);
   const focusInfo = h('div', 'lib-focus', el);
   let items = [];
   let loading = new Set();
   let alive = true;
-  let inTools = false;
-  let toolIndex = 0;
   const labelOf = t => (typeof t.label === 'function' ? t.label() : t.label);
-  const toolEls = tools.map(t => {
+  const toolEls = tools.map(() => {
     const b = h('div', 'btn btn-sm', toolsEl);
-    b.innerHTML = t.icon || '';
+    b.iconEl = h('span', 'tool-ico', b);
     b.labelEl = h('span', '', b);
-    b.labelEl.textContent = labelOf(t);
     return b;
   });
   function refreshTools() {
-    tools.forEach((t, i) => { toolEls[i].labelEl.textContent = labelOf(t); });
+    tools.forEach((t, i) => {
+      const b = toolEls[i];
+      const ico = typeof t.icon === 'function' ? t.icon() : (t.icon || '');
+      if (b._ico !== ico) { b._ico = ico; b.iconEl.innerHTML = ico; }
+      setText(b.labelEl, labelOf(t));
+      toggleClass(b, 'on', !!(typeof t.active === 'function' ? t.active() : t.active));
+    });
   }
-  function renderTools() {
-    toggleClass(el, 'in-tools', inTools);
+  refreshTools();
+  function renderTools(tabsFromTools = false) {
+    toggleClass(el, 'in-tools', inTools || inTabs || inBar);
+    if (topBar) topBar.focus(inBar);
     toolEls.forEach((b, i) => toggleClass(b, 'focus', inTools && i === toolIndex));
+    if (libTabs && libTabs.active !== inTabs) libTabs.setActive(inTabs, tabsFromTools);
   }
 
   const cols = pref('libraryDensity') || 7;
   const gapX = SPACING[pref('gridSpacing')] || SPACING.normal;
   const w = Math.floor((W - 64 - 80 - gapX * (cols - 1)) / cols); // as in library.js
+  const gridTop = 200;
   const grid = new Grid({
-    cols, kind: 'grid', size: { w, h: Math.round(w * 1.5) }, gapX, gapY: Math.round(gapX * 0.7), captionH: 70,
-    top: 200, height: H - 200,
+    cols, kind: 'grid', size: { w, h: square ? w : Math.round(w * 1.5) }, gapX, gapY: Math.round(gapX * 0.7), captionH: 70,
+    top: gridTop, height: H - gridTop,
     getItem: i => items[i],
     onFocus: item => {
       if (!item) { setText(focusInfo, ''); return; }
@@ -114,18 +135,42 @@ export function HubScreen(hub, { select, menu, play, tools = [] }) {
     loadPage(0);
   }
 
+  // Copies, so each tile sees a new item and fills it again.
+  function redraw() {
+    items = items.map(x => Object.assign({}, x));
+    grid.refresh();
+  }
+
   return {
     el,
     name: 'hub',
-    onShow() { ambience.restore(); grid.refresh(); },
+    get alive() { return alive; },
+    redraw,
+    reload,
+    onShow() { ambience.restore(); if (topBar) topBar.show(); grid.refresh(); },
     onKey(action) {
+      if (inBar) {
+        if (topBar.onKey(action)) return true;
+        if (action === 'down') { inBar = false; inTabs = true; renderTools(); return true; }
+        return action !== 'back';
+      }
+      if (inTabs) {
+        if (action === 'up' && topBar) { inTabs = false; inBar = true; renderTools(); return true; }
+        if (action === 'down') { inTabs = false; renderTools(); return true; }
+        if (action === 'back') return false;
+        return libTabs.onKey(action);
+      }
       if (inTools) {
         switch (action) {
-          case 'left': toolIndex = Math.max(0, toolIndex - 1); renderTools(); return true;
+          case 'left':
+            if (toolIndex === 0 && libTabs) { inTools = false; inTabs = true; renderTools(true); return true; }
+            toolIndex = Math.max(0, toolIndex - 1); renderTools(); return true;
           case 'right': toolIndex = Math.min(tools.length - 1, toolIndex + 1); renderTools(); return true;
           case 'down': case 'back': inTools = false; renderTools(); return true;
           case 'enter': tools[toolIndex].run({ reload, refresh: refreshTools, el: toolEls[toolIndex] }); return true;
-          case 'up': return false; // the Home button
+          case 'up':
+            if (topBar) { inTools = false; inBar = true; renderTools(); return true; }
+            return false;
         }
         return true;
       }
@@ -134,7 +179,10 @@ export function HubScreen(hub, { select, menu, play, tools = [] }) {
         case 'left': grid.move(-1, 0); return true;
         case 'right': grid.move(1, 0); return true;
         case 'up':
-          if (grid.index < grid.cols && tools.length) { inTools = true; renderTools(); return true; }
+          if (grid.index < grid.cols && (tools.length || libTabs)) {
+            if (libTabs) inTabs = true; else inTools = true;
+            renderTools(); return true;
+          }
           if (grid.index < grid.cols) return false;
           grid.move(0, -1); return true;
         case 'down': grid.move(0, 1); return true;
@@ -144,6 +192,6 @@ export function HubScreen(hub, { select, menu, play, tools = [] }) {
       }
       return false;
     },
-    destroy() { alive = false; },
+    destroy() { alive = false; if (topBar) topBar.destroy(); },
   };
 }

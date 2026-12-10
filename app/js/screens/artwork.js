@@ -103,7 +103,7 @@ export function ArtworkScreen(item, kind, { onDone } = {}) {
         case 'left': row.move(-1); return true;
         case 'right': row.move(1); return true;
         case 'enter': row.select(); return true;
-        case 'up': return false; // the Home button
+        case 'up': return false;
         case 'back': return false;
       }
       return true;

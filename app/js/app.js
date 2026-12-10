@@ -11,7 +11,6 @@ import { HomeScreen } from './screens/home.js';
 import { PlayerScreen } from './screens/player.js';
 import { LoginScreen } from './screens/login.js';
 import { initHud } from './ui/hud.js';
-import { showHomeButton } from './ui/homeButton.js';
 import { log, warn } from './util/log.js';
 import * as nav from './nav.js';
 import * as store from './util/store.js';
@@ -178,13 +177,7 @@ export function boot() {
     fitWindow();
     if (!isTizen) window.addEventListener('resize', fitWindow);
   }
-  // ▲ that a page didn't use (it's already at its top) offers the way Home,
-  // from two pages in or deeper (one page in, Back is the way Home).
-  router.init(document.getElementById('app'), action => {
-    if (action !== 'up' || router.depth() < 3) return false;
-    showHomeButton();
-    return true;
-  });
+  router.init(document.getElementById('app'));
   router.setKeyGuard(wake);
   initScreensaver();
   initHud(() => (router.top() && router.top().name) || '');

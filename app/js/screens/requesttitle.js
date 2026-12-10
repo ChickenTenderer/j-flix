@@ -140,7 +140,7 @@ export function RequestTitleScreen(initial, { openItem }) {
     }
     if (trailer) add(icons.film, 'Trailer', playTrailer);
     if (wlId && watchlisted != null) {
-      add(icons.bookmark, watchlisted ? 'On Watchlist' : 'Watchlist', () => {
+      add(watchlisted ? icons.bookmarkFilled : icons.bookmark, watchlisted ? 'On Watchlist' : 'Watchlist', () => {
         const next = !watchlisted;
         setWatchlisted(wlId, next).then(() => { watchlisted = next; if (alive) renderButtons(); }, e => error('watchlist failed', e));
       });
@@ -268,7 +268,7 @@ export function RequestTitleScreen(initial, { openItem }) {
       if (action === 'right') { index = Math.min(buttons.length - 1, index + 1); renderButtons(); return true; }
       if (action === 'enter') { if (buttons[index]) buttons[index].run(); return true; }
       if (action === 'menu') { openRequest(Object.assign({}, initial, { seerr: ref }), load); return true; }
-      if (action === 'up') return false; // the Home button
+      if (action === 'up') return false;
       return action === 'down';
     },
     destroy() { alive = false; pageClock.stop(); art.destroy(); },

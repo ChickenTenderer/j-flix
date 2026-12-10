@@ -27,9 +27,12 @@ const DEFAULTS = {
   homeLogo: true,        // J-FLIX logo at the left of the home top bar
   stillWatching: 2,      // hours of autoplay with no key press before asking "Still watching?"; 0 = never
   stillWatchingEpisodes: 0, // or after this many episodes autoplayed in a row with no key press; 0 = no limit
+  libsInBar: 'fit',      // libraries in Home's top bar: 'fit' (as many as fit, rest in More), 'list' (all in Libraries) or 'scroll' (all in the bar)
   shelvesInBar: 'fit',   // pinned collections and playlists in Home's top bar: 'fit' (as many as fit, the rest in the Pinned list) or 'list' (all in the list)
   homeRefresh: 2,        // minutes between automatic refreshes of Home while it's showing; 0 = off
   hideWatched: 'off',    // watched titles left out: 'off', 'home' (Home's rows but Continue Watching) or 'all' (also libraries, Recommended, collections, a show's episodes)
+  libraryOrder: [],      // Settings → Account → Libraries: section keys in order
+  libraryHidden: null,   // null: movies & shows only; array: section keys hidden from J-FLIX
   tileCorners: 'rounded', // posters and thumbnails: 'rounded' or 'square'
   autoplay: 10,          // up-next countdown in seconds; 0 = don't play the next one by itself
   continueWatching: 'page', // OK on a Continue Watching tile: 'page' opens it, 'play' resumes
@@ -67,7 +70,7 @@ const DEFAULTS = {
   spoilerTitles: false,   // with spoilerPictures: their titles as "Episode 3" too
   showWatched: true,     // check badge on watched items
   showUnwatchedCount: true, // unwatched-episode count on shows and seasons
-  uiSize: 100,           // interface size in percent (util/screen.js): 100 for across the room, down to 70 up close
+  uiSize: 90,            // interface size in percent (util/screen.js): 100 for across the room, down to 70 up close
   focusStyle: 'pop',     // how focus shows on tiles: 'slide' (border), 'spotlight' or 'magnify' (ui/focusfx.js)
   rowFocus: 'middle',    // a row's focused tile: 'left' (fixed in the first place, the row slides, as Plex) or 'middle'
   focusAnimation: true,  // off: focus and rows jump instead of sliding or fading
@@ -95,6 +98,7 @@ const DEFAULTS = {
   streamTags: false,     // the player's controls tag what plays (4K · HEVC · Dolby Vision, EAC3 5.1), and what Plex converts
   castOnPause: true,     // ...and while paused, who's starring (▲ focuses a face, OK opens their page)
   displayMode: 'fit',    // video: 'fit' (whole picture, black bars) or 'stretch' (fills the screen)
+  fileSubStyle: true,    // subtitles: use the style built into an MKV file (placement, colours) or J-FLIX's style
   recapButton: true,    // YouTube recaps (plex/recap.js): Recap… in a show's menu, Recap of the season before in a season's
   youtubeKey: '',       // YouTube Data API key for finding recaps; empty: asked for on first use
   recapSubs: true,      // recaps: YouTube's captions on (written ones first, else automatic)

@@ -16,6 +16,7 @@ import { LibTabs } from '../ui/libtabs.js';
 import { slimHub } from '../util/shelves.js';
 import * as store from '../util/store.js';
 import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
+import { TopNav, sectionBarId } from '../ui/topnav.js';
 
 const TOP = 200;
 const HERO_TOP = 600; // as Home's rows
@@ -26,8 +27,13 @@ const HERO_TOP = 600; // as Home's rows
 // hero: laid out as Home, the focused title's details and backdrop above the
 // rows (a library's Recommended).
 // cache: a store key to keep the rows under and show them from at once (below).
-export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, hero: withHero = false, cache = '' } = {}) {
+// tools: buttons under the top bar (▲ from the first row), [{ icon, label, active?, run }].
+// bar: the top bar's entry this page is (Explore, Watchlist): the bar sits above
+// the page, with no title of its own; ▲ from the top goes to it.
+export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, hero: withHero = false, cache = '', tools = [], bar: barId = '', square = false } = {}) {
   const el = h('div', 'screen rows-page' + (withHero ? ' rows-hero' : ''));
+  const effectiveBar = barId || (tabSection ? sectionBarId(tabSection) : '');
+  const topBar = effectiveBar ? TopNav(el, { current: effectiveBar }) : null;
   const ambience = useAmbience();
   const art = withHero ? new HeroArt(el, 'hero-art home-art') : null;
   const info = withHero ? h('div', 'hero-info', el) : null;
@@ -75,16 +81,46 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     clearTimeout(heroTimer);
     heroTimer = setTimeout(() => showHero(it), isFast() ? 160 : 60);
   }
-  const libTabs = tabSection ? LibTabs(h('header', 'lib-head', el), tabSection, tab) : null;
-  const titleEl = libTabs ? null : h('h1', 'lib-title rows-title', el);
-  if (titleEl) titleEl.textContent = title;
+  const libTabs = tabSection ? LibTabs(h('header', 'lib-head' + (topBar ? ' under-bar' : ''), el), tabSection, tab) : null;
+  let titleEl = null;
+  let toolEls = [];
+  if (!libTabs && tools.length) {
+    const head = h('header', 'ins-head' + (topBar ? ' under-bar' : ''), el);
+    if (!topBar) { titleEl = h('h1', 'ins-title', head); titleEl.textContent = title; }
+    const choices = h('div', 'ins-choices', head);
+    toolEls = tools.map(() => {
+      const b = h('div', 'ins-chip', choices);
+      b.iconEl = h('span', 'tool-ico', b);
+      b.labelEl = h('span', '', b);
+      return b;
+    });
+  } else if (!libTabs && !topBar) {
+    titleEl = h('h1', 'lib-title rows-title', el);
+    titleEl.textContent = title;
+  }
   let inTabs = false;
+  let inTools = false;
+  let inBar = false; // focus is on the top bar
+  let toolIndex = 0;
+  function refreshTools() {
+    tools.forEach((t, i) => {
+      const b = toolEls[i];
+      if (!b) return;
+      const ico = typeof t.icon === 'function' ? t.icon() : (t.icon || '');
+      if (b._ico !== ico) { b._ico = ico; b.iconEl.innerHTML = ico; }
+      setText(b.labelEl, typeof t.label === 'function' ? t.label() : t.label);
+      toggleClass(b, 'on', !!(typeof t.active === 'function' ? t.active() : t.active));
+    });
+  }
+  refreshTools();
   const status = h('div', 'rows-status', el);
   const clip = h('div', 'rows-clip', el);
   // With the hero the clip is the whole screen: rows above the focused one
   // go on up past its details and off the top (ui/stepinfo.js).
   const base = withHero ? HERO_TOP : 0;
-  clip.style.top = (withHero ? 0 : TOP) + 'px';
+  const clipTop = withHero ? 0 : (tools.length && !libTabs ? 180 : TOP);
+  clip.style.top = clipTop + 'px';
+  if (tools.length && !libTabs) status.style.top = '260px';
   const body = h('div', 'rows-body', clip);
   let rows = [];
   let rowIndex = 0;
@@ -92,13 +128,15 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
 
   function render() {
     if (libTabs) libTabs.setActive(inTabs);
-    if (art && inTabs) { art.stopTrailer(); heroItem = null; }
+    if (topBar) topBar.focus(inBar);
+    if (toolEls.length) toolEls.forEach((b, i) => toggleClass(b, 'focus', inTools && i === toolIndex));
+    if (art && (inTabs || inTools || inBar)) { art.stopTrailer(); heroItem = null; }
     rows.forEach((r, i) => {
-      r.setActive(!inTabs && i === rowIndex);
+      r.setActive(!inTabs && !inTools && !inBar && i === rowIndex);
       toggleClass(r.el, 'row-far', Math.abs(i - rowIndex) > 2);
     });
     const row = rows[rowIndex];
-    if (row && !inTabs) onFocusItem(row.current());
+    if (row && !inTabs && !inTools && !inBar) onFocusItem(row.current());
     if (withHero) rows.forEach((r, i) => { toggleClass(r.el, 'above', i < rowIndex); setTransform(r.el, i < rowIndex ? 'translateY(' + (-DETAILS_H) + 'px)' : ''); });
     setTransform(body, 'translateY(' + (base - (row && rowIndex > 0 ? row.top : 0)) + 'px)');
   }
@@ -124,7 +162,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     groups.forEach(g => {
       const kind = g.wide ? 'wide' : 'poster';
       const row = new Row({
-        title: g.title, kind, caption: true, items: g.items,
+        title: g.title, kind, size: square && !g.wide ? { w: 240, h: 240 } : undefined, caption: true, items: g.items,
         onFocus: onFocusItem, onSelect: g.onSelect || openItem,
       });
       row.title = g.title;
@@ -165,32 +203,59 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       if (!rows.length) setText(status, 'Couldn\'t load this page.');
     });
   }
+  if (topBar) topBar.load();
   refresh();
 
   return {
     el,
     name: 'rows',
+    get alive() { return alive; },
+    show,
     onShow() {
       ambience.restore();
+      if (topBar) topBar.show();
       if (titleEl) fitText(titleEl, 58, 36);
-      if (art && !inTabs && rows[rowIndex]) art.playTrailer(rows[rowIndex].current());
+      if (art && !inTabs && !inTools && rows[rowIndex]) art.playTrailer(rows[rowIndex].current());
     },
     onHide() { if (art) art.stopTrailer(); },
     onKey(action) {
+      if (inBar) {
+        if (topBar.onKey(action)) return true;
+        if (action === 'down') { inBar = false; if (libTabs) inTabs = true; render(); return true; }
+        return action !== 'back'; // Back leaves the page (Home is under it)
+      }
       if (inTabs) {
-        if ((action === 'down' || action === 'back') && rows.length) { inTabs = false; render(); return true; }
+        if (action === 'back') return false;
+        if (action === 'up' && topBar) { inTabs = false; inBar = true; render(); return true; }
+        if (action === 'down' && rows.length) { inTabs = false; render(); return true; }
         return libTabs.onKey(action);
+      }
+      if (inTools) {
+        switch (action) {
+          case 'left': toolIndex = Math.max(0, toolIndex - 1); render(); return true;
+          case 'right': toolIndex = Math.min(tools.length - 1, toolIndex + 1); render(); return true;
+          case 'enter': tools[toolIndex].run({ refresh, show, refreshTools, el: toolEls[toolIndex] }); return true;
+          case 'down': if (rows.length) { inTools = false; render(); } return true;
+          case 'back': return false;
+          case 'up':
+            if (!topBar) return false;
+            inTools = false; inBar = true; render(); return true;
+        }
+        return true;
       }
       const row = rows[rowIndex];
       if (!row) {
-        if (action === 'up' && libTabs) { inTabs = true; render(); return true; }
+        if (action === 'up' && (libTabs || tools.length)) { inTabs = !!libTabs; inTools = !libTabs; render(); return true; }
+        if (action === 'up' && topBar) { inBar = true; render(); return true; }
         return false;
       }
       switch (action) {
         case 'up':
           if (rowIndex > 0) { if (info) { const d = row.top - rows[rowIndex - 1].top; stepDetails(info, d, -(d + DETAILS_H)); } rowIndex--; render(); return true; }
           if (libTabs) { inTabs = true; render(); return true; }
-          return false; // the Home button
+          if (tools.length) { inTools = true; render(); return true; }
+          if (topBar) { inBar = true; render(); return true; }
+          return false;
         case 'down': if (rowIndex < rows.length - 1) { if (info) { const d = rows[rowIndex + 1].top - row.top; stepDetails(info, -(d + DETAILS_H), d); } rowIndex++; render(); } return true;
         case 'left': row.move(-1); return true;
         case 'right': row.move(1); return true;
@@ -203,6 +268,6 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       }
       return false;
     },
-    destroy() { alive = false; clearTimeout(heroTimer); clearTimeout(artTimer); if (art) art.destroy(); },
+    destroy() { alive = false; clearTimeout(heroTimer); clearTimeout(artTimer); if (art) art.destroy(); if (topBar) topBar.destroy(); },
   };
 }

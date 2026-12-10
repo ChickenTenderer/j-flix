@@ -137,6 +137,9 @@ export function SettingsScreen() {
       sample(subRow('Weight', 'weight', SUB_WEIGHTS.map(x => x[0])), 'Thin to bold letters.'),
       tip(subRow('Position', 'position', SUB_POSITIONS.map(x => x[0])), 'How high on the screen subtitles sit.'),
       sample(subRow('Style', 'back', SUB_BACKS), 'An outline, a shadow or a box behind the letters.'),
+      tip({ label: 'Subtitle styling', value: pref('fileSubStyle') ? 'File\u2019s own' : 'J-FLIX',
+        toggle: true, run: () => { setPref('fileSubStyle', !pref('fileSubStyle')); build(); } },
+        'Use the style built into an MKV file (placement and colours), or always draw subtitles in J-FLIX\u2019s style.'),
       tip({ label: 'After rewinding', value: pref('rewindSubs') ? 'Show them until it\'s back where it was' : 'Off',
         toggle: true, run: () => { setPref('rewindSubs', !pref('rewindSubs')); build(); } },
       'With subtitles off, rewinding shows them until the video is back where it was, for “what did they say?”.'),
@@ -173,6 +176,7 @@ export function SettingsScreen() {
       { heading: 'Start and top bar' },
       tip({ label: 'Start on', value: startLabel(), chevron: true, run: () => pickStart() }, 'What J-FLIX opens at launch: Home, Explore, a library or something pinned. Back from it goes to Home.'),
       tip({ label: 'Top bar', value: topBarLabel(), chevron: true, run: () => editTopBar() }, 'Order the top bar\'s entries and hide the ones you don\'t use.'),
+      tip(cycleRow('Libraries in bar', 'libsInBar', { fit: 'As many as fit, then a list', list: 'All in one list', scroll: 'All in the bar (scroll)' }), 'Libraries in the top bar: as many as fit with the rest under More, all in one Libraries list, or all in the bar scrolling.'),
       tip(cycleRow('Pinned', 'shelvesInBar', { fit: 'As many as fit, then a list', list: 'All in one list' }), 'Pinned collections and playlists in the top bar: as many as fit, then a list; or all in one list.'),
       tip(cycleRow('Shuffle button plays', 'homeShuffle', SHUFFLE_MODES), 'What the Shuffle button on Home plays.'),
       tip(toggleRow('J-FLIX logo', 'homeLogo'), 'The J-FLIX wordmark at the start of the top bar.'),
@@ -296,6 +300,8 @@ export function SettingsScreen() {
       // A Home user who isn't the admin sees these but can't change them.
       tip({ label: 'Server', value: session.server ? session.server.name : '—', chevron: isAdmin(), run: isAdmin() ? switchServer : () => {} },
         isAdmin() ? 'The Plex server J-FLIX plays from. OK looks again or picks another.' : 'The Plex server J-FLIX plays from.'),
+      tip({ label: 'Libraries', value: librariesLabel(), chevron: true, run: () => editLibraries() },
+        'Choose which libraries from your server appear in J-FLIX, and their order. Includes movies, TV shows, photos, music and more.'),
       // Plex Home: only when the Home has more than one user.
       ...(home.length > 1 ? [
         tip({ label: 'User', value: session.user ? session.user.title : '—', action: 'Switch', chevron: true, run: pickUser },
@@ -900,6 +906,70 @@ export function SettingsScreen() {
       { label: 'Show all', run: () => { save([]); setPref('airingAired', true); setPref('airingSoon', true); setPref('airingRows', true); build(); } },
     ]);
     menu = showMenu({ title: 'Additional Rows', subtitle: 'OK shows or hides', items, focus, onClose: build, oneLine: true });
+  }
+
+  const LIB_TYPES = { movie: 'Movies', show: 'TV Shows', photo: 'Photos', artist: 'Music' };
+  let allServerLibs = null;
+  function librariesLabel() {
+    const hidden = pref('libraryHidden');
+    if (hidden == null) return 'Movies & TV Shows';
+    if (!allServerLibs) return hidden.length ? 'Custom' : 'All shown';
+    const shown = allServerLibs.filter(s => !hidden.includes(String(s.key)));
+    if (!shown.length) return 'All hidden';
+    if (shown.length === allServerLibs.length) return 'All shown';
+    return shown.map(s => s.title).join(', ');
+  }
+  async function editLibraries(focus = 0) {
+    if (!session.server) return;
+    if (!allServerLibs) allServerLibs = await session.server.allSections().catch(() => []);
+    if (!allServerLibs.length) {
+      showMenu({ title: 'Libraries', subtitle: 'No libraries found on this server.', items: [{ icon: icons.check, label: 'OK', run: () => {} }] });
+      return;
+    }
+    const order = (pref('libraryOrder') || []).slice();
+    const hiddenPref = pref('libraryHidden');
+    const hidden = hiddenPref == null
+      ? allServerLibs.filter(s => s.type !== 'movie' && s.type !== 'show').map(s => String(s.key))
+      : hiddenPref.slice();
+    const rank = k => { const i = order.indexOf(String(k)); return i < 0 ? 1e9 : i; };
+    const sorted = allServerLibs.slice().sort((a, b) => rank(a.key) - rank(b.key));
+    const keys = sorted.map(s => String(s.key));
+    let menu;
+    const reopen = row => { menu.close(); editLibraries(row); };
+    const save = (nextOrder, nextHidden) => {
+      setPref('libraryOrder', nextOrder);
+      setPref('libraryHidden', nextHidden);
+      barSections = null;
+      sectionList = null;
+      // Keep the top bar's saved order in sync with the new library order,
+      // and bump topBarVersion() so Home's top bar reloads right away.
+      const tb = topBar();
+      const nonSec = tb.order.filter(id => id.indexOf('section:') !== 0);
+      setTopBar({ order: nextOrder.length && nonSec.length ? nextOrder.map(k => 'section:' + k).concat(nonSec) : nonSec, hidden: tb.hidden });
+    };
+    const items = sorted.map((s, i) => {
+      const k = String(s.key);
+      const isHidden = hidden.includes(k);
+      const kind = LIB_TYPES[s.type] || s.type || '';
+      return {
+        icon: isHidden ? icons.eyeOff : icons.eye,
+        label: s.title + (kind ? '  ·  ' + kind : ''),
+        stay: true,
+        run: () => {
+          const next = isHidden ? hidden.filter(x => x !== k) : hidden.concat([k]);
+          save(keys, next);
+          reopen(i);
+        },
+        adjust: dir => {
+          const j = i + dir;
+          if (j < 0 || j >= keys.length) return;
+          const t = keys[i]; keys[i] = keys[j]; keys[j] = t;
+          save(keys, hidden);
+          reopen(j);
+        },
+      };
+    }).concat([null, { label: 'Reset to Movies & TV Shows', run: () => { save([], null); build(); } }]);
+    menu = showMenu({ title: 'Libraries', subtitle: 'OK shows or hides  ·  ◀ ▶ move up or down', items, focus, onClose: build, oneLine: true });
   }
 
   // Home, or a library to open at launch (Back from it goes to Home).

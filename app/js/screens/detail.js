@@ -347,7 +347,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (trailer) add(icons.film, 'Trailer', () => playItem(trailer, { offset: 0 }));
     const wlId = item.type !== 'episode' && discoverId(item);
     if (wlId && !item.missing) {
-      add(icons.bookmark, watchlisted ? 'On Watchlist' : 'Watchlist', () => {
+      add(watchlisted ? icons.bookmarkFilled : icons.bookmark, watchlisted ? 'On Watchlist' : 'Watchlist', () => {
         const next = !watchlisted;
         setWatchlisted(wlId, next).then(() => { watchlisted = next; renderButtons(); }, e => error('watchlist failed', e));
       });
@@ -933,12 +933,12 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       if (zone === 'summary') {
         if (action === 'enter') { revealSummary(); return true; }
         if (action === 'down') { zone = 'buttons'; renderFocus(); return true; }
-        if (action === 'up') return false; // the Home button
+        if (action === 'up') return false;
         if (action === 'back') { zone = 'buttons'; renderFocus(); return true; }
         return true;
       }
       if (action === 'up' && zone === 'buttons' && hidden()) { zone = 'summary'; renderFocus(); return true; }
-      if (action === 'up') return moveZone(-1); // false at the top: the Home button
+      if (action === 'up') return moveZone(-1);
       if (action === 'down') { moveZone(1); return true; }
       if (action === 'play' || action === 'playpause') {
         const t = zone === 'episodes' ? episodes.row.current() : target();

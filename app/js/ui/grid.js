@@ -26,6 +26,7 @@ export class Grid {
     this.onNeed = onNeed;
     this.index = 0;
     this.scrollRow = 0;
+    this.active = true;
 
     // The box reaches PAD past the tiles on every side, so the focus ring's
     // glow isn't clipped square at the edges (CSS offsets the track by PAD).
@@ -107,6 +108,12 @@ export class Grid {
     if (this.onFocus) this.onFocus(this.current(), this.index);
   }
 
+  setActive(on) {
+    if (this.active === on) return;
+    this.active = on;
+    this.render();
+  }
+
   select() {
     const item = this.current();
     if (item && this.onSelect) this.onSelect(item, this.index);
@@ -125,7 +132,7 @@ export class Grid {
       // Focus styles (focusfx.js): the focused tile and those near it.
       for (let c = 0; c < this.cols; c++) {
         const d = Math.abs(r - focusRow) + Math.abs(c - col);
-        magnify(slot.tiles[c], d <= this.spread ? d : -1);
+        magnify(slot.tiles[c], this.active && d <= this.spread ? d : -1);
       }
       if (slot.row === r) continue;
       slot.row = r;

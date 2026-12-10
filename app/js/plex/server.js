@@ -1,12 +1,17 @@
 // Plex Media Server API, scoped to the features this client uses.
 import { request, withQuery, identity } from './client.js';
+import { pref } from '../util/prefs.js';
 
-const SUPPORTED_HUB_TYPES = { movie: 1, show: 1, episode: 1, season: 1, mixed: 1, clip: 1 };
+const SUPPORTED_HUB_TYPES = { movie: 1, show: 1, episode: 1, season: 1, mixed: 1, clip: 1, artist: 1, album: 1, track: 1 };
+
+function renameHub(h) {
+  return h.title === 'Recently Played Music' ? Object.assign({}, h, { title: 'Recently Played Artists' }) : h;
+}
 
 // Asked from the TV with X-Plex-Platform "Samsung", Plex answers every file's
 // container as "xxx" (the same request from a computer gets "mkv"), which
 // ruled out direct play. Take it from the file's extension instead.
-const EXT_CONTAINER = { mkv: 'mkv', mp4: 'mp4', m4v: 'mp4', mov: 'mov', webm: 'webm', avi: 'avi', ts: 'mpegts', m2ts: 'mpegts', mts: 'mpegts', wmv: 'asf', flv: 'flv', mpg: 'mpeg', mpeg: 'mpeg' };
+const EXT_CONTAINER = { mkv: 'mkv', mp4: 'mp4', m4v: 'mp4', mov: 'mov', webm: 'webm', avi: 'avi', ts: 'mpegts', m2ts: 'mpegts', mts: 'mpegts', wmv: 'asf', flv: 'flv', mpg: 'mpeg', mpeg: 'mpeg', mp3: 'mp3', flac: 'flac', m4a: 'mp4', aac: 'aac', ogg: 'ogg', opus: 'opus', wav: 'wav', wma: 'asf', alac: 'mp4', aiff: 'aiff' };
 function fixContainers(list) {
   if (!Array.isArray(list)) return;
   list.forEach(m => (m.Media || []).forEach(media => {
@@ -89,9 +94,21 @@ export class Server {
     return withQuery(this.uri + path, Object.assign({ 'X-Plex-Token': this.token }, params));
   }
 
-  async sections() {
+  async allSections() {
     const mc = await this.get('/library/sections', null, { maxAge: 300000 });
-    return (mc.Directory || []).filter(d => d.type === 'movie' || d.type === 'show').map(d => Object.assign({}, d, { $srv: this.id }));
+    return (mc.Directory || []).map(d => Object.assign({}, d, { $srv: this.id }));
+  }
+
+  async sections() {
+    const all = await this.allSections();
+    const hidden = pref('libraryHidden');
+    const order = pref('libraryOrder') || [];
+    const shown = hidden == null
+      ? all.filter(d => d.type === 'movie' || d.type === 'show' || d.type === 'artist')
+      : all.filter(d => !hidden.includes(String(d.key)));
+    if (!order.length) return shown;
+    const rank = k => { const i = order.indexOf(String(k)); return i < 0 ? 1e9 : i; };
+    return shown.slice().sort((a, b) => rank(a.key) - rank(b.key));
   }
 
   async photoSections() {
@@ -108,7 +125,7 @@ export class Server {
       this.get('/hubs', { count: 24, includeExternalMedia: 0 }),
       this.get('/hubs/continueWatching', { count: 24 }).catch(() => null),
     ]);
-    let hubs = (mc.Hub || []).filter(h => h.size > 0 && SUPPORTED_HUB_TYPES[h.type] && h.Metadata);
+    let hubs = (mc.Hub || []).filter(h => h.size > 0 && SUPPORTED_HUB_TYPES[h.type] && h.Metadata).map(renameHub);
     const merged = cw && (cw.Hub || [])[0];
     if (!merged) return hubs;
     const at = hubs.findIndex(h => /continue|ondeck/i.test(h.hubIdentifier));
@@ -119,9 +136,9 @@ export class Server {
     return hubs;
   }
 
-  // The signed-in user's video playlists (each Plex Home user has their own).
-  async playlists() {
-    const mc = await this.get('/playlists', { playlistType: 'video' });
+  // The signed-in user's playlists (each Plex Home user has their own).
+  async playlists(type = 'video') {
+    const mc = await this.get('/playlists', { playlistType: type });
     return mc.Metadata || [];
   }
 
@@ -135,9 +152,9 @@ export class Server {
     });
   }
 
-  async createPlaylist(title, ratingKey) {
+  async createPlaylist(title, ratingKey, type = 'video') {
     const mc = await request(this.uri + '/playlists', {
-      method: 'POST', token: this.token, params: { type: 'video', title, smart: 0, uri: this.playlistUri(ratingKey) },
+      method: 'POST', token: this.token, params: { type, title, smart: 0, uri: this.playlistUri(ratingKey) },
     });
     return ((mc.MediaContainer || mc).Metadata || [])[0] || null;
   }
@@ -149,7 +166,7 @@ export class Server {
 
   async sectionHubs(sectionId) {
     const mc = await this.get('/hubs/sections/' + sectionId, { count: 24 });
-    return (mc.Hub || []).filter(h => h.size > 0 && SUPPORTED_HUB_TYPES[h.type] && h.Metadata);
+    return (mc.Hub || []).filter(h => h.size > 0 && SUPPORTED_HUB_TYPES[h.type] && h.Metadata).map(renameHub);
   }
 
   // query: extra filters as Plex query parameters, e.g. { genre: 4, 'hdr!': 1, title: 'star' }
@@ -387,12 +404,18 @@ export class Server {
     return startUrl.replace('/start.m3u8', '/subtitles');
   }
 
+  // Plain text from a server path (e.g. a lyrics stream).
+  async text(path) {
+    const res = await request(this.uri + path, { token: this.token, raw: true });
+    return res.text();
+  }
+
   // PMS 1.42+ rejects start.m3u8 unless a decision was made for the session
   // first. Plex reads the identity headers over the query, so the URL's
   // platform (Generic when uncapped) goes in the headers too.
   transcodeDecision(url) {
     const platform = /[?&]X-Plex-Platform=([^&]*)/.exec(url);
-    return request(url.replace('/start.m3u8', '/decision'), {
+    return request(url.replace(/\/start\.(m3u8|mp3)/, '/decision'), {
       headers: platform ? { 'X-Plex-Platform': decodeURIComponent(platform[1]) } : undefined,
     });
   }
@@ -477,5 +500,14 @@ export class Server {
     return request(this.uri + '/video/:/transcode/universal/stop', {
       token: this.token, params: { session }, timeout: 5000,
     }).catch(() => {});
+  }
+
+  // Fallback audio transcode when the browser/TV cannot direct-play a track.
+  audioTranscodeUrl(item, { session }) {
+    return withQuery(this.uri + '/music/:/transcode/universal/start.mp3', Object.assign({}, identity(), {
+      path: item.key || ('/library/metadata/' + item.ratingKey),
+      mediaIndex: 0, partIndex: 0, protocol: 'http', directPlay: 0, directStream: 1,
+      musicBitrate: 320, maxAudioBitrate: 320, session, 'X-Plex-Token': this.token,
+    }));
   }
 }

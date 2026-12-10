@@ -141,7 +141,7 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
   const focusEl = h('div', 'lib-focus diary-focus', el);
   const listEl = h('div', 'diary-list', el);
   const colsEl = h('div', 'diary-cols', listEl);
-  ['Month', 'Day', 'Film', 'Rating'].forEach(t => { h('span', '', colsEl).textContent = t; });
+  ['Month', 'Day', 'Film', 'Watched by'].forEach(t => { h('span', '', colsEl).textContent = t; });
   // The rows slide under a fade below the column names.
   const clip = h('div', 'diary-clip', listEl);
   const track = h('div', 'diary-track', clip);
@@ -174,8 +174,8 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
     const again = h('i', 'diary-again', line);
     again.innerHTML = icons.restart;
     const year = h('div', 'diary-year', text);
-    const rating = h('div', 'diary-stars', r);
-    pool.push({ r, month, mName, mYear, day, ph, img, title, year, rating, again, at: -1 });
+    const who = h('div', 'diary-who', r);
+    pool.push({ r, month, mName, mYear, day, ph, img, title, year, who, again, at: -1 });
   }
 
   // The rows around the focused one, from the pool (a row per pool slot, by index).
@@ -202,7 +202,7 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
       loadImage(p.img, e.item.thumb ? session.server.image(e.item.thumb, 150, 225) : '');
       setText(p.title, e.item.title || '');
       setText(p.year, e.item.year ? String(e.item.year) : '');
-      setText(p.rating, stars(e.item.userRating));
+      setText(p.who, e.who || '');
       p.again.style.display = e.again ? '' : 'none';
     }
   }
@@ -275,7 +275,8 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
           item = { type: 'movie', title: p.item.title, year: p.item.year, thumb: p.item.poster, guid };
           gone.set(p.item.id, item);
         }
-        plays.push({ item, at: p.at, id: p.id });
+        const myName = (session.user && session.user.title) || 'Me';
+        plays.push({ item, at: p.at, id: p.id, who: myName, accountID: 'me' });
       }
       after = page.next;
       if (!after) done = true;
@@ -329,6 +330,9 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
         if (got.length < PAGE || (got.length && got[got.length - 1].viewedAt < from)) break;
       }
       if (!plays.length) { setText(note, from ? 'No films watched in this time.' : 'No films in the watch history yet.'); return; }
+      const accts = {};
+      (((await server.get('/accounts').catch(() => ({}))).Account) || []).forEach(a => { accts[String(a.id)] = a.name || 'Someone'; });
+      if (!alive) return;
       // Each film's details (poster, year, your rating), fifty at a time.
       const keys = [...new Set(plays.map(p => keyOf(p.ratingKey || p.key)).filter(Boolean))];
       const details = {};
@@ -343,12 +347,12 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
       // or removed) filled in as they're found again.
       const lost = plays.filter(p => !keyOf(p.ratingKey || p.key));
       const found = {};
-      build(plays, details, found);
+      build(plays, details, found, accts);
       setText(note, '');
       render();
       Object.assign(found, await findAgain(lost, server));
       if (!alive) return;
-      build(plays, details, found);
+      build(plays, details, found, accts);
       render();
       // Gone from the library: its poster and year from Plex's catalogue.
       Object.assign(found, await fromCatalogue(lost.filter(p => !found[lostKey(p)])));
@@ -358,7 +362,7 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
       const rated = await discoverRatings([...new Set(gone.map(discoverId))]).catch(() => ({}));
       gone.forEach(m => { m.userRating = rated[discoverId(m)]; });
       if (!alive) return;
-      build(plays, details, found);
+      build(plays, details, found, accts);
       render();
     } catch (e) {
       error('diary failed', e);
@@ -368,20 +372,27 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
 
   // Oldest first to know which were seen before, then newest first. A film
   // not found keeps what the history says (not openable).
-  function build(plays, details, found) {
+  function build(plays, details, found, accts) {
     setEntries(plays.map(p => {
       const k = keyOf(p.ratingKey || p.key);
-      return { item: details[k] || found[lostKey(p)] || { title: p.title, year: yearOf(p), thumb: p.thumb }, at: p.viewedAt };
+      const aid = p.accountID != null ? String(p.accountID) : '';
+      return {
+        item: details[k] || found[lostKey(p)] || { title: p.title, year: yearOf(p), thumb: p.thumb },
+        at: p.viewedAt,
+        accountID: aid,
+        who: accts[aid] || 'Someone',
+      };
     }));
   }
 
-  // list: each viewing, newest first ({ item, at }).
+  // list: each viewing, newest first ({ item, at, id, who, accountID }).
   function setEntries(list) {
     const seen = new Set();
     entries = list.slice().reverse().map(p => {
       const id = p.item.guid || p.item.ratingKey || p.item.title;
-      const e = { item: p.item, at: p.at, id: p.id, again: seen.has(id) };
-      seen.add(id);
+      const seenKey = (p.accountID || p.who || '') + '|' + id;
+      const e = { item: p.item, at: p.at, id: p.id, who: p.who, accountID: p.accountID, again: seen.has(seenKey) };
+      seen.add(seenKey);
       return e;
     }).reverse();
     const once = new Set();
@@ -488,7 +499,7 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
           case 'left': case 'right': view = action === 'left' ? 0 : 1; render(); return true;
           case 'down': case 'enter': inTabs = false; render(); return true;
           case 'back': inTabs = false; render(); return true;
-          case 'up': return false; // the Home button
+          case 'up': return true;
         }
         return true;
       }

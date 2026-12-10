@@ -175,7 +175,7 @@ export function PersonScreen(person) {
       if (onMore) {
         if (action === 'enter') { moreText.scrollTop = 0; more.classList.remove('hidden'); return true; }
         if ((action === 'down' || action === 'back') && rows.length) { onMore = false; render(); return true; }
-        return action !== 'back' && action !== 'up'; // ▲ at the top: the Home button
+        return action !== 'back' && action !== 'up';
       }
       const row = rows[rowIndex];
       switch (action) {

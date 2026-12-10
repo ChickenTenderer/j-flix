@@ -85,6 +85,7 @@ function fromHubs(source, hubs) {
   const gone = hidden();
   const add = (m, mine) => {
     if (m.seerr || m.remote || m.missing) return; // not on the server (the Requests row): nothing to play
+    if (m.type !== 'movie' && m.type !== 'show' && m.type !== 'episode' && m.type !== 'season') return;
     if (!mine && !passes(m, gone)) return;
     const k = keyOf(m);
     if (out.length < SIZE && !seen.has(k)) { seen.add(k); out.push(m); }
@@ -117,7 +118,7 @@ async function random(server, sections, kind, { sort = 'random', size = SIZE, qu
 async function genreTheme(server, sections) {
   // Genres by name across movie and show libraries.
   const byName = new Map();
-  await Promise.all(sections.map(async s => {
+  await Promise.all(sections.filter(s => s.type === 'movie' || s.type === 'show').map(async s => {
     try {
       const mc = await server.get('/library/sections/' + s.key + '/genre', { type: s.type === 'show' ? 2 : 1 }, { maxAge: 3600000 });
       (mc.Directory || []).forEach(d => {

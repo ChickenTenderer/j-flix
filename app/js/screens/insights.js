@@ -6,8 +6,9 @@
 // genres, decades, studios. ◀▶ pick the period or Just me / Everyone at the
 // top, OK applies it; Diary at the end opens the films watched, day by day
 // (screens/diary.js). The history is the server owner's to read.
-import { h, setText, setTransform, toggleClass } from '../util/dom.js';
-import { addClock } from '../ui/clock.js';
+import { h, setTransform, toggleClass } from '../util/dom.js';
+import { TopNav } from '../ui/topnav.js';
+import { showMenu } from '../ui/menu.js';
 import * as icons from '../ui/icons.js';
 import { session } from '../session.js';
 import { cachedHomeUsers } from '../homeUsers.js';
@@ -16,17 +17,19 @@ import { error } from '../util/log.js';
 import { H } from '../util/screen.js';
 
 const PERIODS = [['week', '7 days'], ['month', '30 days'], ['quarter', '90 days'], ['year', 'This year'], ['all', 'All time']];
+const MEDIA = [['all', 'All media'], ['movie', 'Movies'], ['episode', 'TV shows'], ['track', 'Music']];
 const SECTIONS = ['Overview', 'Top', 'When', 'What'];
-// The charts' colours, whatever the theme: films and episodes always the same
-// two (told apart by colour-blind eyes on dark backgrounds), each
+// The charts' colours, whatever the theme: films, episodes and tracks always
+// the same three (told apart by colour-blind eyes on dark backgrounds), each
 // single-series chart one hue.
-const INK = { films: '#338CED', episodes: '#E76624', time: '#00A888', genres: '#9887EF', decades: '#D28E05', studios: '#E24D8B', hours: '#0AAC23' };
+const INK = { films: '#338CED', episodes: '#E76624', tracks: '#9887EF', time: '#00A888', genres: '#9887EF', decades: '#D28E05', studios: '#E24D8B', hours: '#0AAC23' };
 const PAGE_TOP = 350;
+const PAGE = 1000;       // history entries per request
+const MOST = 20000;      // and no more than this many (as Diary)
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const keyOf = v => { const k = String(v == null ? '' : v).split('/').pop(); return /^\d+$/.test(k) ? k : null; };
-const isMovie = p => p.type === 'movie';
 const hoursText = x => (x >= 10 ? Math.round(x) : x.toFixed(1));
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 
@@ -73,13 +76,15 @@ function timeline(plays, period) {
     }
     label = x => (unit === 'year' ? String(x.getFullYear()) : MONTHS[x.getMonth()] + ' ' + String(x.getFullYear()).slice(2));
   }
-  const out = starts.map(d => ({ label: label(d), movies: 0, episodes: 0 }));
+  const out = starts.map(d => ({ label: label(d), movies: 0, episodes: 0, tracks: 0 }));
   plays.forEach(p => {
     const at = p.viewedAt * 1000;
     let i = -1;
     for (let k = starts.length - 1; k >= 0; k--) if (starts[k].getTime() <= at) { i = k; break; }
     if (i < 0) return;
-    if (isMovie(p)) out[i].movies++; else out[i].episodes++;
+    if (p.type === 'movie') out[i].movies++;
+    else if (p.type === 'track') out[i].tracks++;
+    else out[i].episodes++;
   });
   return { buckets: out, unit };
 }
@@ -89,12 +94,14 @@ function lastMonths(plays) {
   const now = new Date();
   const starts = [];
   for (let i = 11; i >= 0; i--) starts.push(new Date(now.getFullYear(), now.getMonth() - i, 1));
-  const out = starts.map(d => ({ label: MONTHS[d.getMonth()], movies: 0, episodes: 0 }));
+  const out = starts.map(d => ({ label: MONTHS[d.getMonth()], movies: 0, episodes: 0, tracks: 0 }));
   plays.forEach(p => {
     const d = new Date(p.viewedAt * 1000);
     const i = starts.findIndex(s => s.getFullYear() === d.getFullYear() && s.getMonth() === d.getMonth());
     if (i < 0) return;
-    if (isMovie(p)) out[i].movies++; else out[i].episodes++;
+    if (p.type === 'movie') out[i].movies++;
+    else if (p.type === 'track') out[i].tracks++;
+    else out[i].episodes++;
   });
   return out;
 }
@@ -104,23 +111,28 @@ const top = (counts, n) => Object.keys(counts).sort((a, b) => counts[b] - counts
 export function InsightsScreen({ openDiary } = {}) {
   const el = h('div', 'screen insights');
   const pagesEl = h('div', 'ins-pages', el);
-  const head = h('div', 'ins-head', el);
-  h('h1', 'ins-title', head).textContent = 'Insights';
+  const head = h('div', 'ins-head under-bar', el);
   const choicesEl = h('div', 'ins-choices', head);
   const tabsEl = h('div', 'ins-tabs', head);
-  const clock = addClock(el, { page: true });
+  const bar = TopNav(el, { current: 'insights' });
 
   let period = 'month';
-  let justMe = true;
-  let pick = 1;       // 0…4 the periods, 5 Just me / Everyone, 6 Diary
+  let who = 'me';     // 'me', 'all', or { id, name }
+  let media = 'all';  // 'all', 'movie', 'episode', 'track'
+  let pick = 1;       // 0…4 the periods, 5 who, 6 media, 7 Diary
   let section = 0;
+  let inBar = false;  // focus is on the top bar (Up from the top of the page)
   let alive = true;
   let loadGen = 0;
   const details = {}; // ratingKey → the title's details (genres, year, studio, length)
   let myAccount;      // this user's account id on the server; null: not found
   let accounts = null;
+  let whoChip = null;
+  let mediaChip = null;
 
   const pages = SECTIONS.map(() => h('div', 'ins-page', pagesEl));
+
+  const mediaIcon = m => (m === 'movie' ? icons.film : m === 'episode' ? icons.tv : m === 'track' ? icons.music : icons.filter);
 
   function renderHead() {
     choicesEl.innerHTML = '';
@@ -128,16 +140,22 @@ export function InsightsScreen({ openDiary } = {}) {
       const c = h('div', 'ins-chip', choicesEl);
       c.textContent = label;
       toggleClass(c, 'on', period === id);
-      toggleClass(c, 'focus', pick === i);
+      toggleClass(c, 'focus', !inBar && pick === i);
     });
-    const who = h('div', 'ins-chip on ins-who', choicesEl);
-    who.innerHTML = justMe ? icons.person : icons.people;
-    h('span', '', who).textContent = justMe ? 'Just me' : 'Everyone';
-    toggleClass(who, 'focus', pick === 5);
-    const diary = h('div', 'ins-chip ins-who', choicesEl);
-    diary.innerHTML = icons.book;
-    h('span', '', diary).textContent = 'Diary';
-    toggleClass(diary, 'focus', pick === 6);
+    whoChip = h('div', 'ins-chip on ins-who', choicesEl);
+    whoChip.innerHTML = who === 'all' ? icons.people : icons.person;
+    h('span', '', whoChip).textContent = who === 'me' ? 'Just me' : who === 'all' ? 'Everyone' : who.name;
+    toggleClass(whoChip, 'focus', !inBar && pick === 5);
+    mediaChip = h('div', 'ins-chip on ins-who', choicesEl);
+    mediaChip.innerHTML = mediaIcon(media);
+    h('span', '', mediaChip).textContent = MEDIA.find(x => x[0] === media)[1];
+    toggleClass(mediaChip, 'focus', !inBar && pick === 6);
+    if (openDiary) {
+      const diary = h('div', 'ins-chip ins-who', choicesEl);
+      diary.innerHTML = icons.book;
+      h('span', '', diary).textContent = 'Diary';
+      toggleClass(diary, 'focus', !inBar && pick === 7);
+    }
     tabsEl.innerHTML = '';
     SECTIONS.forEach((name, i) => {
       const t = h('div', 'ins-tab', tabsEl);
@@ -191,35 +209,53 @@ export function InsightsScreen({ openDiary } = {}) {
     if (!pagesEl.querySelector('.ins-row')) note('Reading the watch history…');
     toggleClass(el, 'loading', true);
     try {
-      if (justMe && myAccount === undefined) myAccount = await account(server);
-      const params = { sort: 'viewedAt:desc', 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 4000 };
-      if (justMe && myAccount) params.accountID = myAccount;
-      let mc;
-      try {
-        mc = await server.get('/status/sessions/history/all', params);
-      } catch (e) {
-        if (gen === loadGen) note('The watch history is only open to the server\'s owner.');
-        return;
-      }
-      if (gen !== loadGen || !alive) return;
-      const all = (mc.Metadata || []).filter(p => p.type === 'movie' || p.type === 'episode');
+      if (who === 'me' && myAccount === undefined) myAccount = await account(server);
+      const accountID = who === 'me' ? myAccount : who === 'all' ? null : who.id;
+      const keep = p => (media === 'all' ? (p.type === 'movie' || p.type === 'episode' || p.type === 'track') : p.type === media);
+      // The history a page at a time, newest first, until past the period's start
+      // (all time: to the first entry the server has, or MOST).
       const from = since(period);
+      const all = [];
+      for (let start = 0; start < MOST; start += PAGE) {
+        const params = { sort: 'viewedAt:desc', 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': PAGE };
+        if (accountID) params.accountID = accountID;
+        let mc;
+        try {
+          mc = await server.get('/status/sessions/history/all', params);
+        } catch (e) {
+          if (start) break;
+          if (gen === loadGen) note('The watch history is only open to the server\'s owner.');
+          return;
+        }
+        if (gen !== loadGen || !alive) return;
+        const got = mc.Metadata || [];
+        all.push(...got.filter(keep));
+        if (got.length < PAGE || got[got.length - 1].viewedAt < from) break;
+      }
       const plays = all.filter(p => p.viewedAt >= from);
       if (!plays.length) { note('Nothing watched in this time.'); return; }
-      // What each play was: the film, or the episode and its show.
+      // What each play was: the film, the episode and its show, or the track and its artist/album.
       const want = {};
       plays.forEach(p => {
         const k = keyOf(p.ratingKey || p.key);
         if (k && !details[k]) want[k] = true;
-        const s = p.type === 'episode' && keyOf(p.grandparentRatingKey || p.grandparentKey);
-        if (s && !details[s]) want[s] = true;
+        if (p.type === 'episode' || p.type === 'track') {
+          const g = keyOf(p.grandparentRatingKey || p.grandparentKey);
+          if (g && !details[g]) want[g] = true;
+        }
+        if (p.type === 'track') {
+          const par = keyOf(p.parentRatingKey || p.parentKey);
+          if (par && !details[par]) want[par] = true;
+        }
       });
       await fetchDetails(Object.keys(want), server);
       if (gen !== loadGen || !alive) return;
-      const s = { hours: 0, movies: 0, episodes: 0, hoursOfDay: new Array(24).fill(0), weekdays: new Array(7).fill(0) };
+      const s = { hours: 0, movies: 0, episodes: 0, tracks: 0, hoursOfDay: new Array(24).fill(0), weekdays: new Array(7).fill(0) };
       const days = {};
       const showCount = {};
       const filmCount = {};
+      const artistCount = {};
+      const albumCount = {};
       const genres = {};
       const decades = {};
       const studios = {};
@@ -236,6 +272,12 @@ export function InsightsScreen({ openDiary } = {}) {
           s.episodes++;
           const show = keyOf(p.grandparentRatingKey || p.grandparentKey);
           if (show) { showCount[show] = (showCount[show] || 0) + 1; about = details[show] || d; }
+        } else if (p.type === 'track') {
+          s.tracks++;
+          const artist = keyOf(p.grandparentRatingKey || p.grandparentKey);
+          if (artist) { artistCount[artist] = (artistCount[artist] || 0) + 1; about = details[artist] || d; }
+          const album = keyOf(p.parentRatingKey || p.parentKey);
+          if (album) albumCount[album] = (albumCount[album] || 0) + 1;
         } else {
           s.movies++;
           filmCount[k] = (filmCount[k] || 0) + 1;
@@ -251,9 +293,11 @@ export function InsightsScreen({ openDiary } = {}) {
       s.genres = top(genres, 8);
       s.decades = top(decades, 6);
       s.studios = top(studios, 6);
-      s.shows = top(showCount, 8).map(([k, n]) => details[k] && { item: details[k], count: n }).filter(Boolean);
-      s.films = top(filmCount, 8).map(([k, n]) => details[k] && { item: details[k], count: n }).filter(Boolean);
-      s.users = justMe ? [] : await people(plays, server);
+      s.shows = top(showCount, 10).map(([k, n]) => details[k] && { item: details[k], count: n }).filter(Boolean);
+      s.films = top(filmCount, 10).map(([k, n]) => details[k] && { item: details[k], count: n }).filter(Boolean);
+      s.artists = top(artistCount, 10).map(([k, n]) => details[k] && { item: details[k], count: n }).filter(Boolean);
+      s.albums = top(albumCount, 10).map(([k, n]) => details[k] && { item: details[k], count: n }).filter(Boolean);
+      s.users = who === 'all' ? await people(plays, server) : [];
       if (gen !== loadGen || !alive) return;
       render(s);
     } catch (e) {
@@ -289,7 +333,7 @@ export function InsightsScreen({ openDiary } = {}) {
   function heading(parent, text, legend) {
     const row = h('div', 'ins-heading', parent);
     h('span', '', row).textContent = text;
-    if (legend) [['Films', INK.films], ['Episodes', INK.episodes]].forEach(([t, c]) => {
+    if (legend) legend.forEach(([t, c]) => {
       const l = h('span', 'ins-legend', row);
       h('i', '', l).style.background = c;
       h('span', '', l).textContent = t;
@@ -307,12 +351,17 @@ export function InsightsScreen({ openDiary } = {}) {
     h('div', 'ins-big-label', b).textContent = label;
   }
 
-  // Bars of episodes on films, a few labels under them.
+  // Bars of tracks, episodes and films, a few labels under them.
   function stacked(parent, title, list, width, height) {
     const box = h('div', 'ins-chart', parent);
     box.style.width = width + 'px';
-    heading(box, title, true);
-    const most = Math.max(1, Math.max.apply(null, list.map(b => b.movies + b.episodes)));
+    const hasTracks = list.some(b => b.tracks);
+    const legend = [];
+    if (media === 'all' || media === 'movie') legend.push(['Films', INK.films]);
+    if (media === 'all' || media === 'episode') legend.push(['Episodes', INK.episodes]);
+    if (media === 'track' || (media === 'all' && hasTracks)) legend.push(['Tracks', INK.tracks]);
+    heading(box, title, legend);
+    const most = Math.max(1, Math.max.apply(null, list.map(b => b.movies + b.episodes + b.tracks)));
     const n = Math.max(1, list.length);
     const gap = n > 20 ? 4 : 10;
     const w = Math.max(6, (width - gap * (n - 1)) / n);
@@ -323,10 +372,12 @@ export function InsightsScreen({ openDiary } = {}) {
       const col = h('div', 'ins-col', bars);
       col.style.width = w + 'px';
       col.style.marginRight = (i < n - 1 ? gap : 0) + 'px';
-      const total = b.movies + b.episodes;
+      const total = b.movies + b.episodes + b.tracks;
       if (total && total === most) h('div', 'ins-peak', col).textContent = total;
-      if (b.episodes) { const e = h('div', 'ins-bar', col); e.style.height = Math.max(2, height * b.episodes / most) + 'px'; e.style.background = INK.episodes; }
-      if (b.movies) { const m = h('div', 'ins-bar' + (b.episodes ? ' ins-under' : ''), col); m.style.height = Math.max(2, height * b.movies / most) + 'px'; m.style.background = INK.films; }
+      let above = false;
+      if (b.tracks) { const t = h('div', 'ins-bar', col); t.style.height = Math.max(2, height * b.tracks / most) + 'px'; t.style.background = INK.tracks; above = true; }
+      if (b.episodes) { const e = h('div', 'ins-bar' + (above ? ' ins-under' : ''), col); e.style.height = Math.max(2, height * b.episodes / most) + 'px'; e.style.background = INK.episodes; above = true; }
+      if (b.movies) { const m = h('div', 'ins-bar' + (above ? ' ins-under' : ''), col); m.style.height = Math.max(2, height * b.movies / most) + 'px'; m.style.background = INK.films; }
       h('div', 'ins-label', col).textContent = i % every === 0 ? b.label : '';
     });
   }
@@ -398,9 +449,10 @@ export function InsightsScreen({ openDiary } = {}) {
     pages.forEach(p => { p.innerHTML = ''; });
     // Overview
     const totals = h('div', 'ins-row', pages[0]);
-    big(totals, hoursText(s.hours), 'hours watched', icons.clockIcon, INK.hours);
-    big(totals, s.movies, s.movies === 1 ? 'film' : 'films', icons.film, INK.films);
-    big(totals, s.episodes, s.episodes === 1 ? 'episode' : 'episodes', icons.tv, INK.episodes);
+    big(totals, hoursText(s.hours), media === 'track' ? 'hours played' : 'hours watched', icons.clockIcon, INK.hours);
+    if (media === 'all' || media === 'movie') big(totals, s.movies, s.movies === 1 ? 'film' : 'films', icons.film, INK.films);
+    if (media === 'all' || media === 'episode') big(totals, s.episodes, s.episodes === 1 ? 'episode' : 'episodes', icons.tv, INK.episodes);
+    if (media === 'track' || (media === 'all' && s.tracks)) big(totals, s.tracks, s.tracks === 1 ? 'track' : 'tracks', icons.music, INK.tracks);
     big(totals, s.days, s.days === 1 ? 'day with something on' : 'days with something on', icons.calendar, INK.time);
     if (s.rewatched) big(totals, s.rewatched, s.rewatched === 1 ? 'film seen again' : 'films seen again', icons.restart, INK.genres);
     const under = h('div', 'ins-row ins-gap', pages[0]);
@@ -410,6 +462,8 @@ export function InsightsScreen({ openDiary } = {}) {
     // Top
     if (s.shows.length) posters(pages[1], 'Top shows', s.shows, 'episode', 'episodes');
     if (s.films.length) posters(pages[1], 'Top films', s.films, 'time', 'times');
+    if (media === 'track' && s.artists.length) posters(pages[1], 'Top artists', s.artists, 'play', 'plays');
+    if (media === 'track' && s.albums.length) posters(pages[1], 'Top albums', s.albums, 'play', 'plays');
     // When
     const when = h('div', 'ins-row', pages[2]);
     histogram(when, 'When in the day', s.hoursOfDay, ['00', '06', '12', '18'], 6, INK.time);
@@ -422,37 +476,84 @@ export function InsightsScreen({ openDiary } = {}) {
     barList(what, 'Studios and networks', s.studios, INK.studios);
   }
 
+  async function pickWho() {
+    const server = session.server;
+    const list = await getAccounts(server);
+    if (!alive) return;
+    if (myAccount === undefined) myAccount = await account(server);
+    if (!alive) return;
+    const set = next => { who = next; renderHead(); load(); };
+    const items = [
+      { icon: icons.person, label: 'Just me', on: who === 'me', run: () => set('me') },
+      { icon: icons.people, label: 'Everyone', on: who === 'all', run: () => set('all') },
+    ];
+    const friends = list.filter(a => a.name && String(a.id) !== myAccount)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (friends.length) {
+      items.push(null);
+      friends.forEach(a => {
+        const id = String(a.id);
+        items.push({ icon: icons.person, label: a.name, on: typeof who === 'object' && who.id === id, run: () => set({ id, name: a.name }) });
+      });
+    }
+    showMenu({ title: 'Who', items, anchor: whoChip, oneLine: true });
+  }
+
+  function pickMedia() {
+    const set = next => { media = next; renderHead(); load(); };
+    showMenu({
+      title: 'Media',
+      items: MEDIA.map(([id, label]) => ({ icon: mediaIcon(id), label, on: media === id, run: () => set(id) })),
+      anchor: mediaChip,
+      oneLine: true,
+    });
+  }
+
   renderSection();
+  bar.load();
   load();
 
   return {
     el,
     name: 'insights',
+    onShow() { bar.show(); },
     onKey(action) {
+      if (inBar) {
+        if (bar.onKey(action)) return true;
+        if (action === 'down') { inBar = false; bar.focus(false); renderHead(); return true; }
+        return action !== 'back'; // Back leaves the page (Home is under it)
+      }
       switch (action) {
         case 'left': pick = Math.max(0, pick - 1); renderHead(); return true;
-        case 'right': pick = Math.min(openDiary ? 6 : 5, pick + 1); renderHead(); return true;
+        case 'right': pick = Math.min(openDiary ? 7 : 6, pick + 1); renderHead(); return true;
         case 'down': section = Math.min(SECTIONS.length - 1, section + 1); renderSection(); return true;
         case 'up':
-          if (section === 0) return false; // the Home button
-          section--; renderSection(); return true;
+          if (section > 0) { section--; renderSection(); return true; }
+          inBar = true; bar.focus(true); renderHead(); return true;
         case 'enter':
-          // Diary: the films you watched, by day (Just me: your account's).
-          if (pick === 6) {
+          // Diary: the films you watched, by day (Just me: your account's; friend: theirs).
+          if (pick === 7) {
             if (!openDiary) return true;
-            const open = () => openDiary({ mine: justMe, accountID: justMe ? myAccount || null : null, from: since(period), period: PERIODS.find(x => x[0] === period)[1] });
+            const open = () => openDiary({
+              mine: who === 'me',
+              accountID: who === 'me' ? myAccount || null : who === 'all' ? null : who.id,
+              from: since(period),
+              period: PERIODS.find(x => x[0] === period)[1],
+            });
             // Just me before your account is known: find it first, or the Diary would show everyone's.
-            if (justMe && myAccount === undefined) account(session.server).catch(() => null).then(a => { myAccount = a; if (alive) open(); });
+            if (who === 'me' && myAccount === undefined) account(session.server).catch(() => null).then(a => { myAccount = a; if (alive) open(); });
             else open();
             return true;
           }
-          if (pick === 5) justMe = !justMe; else period = PERIODS[pick][0];
+          if (pick === 5) { pickWho(); return true; }
+          if (pick === 6) { pickMedia(); return true; }
+          period = PERIODS[pick][0];
           renderHead();
           load();
           return true;
       }
       return false;
     },
-    destroy() { alive = false; clock.stop(); },
+    destroy() { alive = false; bar.destroy(); },
   };
 }
