@@ -84,6 +84,7 @@ export function MusicScreen(initial) {
       cols, kind: 'grid', size: { w, h: w }, gapX, gapY: 32, captionH: 70,
       top: listTop, height: H - listTop + slide,
       getItem: i => children[i],
+      onFocus: () => { if (zone === 'list') updateShift(); },
       onSelect: album => openItem(album),
     });
     body.appendChild(grid.el);
@@ -190,12 +191,17 @@ export function MusicScreen(initial) {
     trackRows.forEach((r, i) => toggleClass(r, 'focus', zone === 'list' && i === trackIndex));
   }
 
+  function updateShift() {
+    const shifted = zone === 'list' && (!grid || Math.floor(grid.index / grid.cols) > 0);
+    toggleClass(el, 'shifted', shifted);
+    setTransform(body, 'translateY(' + (shifted ? -slide : 0) + 'px)');
+  }
+
   function renderFocus() {
     buttons.forEach((b, i) => toggleClass(b.el, 'focus', zone === 'buttons' && i === buttonIndex));
     toggleClass(el, 'in-grid', zone === 'list');
-    toggleClass(el, 'shifted', zone === 'list');
     if (grid) grid.setActive(zone === 'list');
-    setTransform(body, 'translateY(' + (zone === 'list' ? -slide : 0) + 'px)');
+    updateShift();
     if (!isArtist) renderTrackFocus();
   }
 
