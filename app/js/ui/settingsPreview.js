@@ -1,9 +1,9 @@
 // Live mini-previews for visual settings, shown in the left pane of Settings.
-import { h, setText } from '../util/dom.js';
+import { h, setText, toggleClass } from '../util/dom.js';
 import { pref, originalTitleMode } from '../util/prefs.js';
 import { hudEnabled } from './hud.js';
 import * as store from '../util/store.js';
-import { timeOfDay, clockMode, duration } from '../util/format.js';
+import { timeOfDay, clockMode, duration, clock } from '../util/format.js';
 import { session } from '../session.js';
 import { request } from '../plex/client.js';
 import { load } from './images.js';
@@ -15,6 +15,7 @@ import { startStarfield } from './starfield.js';
 import { startBeziers } from './beziers.js';
 import { startAurora, startNebula, startPlasma, startFireflies, startLava, startWaves, startPool } from './scenes.js';
 import { startBlackHole } from './blackhole.js';
+import { extractArtColor, artTint, normalizeLevels } from '../screens/musicplayer.js';
 
 const SAVER_SCENES = {
   aurora: startAurora, nebula: startNebula, plasma: startPlasma, fireflies: startFireflies,
@@ -29,7 +30,7 @@ function previewMedia() {
   if (!sampleOnce) {
     sampleOnce = (async () => {
       const server = session.server;
-      const out = { posters: [], items: [], photos: [], longItem: null, ep: null, cast: null, friends: [] };
+      const out = { posters: [], items: [], photos: [], longItem: null, ep: null, cast: null, friends: [], music: null };
       if (!server) return out;
       const libs = await server.sections();
       const mediaLib = libs.find(l => l.type === 'movie' || l.type === 'show') || libs[0];
@@ -136,6 +137,10 @@ function previewMedia() {
               'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 25,
             });
             const shows = mc.Metadata || [];
+            if (!out.shows) out.shows = [];
+            shows.filter(s => s.thumb).forEach(s => {
+              if (out.shows.length < 3) out.shows.push(server.image(s.thumb, 360, 540));
+            });
             if (!fallback && shows[0]) fallback = shows[0];
             show = shows.find(s => (s.childCount || 0) >= 2 && s.thumb);
             if (show) break;
@@ -161,6 +166,78 @@ function previewMedia() {
         })().catch(e => error('settings preview episode failed', e)));
       }
 
+      const musicLib = libs.find(l => l.type === 'artist');
+      if (musicLib) {
+        tasks.push((async () => {
+          const mc = await server.get('/library/sections/' + musicLib.key + '/all', {
+            type: 10, sort: 'random', 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 12,
+          });
+          const tracks = (mc.Metadata || []).filter(t => t.thumb || t.parentThumb);
+          if (!tracks.length) return;
+          let picked = null;
+          let lyricLines = [];
+          for (const t of tracks.slice(0, 6)) {
+            const full = await server.metadata(t.ratingKey).catch(() => null);
+            if (!full) continue;
+            if (!picked) picked = full;
+            const part = full.Media && full.Media[0] && full.Media[0].Part && full.Media[0].Part[0];
+            const lyr = part && (part.Stream || []).find(s => s.streamType === 4 && s.key);
+            if (lyr) {
+              try {
+                const raw = await server.text(lyr.key);
+                const lines = [];
+                if (raw && raw.trim().startsWith('{')) {
+                  const j = JSON.parse(raw);
+                  const arr = (j.MediaContainer && j.MediaContainer.Lyrics && j.MediaContainer.Lyrics[0] && j.MediaContainer.Lyrics[0].Line) || [];
+                  for (const ln of arr) {
+                    const txt = (ln.Span || []).map(sp => sp.text || '').join('').trim();
+                    if (txt) lines.push(txt);
+                    if (lines.length >= 2) break;
+                  }
+                } else if (raw) {
+                  for (const ln of raw.split(/\r?\n/)) {
+                    const txt = ln.replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, '').replace(/<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/g, '').trim();
+                    if (txt && !/^\[[a-z]{2,}:/i.test(txt)) lines.push(txt);
+                    if (lines.length >= 2) break;
+                  }
+                }
+                if (lines.length) { picked = full; lyricLines = lines; break; }
+              } catch (e) {}
+            }
+          }
+          if (!picked) return;
+          const thumb = picked.thumb || picked.parentThumb || picked.grandparentThumb;
+          const artUrl = thumb ? server.image(thumb, 300, 300) : '';
+          const rawThumbUrl = thumb ? server.url(thumb) : '';
+          const part = picked.Media && picked.Media[0] && picked.Media[0].Part && picked.Media[0].Part[0];
+          const audioStream = part && (part.Stream || []).find(s => s.streamType === 2);
+          let levels = null;
+          if (audioStream && audioStream.id) {
+            const lm = await server.get('/library/streams/' + audioStream.id + '/levels', { subsample: 128 }).catch(() => null);
+            levels = normalizeLevels(lm && lm.Level);
+          }
+          let ub = picked.UltraBlurColors;
+          if (!ub && picked.parentRatingKey) {
+            const alb = await server.metadata(picked.parentRatingKey).catch(() => null);
+            if (alb) ub = alb.UltraBlurColors;
+          }
+          const artRgb = (await extractArtColor(artUrl, rawThumbUrl)) || artTint(ub);
+          const codec = (audioStream && audioStream.codec ? audioStream.codec.toUpperCase() : '')
+            + (audioStream && audioStream.bitDepth ? ' · ' + audioStream.bitDepth + '-bit' : '');
+          out.music = {
+            title: picked.title || '',
+            artist: picked.originalTitle || picked.grandparentTitle || '',
+            album: picked.parentTitle || '',
+            artUrl,
+            artRgb,
+            codec: codec || 'Direct Play',
+            durationMs: picked.duration || 266000,
+            levels,
+            lyrics: lyricLines,
+          };
+        })().catch(() => {}));
+      }
+
       await Promise.all(tasks);
       return out;
     })().catch(e => { error('settings preview media failed', e); sampleOnce = null; return { posters: [], longItem: null, ep: null }; });
@@ -169,6 +246,7 @@ function previewMedia() {
 }
 
 const PREVIEW_KEYS = {
+  theme: 1,
   textSize: 1, clock: 1, clockOnDetails: 1,
   rowFocus: 1, focusStyle: 1, scrollTitles: 1, focusGlow: 1,
   tileCorners: 1, badgeStyle: 1, episodeArt: 1, showEpisodeNumber: 1,
@@ -183,6 +261,7 @@ const PREVIEW_KEYS = {
   introSkip: 1, credits: 1, recapSkip: 1, adSkip: 1,
   osdSummary: 1, osdArt: 1, castOnPause: 1,
   screensaverLogo: 1, screensaverLayout: 1, screensaverText: 1, screensaverGradient: 1, screensaverScene: 1,
+  musicWaveform: 1, musicArtAccent: 1,
   hud: 1,
 };
 
@@ -197,6 +276,8 @@ export function createSettingPreview(parent) {
   let gen = 0;
   let stopLive = null;
   let media = { posters: [], items: [], photos: [], longItem: null, ep: null, cast: null, friends: [] };
+
+  let themeSlide = 0;
 
   function cleanupLive() {
     if (stopLive) { try { stopLive(); } catch (e) {} stopLive = null; }
@@ -236,6 +317,199 @@ export function createSettingPreview(parent) {
     const p1 = media.posters[1] || p0;
     const p2 = media.posters[2] || p0;
     const ep = media.ep;
+
+    if (key === 'theme') {
+      const grid = h('div', 'sp-theme-grid', el);
+      const list = media.items && media.items.length ? media.items : [{ url: p0, art: p0, title: 'Featured Title' }];
+      const artBg = (list[0] && (list[0].art || list[0].url)) || p0;
+      const stillBg = (ep && ep.thumb) || (list[1] && list[1].art) || artBg;
+
+      // 1. Home (full width on top)
+      const sHome = h('div', 'sp-th-card sp-th-home', grid);
+      const hBg = h('img', 'sp-th-bg', sHome);
+      if (artBg) load(hBg, artBg);
+      h('div', 'sp-th-scrim', sHome);
+      const hBar = h('div', 'sp-th-bar', sHome);
+      const wm = h('img', 'sp-th-logo', hBar);
+      wm.src = 'img/jflix-logo.png';
+      wm.alt = 'J-FLIX';
+      h('span', 'sp-th-pill focus', hBar).textContent = 'Home';
+      h('span', 'sp-th-nav', hBar).textContent = 'Movies';
+      h('span', 'sp-th-nav', hBar).textContent = 'TV Shows';
+      h('span', 'sp-th-nav', hBar).textContent = 'More ▾';
+      const hHero = h('div', 'sp-th-hero', sHome);
+      h('div', 'sp-th-title', hHero).textContent = (list[0] && list[0].title) || 'Featured Title';
+      h('div', 'sp-th-meta', hHero).textContent = (list[0] && list[0].sub) || '2024 · PG · 1h 45m';
+      h('div', 'sp-th-row-label', sHome).textContent = 'Continue Watching';
+      const hRow = h('div', 'sp-th-row', sHome);
+      const showPosters = media.shows && media.shows.length ? media.shows : (ep && ep.series ? [ep.series] : []);
+      const epCodes = ['S1 · E6', 'S4 · E1', 'S2 · E1'];
+      const progs = [65, 40, 82, 25, 55, 70];
+      // 3 movie posters (no badge) + up to 3 TV show posters (with S·E badge)
+      const rowTiles = [];
+      for (let i = 0; i < 6; i++) {
+        const showIdx = i >= 2 && i < 5 ? i - 2 : -1;
+        if (showIdx >= 0 && showPosters[showIdx]) {
+          rowTiles.push({ url: showPosters[showIdx], ep: epCodes[showIdx], prog: progs[i] });
+        } else {
+          const it = list[i % list.length];
+          rowTiles.push({ url: it && it.url, ep: '', prog: progs[i] });
+        }
+      }
+      rowTiles.forEach(t => {
+        const card = h('div', 'sp-th-poster', hRow);
+        const im = h('img', 'sp-th-img', card);
+        if (t.url) load(im, t.url);
+        if (t.ep) h('span', 'sp-th-ep', card).textContent = t.ep;
+        const bar = h('div', 'sp-th-prog', card);
+        h('div', 'sp-th-prog-fill', bar).style.width = t.prog + '%';
+      });
+
+      // Bottom row: Player + Explore side by side
+      const pair = h('div', 'sp-th-pair', grid);
+
+      // 2. Player with Options open
+      const sPlay = h('div', 'sp-th-card sp-th-player', pair);
+      const pBg = h('img', 'sp-th-bg', sPlay);
+      if (stillBg) load(pBg, stillBg);
+      h('div', 'sp-th-pscr', sPlay);
+      const pTop = h('div', 'sp-th-ptop', sPlay);
+      h('div', 'sp-th-ptitle', pTop).textContent = (list[1] && list[1].title) || (list[0] && list[0].title) || 'Now Playing';
+      h('div', 'sp-th-pclock', pTop).textContent = timeOfDay(new Date());
+      const pMenu = h('div', 'sp-th-menu sp-th-pmenu', sPlay);
+      h('div', 'sp-th-mhead', pMenu).textContent = 'Options';
+      ['Audio · 5.1', 'Subtitles · On', 'Quality · Orig'].forEach((t, i) => {
+        h('div', 'sp-th-mitem' + (i === 0 ? ' focus' : ''), pMenu).textContent = t;
+      });
+      const pBot = h('div', 'sp-th-pbot', sPlay);
+      const seek = h('div', 'sp-th-seek', pBot);
+      h('div', 'sp-th-seek-fill', seek).style.width = '58%';
+      const ctls = h('div', 'sp-th-ctls', pBot);
+      h('span', 'sp-th-cbtn', ctls).textContent = '↺10';
+      h('span', 'sp-th-cbtn focus', ctls).textContent = '▶';
+      h('span', 'sp-th-cbtn', ctls).textContent = '↻30';
+
+      // 3. Explore with item menu open
+      const sExp = h('div', 'sp-th-card sp-th-explore', pair);
+      const eBar = h('div', 'sp-th-bar sp-th-bar-sm', sExp);
+      const eWm = h('img', 'sp-th-logo sp-th-logo-sm', eBar);
+      eWm.src = 'img/jflix-logo.png';
+      eWm.alt = 'J-FLIX';
+      h('span', 'sp-th-nav', eBar).textContent = 'Home';
+      h('span', 'sp-th-nav', eBar).textContent = 'Movies';
+      h('div', 'sp-th-row-label sp-th-rl-sm', sExp).textContent = 'Recommended';
+      const eRow = h('div', 'sp-th-row sp-th-erow', sExp);
+      for (let i = 0; i < 4; i++) {
+        const it = list[(i + 1) % list.length];
+        const card = h('div', 'sp-th-poster sp-th-poster-sm' + (i === 1 ? ' focus' : ''), eRow);
+        const im = h('img', 'sp-th-img', card);
+        if (it && it.url) load(im, it.url);
+      }
+      const eMenu = h('div', 'sp-th-menu sp-th-emenu', sExp);
+      h('div', 'sp-th-mhead', eMenu).textContent = (list[2] && list[2].title) || 'Nocturne';
+      h('div', 'sp-th-msub', eMenu).textContent = 'not in your library';
+      ['Details & request', 'Watchlist', 'Rate…'].forEach((t, i) => {
+        h('div', 'sp-th-mitem' + (i === 0 ? ' focus' : ''), eMenu).textContent = t;
+      });
+      return;
+    }
+
+    if (key === 'musicWaveform' || key === 'musicArtAccent') {
+      const waveOn = !!pref('musicWaveform');
+      const rawMode = pref('musicArtAccent');
+      const mode = rawMode === true ? 'all' : rawMode === false ? 'off' : (rawMode || 'all');
+      const tintText = mode === 'all' || mode === 'text';
+      const tintWave = mode === 'all' || mode === 'waveform';
+      const m = media.music;
+      const artRgbArr = (m && m.artRgb) || [230, 179, 51];
+      const artRgb = artRgbArr.join(',');
+      const cs = getComputedStyle(document.documentElement);
+      const hex = cs.getPropertyValue('--accent').trim().replace('#', '');
+      const themeRgb = cs.getPropertyValue('--accent-rgb').trim()
+        || (hex.length === 6 ? [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)].join(',') : '230,179,51');
+      const waveRgb = tintWave ? artRgb : themeRgb;
+
+      const card = h('div', 'sp-card sp-music', el);
+      if (m && m.artRgb) {
+        card.style.background = 'linear-gradient(155deg, rgba(' + artRgb + ', 0.24), rgba(var(--bg-rgb), 0.94))';
+      }
+      if (tintText) card.style.setProperty('--accent', 'rgb(' + artRgb + ')');
+
+      const top = h('div', 'sp-music-top', card);
+      const art = h('div', 'sp-music-art', top);
+      if (m && m.artUrl) {
+        const img = h('img', 'sp-music-art-img', art);
+        load(img, m.artUrl);
+      } else {
+        art.innerHTML = icons.music;
+      }
+      const meta = h('div', 'sp-music-meta', top);
+      h('div', 'sp-music-title', meta).textContent = (m && m.title) || 'Now Playing';
+      h('div', 'sp-music-artist', meta).textContent = (m && m.artist) || 'Your Music Library';
+      h('div', 'sp-music-status', meta).textContent = (m && m.codec) || 'Direct Play';
+
+      const lyric = h('div', 'sp-music-lyric', card);
+      const l0 = (m && m.lyrics && m.lyrics[0]) || '♪  Playing from your library…';
+      const l1 = (m && m.lyrics && m.lyrics[1]) || (m && m.album) || '';
+      h('div', 'sp-music-lyric-line active', lyric).textContent = l0;
+      if (l1) h('div', 'sp-music-lyric-line', lyric).textContent = l1;
+
+      const durMs = (m && m.durationMs) || 266000;
+      const barRow = h('div', 'sp-music-bar-row', card);
+      h('span', 'sp-music-time', barRow).textContent = clock(Math.floor(durMs * 0.46));
+      if (waveOn) {
+        const cvs = h('canvas', 'sp-music-wave', barRow);
+        const w = 380, ht = 44, dpr = Math.min(2, window.devicePixelRatio || 1);
+        cvs.width = w * dpr;
+        cvs.height = ht * dpr;
+        const ctx = cvs.getContext('2d');
+        if (ctx) {
+          ctx.scale(dpr, dpr);
+          const sample = (m && m.levels) || [
+            0.12, 0.24, 0.14, 0.36, 0.20, 0.48, 0.30, 0.62, 0.40, 0.78, 0.56, 0.88, 0.48, 0.94, 0.60, 0.72,
+            0.36, 0.54, 0.28, 0.44, 0.64, 0.82, 0.50, 0.96, 0.70, 0.86, 0.44, 0.90, 0.62, 0.52, 0.34, 0.70,
+            0.84, 0.56, 0.92, 0.66, 0.42, 0.60, 0.76, 0.48, 0.80, 0.58, 0.38, 0.26, 0.18, 0.12,
+          ];
+          const n = sample.length, cy = ht / 2, maxAmp = ht * 0.45, splitX = w * 0.46;
+          const trace = () => {
+            ctx.beginPath();
+            for (let i = 0; i < n; i++) {
+              const x = (i / (n - 1)) * w;
+              const y = cy - sample[i] * maxAmp;
+              if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            for (let i = n - 1; i >= 0; i--) {
+              const x = (i / (n - 1)) * w;
+              const y = cy + sample[i] * maxAmp;
+              ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+          };
+          trace();
+          ctx.fillStyle = 'rgba(' + waveRgb + ', 0.24)';
+          ctx.fill();
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(0, 0, splitX, ht);
+          ctx.clip();
+          trace();
+          ctx.fillStyle = 'rgba(' + waveRgb + ', 0.85)';
+          ctx.fill();
+          ctx.restore();
+          ctx.fillStyle = 'rgba(' + waveRgb + ', 0.32)';
+          ctx.fillRect(0, cy - 0.75, w, 1.5);
+          ctx.fillStyle = 'rgba(' + waveRgb + ', 0.65)';
+          ctx.fillRect(0, cy - 0.75, splitX, 1.5);
+        }
+      } else {
+        const plain = h('div', 'sp-music-plain', barRow);
+        const pf = h('div', 'sp-music-plain-fill', plain);
+        pf.style.width = '46%';
+        pf.style.background = 'rgb(' + waveRgb + ')';
+      }
+      h('span', 'sp-music-time', barRow).textContent = clock(durMs);
+      return;
+    }
 
     if (key === 'tileCorners' || key === 'badgeStyle') {
       const wrap = h('div', 'sp-center', el);
@@ -560,7 +834,11 @@ export function createSettingPreview(parent) {
       const card = h('div', 'sp-card', el);
       h('div', 'sp-card-eyebrow', card).textContent = 'Top bar';
       const bar = h('div', 'sp-topbar', card);
-      if (pref('homeLogo')) h('span', 'sp-logo', bar).textContent = 'J-FLIX';
+      if (pref('homeLogo')) {
+        const lg = h('img', 'sp-logo-img', bar);
+        lg.src = 'img/jflix-logo.png';
+        lg.alt = 'J-FLIX';
+      }
       ['Home', 'Movies', 'TV'].forEach((n, i) => h('span', 'sp-nav' + (i === 0 ? ' active' : ''), bar).textContent = n);
       if (pref('shelvesInBar') === 'list') {
         h('span', 'sp-nav sp-nav-pill', bar).textContent = 'Pinned ▾';
@@ -783,7 +1061,9 @@ export function createSettingPreview(parent) {
           const dvd = h('img', 'sp-saver-dvd', bounceY);
           dvd.src = 'img/saver-dvd.png';
         } else {
-          h('div', 'sp-saver-logo', bounceY).textContent = 'J-FLIX';
+          const slg = h('img', 'sp-saver-logo-img', bounceY);
+          slg.src = 'img/jflix-logo.png';
+          slg.alt = 'J-FLIX';
         }
       } else if (style === 'pipes') {
         stopLive = startPipes(box);

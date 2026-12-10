@@ -1,15 +1,15 @@
 // Critic/audience scores with source icons (Rotten Tomatoes, IMDb, TMDB),
-// and a film's Oscars (from plex.tv, filled in when they arrive).
+// and awards (Oscars for films, Emmys for shows; from plex.tv, filled in when they arrive).
 // Settings → Library → Rating logos: One colour shows them in grey.
 import { ratings } from '../util/format.js';
 import { pref } from '../util/prefs.js';
-import { cachedOscars, loadOscars } from '../plex/discover.js';
+import { cachedAwards, loadAwards } from '../plex/discover.js';
 import * as icons from './icons.js';
 
 // Official logos as images; the plain star is inline SVG. One colour keeps
 // each logo's detail (the tomato's leaf, the popcorn's stripes) in grey.
 const LOGOS = { rtFresh: 1, rtRotten: 1, rtUpright: 1, rtSpilled: 1, imdb: 1, tmdb: 1 };
-export const RATING_SOURCES = { rt: 'Rotten Tomatoes', imdb: 'IMDb', tmdb: 'TMDB', oscars: 'Oscars' };
+export const RATING_SOURCES = { rt: 'Rotten Tomatoes', imdb: 'IMDb', tmdb: 'TMDB', oscars: 'Awards' };
 const DEFAULT_ORDER = ['rt', 'imdb', 'tmdb', 'oscars'];
 
 export function ratingConfig() {
@@ -33,8 +33,8 @@ function logo(icon) {
   return '<img' + (pref('ratingLogos') === 'mono' ? ' class="mono"' : '') + ' src="img/ratings/' + icon + '.png" alt="">';
 }
 
-// "×4" for wins; a film only nominated shows its nominations, "4 nom.".
-function oscarText(o) {
+// "×4" for wins; a title only nominated shows its nominations, "4 nom.".
+function awardText(o) {
   return o.wins ? '×' + o.wins : o.nominations + ' nom.';
 }
 
@@ -46,13 +46,16 @@ export function renderRatings(el, item) {
     if (hidden.includes(src)) return;
     bySource[src].push('<span class="rating rating-' + r.icon + '">' + (LOGOS[r.icon] ? logo(r.icon) : icons[r.icon]) + r.text + '</span>');
   });
-  const showOscars = !hidden.includes('oscars');
-  const oscars = showOscars ? cachedOscars(item) : null;
+  const showAwards = !hidden.includes('oscars');
+  const awards = showAwards ? cachedAwards(item) : null;
   const parts = [];
   order.forEach(src => {
     if (hidden.includes(src)) return;
     if (src === 'oscars') {
-      if (oscars) parts.push('<span class="rating rating-oscar" title="Oscars">' + icons.statuette + oscarText(oscars) + '</span>');
+      if (awards) {
+        const isEmmy = awards.kind === 'emmy';
+        parts.push('<span class="rating ' + (isEmmy ? 'rating-emmy' : 'rating-oscar') + '" title="' + (isEmmy ? 'Emmys' : 'Oscars') + '">' + (isEmmy ? icons.emmy : icons.statuette) + awardText(awards) + '</span>');
+      }
     } else if (bySource[src]) {
       parts.push(...bySource[src]);
     }
@@ -66,5 +69,5 @@ export function renderRatings(el, item) {
     el.innerHTML = html;
   }
   // Not asked yet: ask, and redraw if this item is still the one shown.
-  if (oscars === undefined) loadOscars(item).then(o => { if (o && el._item === item) renderRatings(el, item); });
+  if (awards === undefined) loadAwards(item).then(o => { if (o && el._item === item) renderRatings(el, item); });
 }

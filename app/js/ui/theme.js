@@ -2,7 +2,8 @@
 // Settings → Theme. Colours land as CSS custom properties on <html>; the
 // ambience behind every screen follows the theme when artwork colours are off.
 import * as store from '../util/store.js';
-import { setAmbienceTheme } from './backdrop.js';
+import { setPref } from '../util/prefs.js';
+import { setAmbienceTheme, refreshAmbience } from './backdrop.js';
 
 const ACCENTS = [
   ['Amber', '#E5A00D'],
@@ -26,7 +27,7 @@ export const THEMES = {
   forest: { name: 'Forest', bg: '#08110C', surface: '#132219', text: '#E8F5EC', accent: '#3FCF8E', ambient: true },
   plum: { name: 'Plum', bg: '#110A14', surface: '#221628', text: '#F7E9FA', accent: '#C77DFF', ambient: true },
 };
-export const ROLES = { bg: 'Background', surface: 'Surface', text: 'Text', accent: 'Accent' };
+export const ROLES = { bg: 'Background', surface: 'Surface', text: 'Text', focusText: 'Selected text', accent: 'Accent' };
 
 export function themeId() {
   const id = store.get('theme', 'jflix');
@@ -36,7 +37,7 @@ export function themeId() {
 // The custom theme, started from whichever preset was on when it was made.
 export function customTheme() {
   const c = store.get('customTheme', null);
-  return c && c.bg ? c : Object.assign({}, THEMES.jflix);
+  return c && c.bg ? Object.assign({ focusText: c.bg }, c) : Object.assign({ focusText: THEMES.jflix.bg }, THEMES.jflix);
 }
 
 function colors() {
@@ -67,6 +68,7 @@ export function applyTheme() {
   root.setProperty('--raised-rgb', triplet(c.surface));
   root.setProperty('--cream', c.text);
   root.setProperty('--cream-rgb', triplet(c.text));
+  root.setProperty('--on-focus', c.focusText || c.bg);
   setAmbienceTheme(ambientOn() ? null : c.bg);
   applyAccent();
 }
@@ -81,13 +83,15 @@ export function setTheme(id) {
   if (id === 'custom' && !store.get('customTheme', null)) {
     // First time: start from the current preset's colours and accent.
     const from = colors();
-    store.set('customTheme', Object.assign({}, from, { accent: accentHex() }));
+    store.set('customTheme', Object.assign({}, from, { focusText: from.focusText || from.bg, accent: accentHex() }));
   }
   store.set('theme', id);
   const t = id === 'custom' ? customTheme() : THEMES[id];
   store.set('accent', t.accent);
   store.set('ambient', t.ambient !== false);
+  if (id !== 'custom') setPref('themeGradient', id !== 'oled');
   applyTheme();
+  refreshAmbience();
 }
 
 // One colour of the custom theme (the accent goes to the accent as well).

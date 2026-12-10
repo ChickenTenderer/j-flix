@@ -85,7 +85,7 @@ function vttPlace(settings) {
   return { x, y, h, v };
 }
 
-function srtCue(start, end, raw, settings) {
+export function srtCue(start, end, raw, settings) {
   const tags = assTags(raw);
   const cue = { start, end, text: clean(raw) };
   const place = tags.place || vttPlace(settings || '');

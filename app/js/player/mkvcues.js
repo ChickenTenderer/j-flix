@@ -11,7 +11,7 @@ const ID = {
   TRACK_TYPE: 0x83, CODEC: 0x86, CODEC_PRIVATE: 0x63A2, ENCODINGS: 0x6D80, ENCODING: 0x6240, COMPRESSION: 0x5034,
   COMP_ALGO: 0x4254, COMP_SETTINGS: 0x4255, CUES: 0x1C53BB6B, CUE_POINT: 0xBB, CUE_TIME: 0xB3,
   CUE_POSITIONS: 0xB7, CUE_TRACK: 0xF7, CUE_CLUSTER: 0xF1, CUE_RELATIVE: 0xF0, CLUSTER: 0x1F43B675,
-  SIMPLE_BLOCK: 0xA3, BLOCK_GROUP: 0xA0, BLOCK: 0xA1,
+  SIMPLE_BLOCK: 0xA3, BLOCK_GROUP: 0xA0, BLOCK: 0xA1, BLOCK_DURATION: 0x9B,
 };
 
 // A variable-size integer at b[i]: { value, length }. ids keep their marker bit.
@@ -180,7 +180,22 @@ export async function openTrack(readRange, streamIndex) {
     return at;
   }
 
-  async function packet(n) {
+  // The packet's data, decompressed as the track says.
+  function decode(data) {
+    if (!encoding) return data;
+    if (encoding.algo === 0) return inflate(data);
+    if (encoding.algo === 3 && encoding.prefix) {
+      const whole = new Uint8Array(encoding.prefix.length + data.length);
+      whole.set(encoding.prefix);
+      whole.set(data, encoding.prefix.length);
+      return whole;
+    }
+    throw new Error('mkv: compression ' + encoding.algo + ' not supported');
+  }
+
+  // A packet's data and how long it shows in ms (its BlockDuration; 0 when
+  // the file doesn't give one).
+  async function block(n) {
     const e = entries[n];
     const pos = (await dataStart(e.cluster)) + e.rel;
     let b = await readRange(pos, pos + 4096);
@@ -194,24 +209,24 @@ export async function openTrack(readRange, streamIndex) {
       all.set(rest, b.length);
       b = all;
     }
-    let block = b.subarray(at, at + size.value);
+    let blk = b.subarray(at, at + size.value);
+    let duration = 0;
     if (id.value === ID.BLOCK_GROUP) {
-      const inner = children(block, 0, block.length).find(c => c.id === ID.BLOCK);
+      const parts = children(blk, 0, blk.length);
+      const inner = parts.find(c => c.id === ID.BLOCK);
       if (!inner) throw new Error('mkv: empty block group');
-      block = block.subarray(inner.at, inner.at + inner.size);
+      const dur = parts.find(c => c.id === ID.BLOCK_DURATION);
+      if (dur) duration = uint(blk, dur.at, dur.size) * scale / 1e6;
+      blk = blk.subarray(inner.at, inner.at + inner.size);
     } else if (id.value !== ID.SIMPLE_BLOCK) throw new Error('mkv: no block at ' + pos);
-    const tn = vint(block, 0);
-    const data = block.subarray(tn.length + 3); // track, 16-bit time, flags (subtitles aren't laced)
-    if (!encoding) return data;
-    if (encoding.algo === 0) return inflate(data);
-    if (encoding.algo === 3 && encoding.prefix) {
-      const whole = new Uint8Array(encoding.prefix.length + data.length);
-      whole.set(encoding.prefix);
-      whole.set(data, encoding.prefix.length);
-      return whole;
-    }
-    throw new Error('mkv: compression ' + encoding.algo + ' not supported');
+    const tn = vint(blk, 0);
+    const data = blk.subarray(tn.length + 3); // track, 16-bit time, flags (subtitles aren't laced)
+    return { data: decode(data), duration };
   }
 
-  return { codec, codecPrivate, encoding, entries, packet };
+  async function packet(n) {
+    return (await block(n)).data;
+  }
+
+  return { codec, codecPrivate, encoding, entries, packet, block };
 }

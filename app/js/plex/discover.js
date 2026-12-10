@@ -136,7 +136,7 @@ export function browseDiscover(key) {
 
 // --- A title's Discover record (plex.tv) ----------------------------------
 // Fetched once per title per run, for what the library doesn't have:
-// oscars: { wins, nominations } or null (films only)
+// awards: { kind: 'oscar' | 'emmy', wins, nominations } or null (films and shows)
 // advisory: Common Sense Media's { age, line } or null
 // reviews: Rotten Tomatoes critics' [{ critic, source, text, fresh }]
 const detailCache = new Map();
@@ -152,14 +152,15 @@ const pic = (m, type) => ((m.Image || []).find(i => i.type === type) || {}).url 
 
 function readDetails(json, type) {
   const m = ((json.MediaContainer || {}).Metadata || [])[0] || {};
-  const oscarList = (m.AwardNominee || []).filter(a => a.award === 'Oscar');
+  const awardKind = type === 'movie' ? 'oscar' : type === 'show' ? 'emmy' : null;
+  const awardList = awardKind ? (m.AwardNominee || []).filter(a => awardKind === 'oscar' ? a.award === 'Oscar' : /emmy/i.test(a.award || '')) : [];
   const csm = (m.CommonSenseMedia || [])[0];
   const age = csm && (csm.AgeRating || []).find(a => a.age);
   return {
     summary: m.summary || '', tagline: m.tagline || '', year: m.year || null, released: m.originallyAvailableAt || '',
     art: m.art || pic(m, 'background'), thumb: m.thumb || pic(m, 'coverPoster'),
     people: people(m.Role).concat(people(m.Director, 'Director'), people(m.Writer, 'Writer')),
-    oscars: type === 'movie' && oscarList.length ? { wins: oscarList.filter(a => a.isWinner).length, nominations: oscarList.length } : null,
+    awards: awardList.length ? { kind: awardKind, wins: awardList.filter(a => a.isWinner).length, nominations: awardList.length } : null,
     advisory: csm && (age || csm.oneLiner) ? { age: age ? age.age : null, line: csm.oneLiner || '' } : null,
     reviews: (m.Review || []).filter(r => r.text).map(r => ({
       critic: r.tag || '', source: r.source || '', text: r.text,
@@ -191,16 +192,16 @@ export function loadDetails(item) {
   return Promise.resolve(detailCache.get(id));
 }
 
-// A film's Oscars, from the same record.
-export function cachedOscars(item) {
-  if (item.type !== 'movie') return null;
+// A film's Oscars or a show's Emmys, from the same record.
+export function cachedAwards(item) {
+  if (item.type !== 'movie' && item.type !== 'show') return null;
   const d = cachedDetails(item);
-  return d === undefined ? undefined : d && d.oscars;
+  return d === undefined ? undefined : d && d.awards;
 }
 
-export function loadOscars(item) {
-  if (item.type !== 'movie') return Promise.resolve(null);
-  return loadDetails(item).then(d => d && d.oscars);
+export function loadAwards(item) {
+  if (item.type !== 'movie' && item.type !== 'show') return Promise.resolve(null);
+  return loadDetails(item).then(d => d && d.awards);
 }
 
 // --- Plex users' reviews (community.plex.tv) ---------------------------------

@@ -13,6 +13,7 @@ import { log, warn, error } from '../util/log.js';
 import { stopTheme } from '../ui/themeMusic.js';
 import { showMenu } from '../ui/menu.js';
 import { clearArtistListened } from '../ui/tile.js';
+import { pref } from '../util/prefs.js';
 
 const TIMELINE_MS = 10000;
 const LOAD_TIMEOUT_MS = 4000;
@@ -20,7 +21,7 @@ const SEEK_STEP = 10; // seconds (for remote FF/RW keys)
 const SCRUB_STEP = 5; // seconds per press on the progress bar
 const SEEK_COMMIT_MS = 600;
 const LYRICS_SCROLL_STEP = 180;
-const PRELOAD_COUNT = 5;
+const PRELOAD_COUNT = 1;
 
 const AUDIO_MIME = {
   mp3: 'audio/mpeg',
@@ -139,6 +140,159 @@ function parseLyrics(raw, stream) {
   return lines.length ? { timed: false, lines } : null;
 }
 
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+
+function hslToRgb(h, s, l) {
+  if (s === 0) { const v = Math.round(l * 255); return [v, v, v]; }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const hue = t => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return [Math.round(hue(h + 1 / 3) * 255), Math.round(hue(h) * 255), Math.round(hue(h - 1 / 3) * 255)];
+}
+
+// Keep an extracted album colour vivid and true to the cover on the dark backdrop.
+function polishArtColor(r, g, b) {
+  const [h, s, l] = rgbToHsl(r, g, b);
+  const ns = s < 0.12 ? s : Math.min(0.95, Math.max(0.55, s * 1.1));
+  const nl = Math.min(0.72, Math.max(0.52, l));
+  return hslToRgb(h, ns, nl);
+}
+
+// Fallback colour from Plex's UltraBlurColors when pixel sampling isn't available.
+export function artTint(colors) {
+  if (!colors) return null;
+  const hexes = [colors.topLeft, colors.topRight, colors.bottomLeft, colors.bottomRight].filter(Boolean);
+  let best = null;
+  let bestScore = -1;
+  for (const raw of hexes) {
+    const s = String(raw).replace('#', '');
+    if (s.length !== 6) continue;
+    const r = parseInt(s.slice(0, 2), 16);
+    const g = parseInt(s.slice(2, 4), 16);
+    const b = parseInt(s.slice(4, 6), 16);
+    if (isNaN(r) || isNaN(g) || isNaN(b)) continue;
+    const [, sat, lit] = rgbToHsl(r, g, b);
+    // Strongly prefer saturated, non-neutral colours over beige/grey corners.
+    const score = Math.pow(sat, 1.8) * Math.max(0.1, 1 - Math.abs(lit - 0.50));
+    if (score > bestScore) { bestScore = score; best = [r, g, b]; }
+  }
+  return best ? polishArtColor(best[0], best[1], best[2]) : null;
+}
+
+const artColorCache = new Map();
+
+function sampleImageColor(img) {
+  const size = 32;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, size, size);
+  const data = ctx.getImageData(0, 0, size, size).data;
+  const buckets = new Array(24);
+  let fallbackR = 0, fallbackG = 0, fallbackB = 0, fallbackN = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 200) continue;
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    const [h, s, l] = rgbToHsl(r, g, b);
+    if (l < 0.14 || l > 0.88) continue;
+    fallbackR += r; fallbackG += g; fallbackB += b; fallbackN++;
+    // Ignore plain/neutral/off-white/muddy colours so obvious vibrant colours win.
+    if (s < 0.28 || l < 0.16 || l > 0.84) continue;
+    const idx = Math.min(23, Math.floor(h * 24));
+    const w = Math.pow(s, 2.2) * Math.max(0.1, 1 - Math.abs(l - 0.52) * 1.1);
+    if (!buckets[idx]) buckets[idx] = { w: 0, r: 0, g: 0, b: 0 };
+    buckets[idx].w += w;
+    buckets[idx].r += r * w;
+    buckets[idx].g += g * w;
+    buckets[idx].b += b * w;
+  }
+  let best = null;
+  for (const bk of buckets) {
+    if (bk && (!best || bk.w > best.w)) best = bk;
+  }
+  if (best && best.w > 0) return polishArtColor(best.r / best.w, best.g / best.w, best.b / best.w);
+  if (fallbackN > 0) return polishArtColor(fallbackR / fallbackN, fallbackG / fallbackN, fallbackB / fallbackN);
+  return null;
+}
+
+function loadImg(src, cors) {
+  return new Promise((resolve, reject) => {
+    const i = new Image();
+    if (cors) i.crossOrigin = 'anonymous';
+    i.onload = () => resolve(i);
+    i.onerror = reject;
+    i.src = src;
+  });
+}
+
+// Sample a 32x32 copy of the album cover and pick its most representative
+// vibrant hue (like Plexamp / Palette). Tries fetch->Blob first, then CORS
+// Image, then plain Image (works in Tizen webview).
+export async function extractArtColor(url, altUrl) {
+  if (!url && !altUrl) return null;
+  const cacheKey = url || altUrl;
+  if (artColorCache.has(cacheKey)) return artColorCache.get(cacheKey);
+  const candidates = [url, altUrl].filter(Boolean);
+  let rgb = null;
+  for (const u of candidates) {
+    let blobUrl = '';
+    try {
+      const res = await fetch(u);
+      if (res.ok) {
+        const blob = await res.blob();
+        blobUrl = URL.createObjectURL(blob);
+        rgb = sampleImageColor(await loadImg(blobUrl, false));
+      }
+    } catch (e) { /* try fallbacks */ } finally {
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    }
+    if (rgb) break;
+    try { rgb = sampleImageColor(await loadImg(u, true)); } catch (e) {}
+    if (rgb) break;
+    try { rgb = sampleImageColor(await loadImg(u, false)); } catch (e) {}
+    if (rgb) break;
+  }
+  if (rgb) artColorCache.set(cacheKey, rgb);
+  return rgb;
+}
+
+// Turn Plex's stream loudness levels (dB or 0..1) into a sharp 0.04..1 array.
+export function normalizeLevels(raw) {
+  if (!Array.isArray(raw) || raw.length < 4) return null;
+  const vals = raw.map(x => Number(x && x.v != null ? x.v : x)).filter(v => isFinite(v));
+  if (vals.length < 4) return null;
+  const min = Math.min.apply(null, vals);
+  const max = Math.max.apply(null, vals);
+  const isDb = min < 0;
+  const lo = isDb ? Math.max(-50, min) : min;
+  const hi = isDb ? Math.min(0, max) : max;
+  const span = Math.max(0.001, hi - lo);
+  return vals.map(v => {
+    const t = Math.max(0, Math.min(1, (v - lo) / span));
+    return 0.04 + 0.96 * Math.pow(t, 1.35);
+  });
+}
+
 export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
   stopTheme(true);
   const el = h('div', 'screen music-player');
@@ -161,8 +315,12 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
   const timeEl = h('span', 'mp-time', barWrap);
   const bar = h('div', 'mp-bar', barWrap);
   const fill = h('div', 'mp-bar-fill', bar);
+  const waveCanvas = h('canvas', 'mp-wave', bar);
   const knob = h('div', 'mp-bar-knob', bar);
   const durEl = h('span', 'mp-time', barWrap);
+  const waveCache = new Map();
+  let waveLevels = null;
+  let waveColor = null;
 
   const controlsEl = h('div', 'mp-controls', info);
   const upNextEl = h('div', 'mp-upnext', info);
@@ -238,6 +396,40 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
       toggleClass(b, 'disabled', !!(c.disabled && c.disabled()));
       toggleClass(b, 'focus', zone === 'controls' && i === btnIndex);
     });
+    if (waveLevels && pref('musicWaveform')) updateProgress();
+  }
+
+function themeAccentRgb() {
+  const cs = getComputedStyle(document.documentElement);
+  const rgb = cs.getPropertyValue('--accent-rgb').trim();
+  if (rgb) return rgb;
+  const hex = cs.getPropertyValue('--accent').trim().replace('#', '');
+  if (hex.length === 6) {
+    const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+    if (!isNaN(r) && !isNaN(g) && !isNaN(b)) return r + ',' + g + ',' + b;
+  }
+  return '230,179,51';
+}
+
+function artAccentMode() {
+  const m = pref('musicArtAccent');
+  if (m === true) return 'all';
+  if (m === false) return 'off';
+  return m || 'all';
+}
+
+  function applyArtColor(rgb) {
+    waveColor = rgb;
+    const mode = artAccentMode();
+    const tintText = mode === 'all' || mode === 'text';
+    if (tintText && rgb) {
+      el.style.setProperty('--accent', 'rgb(' + rgb.join(',') + ')');
+      el.style.setProperty('--accent-rgb', rgb.join(','));
+    } else {
+      el.style.removeProperty('--accent');
+      el.style.removeProperty('--accent-rgb');
+    }
+    if (waveLevels && pref('musicWaveform')) updateProgress();
   }
 
   function renderTrackInfo(t) {
@@ -247,16 +439,192 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
     setText(artistEl, t.originalTitle || t.grandparentTitle || '');
     setText(albumEl, [t.parentTitle, t.year].filter(Boolean).join('  ·  '));
     const thumb = t.thumb || t.parentThumb || t.grandparentThumb;
-    if (thumb) artImg.src = srv.image(thumb, 600, 600);
+    const artUrl = thumb ? srv.image(thumb, 600, 600) : '';
+    if (artUrl) artImg.src = artUrl;
     ambience.set(t.UltraBlurColors);
+    applyArtColor(artTint(t.UltraBlurColors));
     const next = tracks[index + 1];
     setText(upNextEl, next ? 'Up next:  ' + next.title + (next.grandparentTitle ? '  ·  ' + next.grandparentTitle : '') : '');
+  }
+
+  let extrasForGen = -1;
+  let extrasTimer = 0;
+
+  // Secondary per-track fetches (album colour, lyrics, waveform) run once the
+  // audio stream has started (or after a short grace period) so they never
+  // compete with audio.src for the browser's HTTP/1.1 connection pool.
+  async function loadExtras(gen) {
+    clearTimeout(extrasTimer);
+    extrasTimer = 0;
+    if (!alive || gen !== openGen || extrasForGen === gen) return;
+    extrasForGen = gen;
+    let t = current();
+    if (!t) return;
+    const srv = serverOf(t);
+    const thumb = t.thumb || t.parentThumb || t.grandparentThumb;
+    const artUrl = thumb ? srv.image(thumb, 600, 600) : '';
+    const rawThumbUrl = thumb ? srv.url(thumb) : '';
+    if (artUrl) {
+      extractArtColor(artUrl, rawThumbUrl).then(rgb => {
+        if (!alive || gen !== openGen) return;
+        if (rgb) applyArtColor(rgb);
+      });
+    }
+    if (!t.UltraBlurColors && t.parentRatingKey) {
+      srv.metadata(t.parentRatingKey).then(album => {
+        if (!alive || gen !== openGen || !album || !album.UltraBlurColors) return;
+        ambience.set(album.UltraBlurColors);
+        if (!waveColor) applyArtColor(artTint(album.UltraBlurColors));
+      }, () => {});
+    }
+    // Fetch full track metadata once (shared by lyrics and waveform).
+    let part = t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0];
+    if ((!part || !part.Stream) && t.ratingKey) {
+      try {
+        const full = await srv.metadata(t.ratingKey);
+        if (!alive || gen !== openGen) return;
+        if (full) {
+          tracks[index] = full;
+          t = full;
+          if (!waveColor && t.UltraBlurColors) applyArtColor(artTint(t.UltraBlurColors));
+        }
+      } catch (e) {}
+    }
+    fetchLyrics(t, gen);
+    fetchWaveform(t, gen);
   }
 
   function durationSec() {
     if (audio.duration && isFinite(audio.duration)) return audio.duration;
     const t = current();
     return t && t.duration ? t.duration / 1000 : 0;
+  }
+
+  function drawWaveform(pct) {
+    if (!waveLevels || !pref('musicWaveform')) return;
+    const w = bar.clientWidth;
+    const ht = bar.clientHeight;
+    if (!w || !ht) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.round(w * dpr);
+    const ch = Math.round(ht * dpr);
+    if (waveCanvas.width !== cw || waveCanvas.height !== ch) {
+      waveCanvas.width = cw;
+      waveCanvas.height = ch;
+    }
+    const ctx = waveCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, ht);
+
+    const n = waveLevels.length;
+    const cy = ht / 2;
+    const maxAmp = ht * 0.46;
+    const mode = artAccentMode();
+    const tintWave = mode === 'all' || mode === 'waveform';
+    const rgb = (tintWave && waveColor) ? waveColor.join(',') : themeAccentRgb();
+    const splitX = (pct / 100) * w;
+
+    const trace = () => {
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const x = (i / (n - 1)) * w;
+        const y = cy - waveLevels[i] * maxAmp;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      for (let i = n - 1; i >= 0; i--) {
+        const x = (i / (n - 1)) * w;
+        const y = cy + waveLevels[i] * maxAmp;
+        ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+    };
+
+    // Unplayed waveform
+    trace();
+    ctx.fillStyle = 'rgba(' + rgb + ', 0.24)';
+    ctx.fill();
+
+    // Played waveform clipped to current progress
+    if (splitX > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, splitX, ht);
+      ctx.clip();
+      trace();
+      ctx.fillStyle = 'rgba(' + rgb + ', 0.82)';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Thin center baseline
+    ctx.fillStyle = 'rgba(' + rgb + ', 0.32)';
+    ctx.fillRect(0, cy - 0.75, w, 1.5);
+    if (splitX > 0) {
+      ctx.fillStyle = 'rgba(' + rgb + ', 0.65)';
+      ctx.fillRect(0, cy - 0.75, splitX, 1.5);
+    }
+
+    // Crisp vertical playhead needle when scrubbing the waveform.
+    if (zone === 'bar') {
+      const px = Math.max(2, Math.min(w - 2, splitX));
+      ctx.save();
+      ctx.shadowColor = 'rgba(255, 255, 255, 0.55)';
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(px - 1.5, 2, 3, ht - 4);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  async function fetchWaveform(t, gen) {
+    waveLevels = null;
+    toggleClass(bar, 'waveform', false);
+    if (!pref('musicWaveform') || !t || !t.ratingKey) return;
+    const key = String(t.ratingKey);
+    if (waveCache.has(key)) {
+      const cached = waveCache.get(key);
+      if (cached) {
+        waveLevels = cached;
+        toggleClass(bar, 'waveform', true);
+        updateProgress();
+      }
+      return;
+    }
+    const srv = serverOf(t);
+    let part = t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0];
+    if (!part || !part.Stream) {
+      try {
+        const full = await srv.metadata(t.ratingKey);
+        if (!alive || gen !== openGen) return;
+        if (full) {
+          tracks[index] = full;
+          t = full;
+          if (!waveColor && t.UltraBlurColors) applyArtColor(artTint(t.UltraBlurColors));
+          part = t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0];
+        }
+      } catch (e) { return; }
+    }
+    const stream = part && (part.Stream || []).find(s => s.streamType === 2);
+    if (!stream || !stream.id) { waveCache.set(key, null); return; }
+    try {
+      let mc = await srv.get('/library/streams/' + stream.id + '/levels', { subsample: 128 }).catch(() => null);
+      if (!mc || !mc.Level || !mc.Level.length) {
+        mc = await srv.get('/library/streams/' + stream.id + '/levels').catch(() => null);
+      }
+      if (!alive || gen !== openGen) return;
+      const levels = normalizeLevels(mc && mc.Level);
+      waveCache.set(key, levels);
+      if (levels) {
+        waveLevels = levels;
+        toggleClass(bar, 'waveform', true);
+        updateProgress();
+      }
+    } catch (e) {
+      waveCache.set(key, null);
+    }
   }
 
   function updateProgress(overrideSec) {
@@ -269,6 +637,7 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
     const pct = durSec > 0 ? Math.min(100, Math.max(0, (curSec / durSec) * 100)) : 0;
     fill.style.width = pct.toFixed(2) + '%';
     knob.style.left = pct.toFixed(2) + '%';
+    if (waveLevels && pref('musicWaveform')) drawWaveform(pct);
   }
 
   function commitSeek() {
@@ -379,7 +748,7 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
       }
       if (!alive || gen !== openGen || !part || !part.key || preloaded.has(key)) return;
       const a = document.createElement('audio');
-      a.preload = 'auto';
+      a.preload = 'metadata';
       a.src = srv.url(part.key);
       preloaded.set(key, a);
     });
@@ -602,9 +971,15 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
     lyricsKey = '';
     lyricsData = null;
     clearLoadTimer();
+    clearTimeout(extrasTimer);
+    extrasTimer = 0;
+    extrasForGen = -1;
+    clearPreloads();
+    waveLevels = null;
+    toggleClass(bar, 'waveform', false);
     let t = current();
     renderTrackInfo(t);
-    setText(statusEl, 'Loading…');
+    setText(statusEl, '');
     updateProgress();
     renderControls();
 
@@ -648,7 +1023,7 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
         warn('audio play failed', e.message);
       });
     }
-    fetchLyrics(t, gen);
+    extrasTimer = setTimeout(() => loadExtras(gen), 600);
   }
 
   function togglePlay() {
@@ -688,7 +1063,9 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
   }
 
   audio.addEventListener('canplay', () => {
-    if (alive) clearLoadTimer();
+    if (!alive) return;
+    clearLoadTimer();
+    loadExtras(openGen);
   });
   audio.addEventListener('stalled', () => {
     if (alive) warn('music audio stalled (net=' + audio.networkState + ' ready=' + audio.readyState + ')');
@@ -696,10 +1073,12 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
   audio.addEventListener('playing', () => {
     if (!alive) return;
     clearLoadTimer();
+    if (!playing && loadStartedAt) log('music playing in ' + Math.round(performance.now() - loadStartedAt) + 'ms');
     playing = true;
     setText(statusEl, triedTranscode ? 'Transcoding' : 'Direct Play');
     renderControls();
     reportTimeline('playing');
+    loadExtras(openGen);
     preloadUpcoming(openGen);
   });
   audio.addEventListener('pause', () => {
@@ -808,6 +1187,7 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
     destroy() {
       alive = false;
       clearLoadTimer();
+      clearTimeout(extrasTimer);
       clearTimeout(seekTimer);
       clearTimeout(lyricsCloseTimer);
       clearInterval(timelineTimer);

@@ -17,7 +17,7 @@ import { clockMode } from '../util/format.js';
 import { QUALITIES, qualityLabel } from '../util/quality.js';
 import * as store from '../util/store.js';
 import { accentName, accents, setAccent, accentIndex, THEMES, ROLES, themeId, themeIds, themeName, setTheme, customTheme, setCustomColor, copyIntoCustom, ambientOn, setAmbient, toHsb, fromHsb } from '../ui/theme.js';
-import { useAmbience } from '../ui/backdrop.js';
+import { useAmbience, refreshAmbience } from '../ui/backdrop.js';
 import { republishPreview, previewChoices, PREVIEW_MAX } from '../platform/preview.js';
 import { showMenu, showPrompt } from '../ui/menu.js';
 import { UI_SIZES } from '../util/screen.js';
@@ -36,6 +36,7 @@ import { trackSettings, setTrackSetting, languageList, tagName, SUBTITLE_MODES, 
 import { SKY_BANDS, zoneBand } from '../ui/nightsky.js';
 import { createSettingPreview, hasSettingPreview } from '../ui/settingsPreview.js';
 import { RATING_SOURCES, ratingConfig } from '../ui/ratings.js';
+import { PARENTAL_TYPES, PARENTAL_RATINGS, promptParentalCode, verifyParental } from '../ui/parental.js';
 
 const SKIPS = { button: 'Show a button', auto: 'Skip automatically', off: 'Off' };
 const DISPLAYS = { fit: 'Fit (whole picture)', stretch: 'Stretch (fill the screen)' };
@@ -48,6 +49,7 @@ const nightSkies = () => Object.assign({ auto: 'Auto (' + SKY_BANDS[zoneBand()].
 const SAVER_SCENES = { random: 'Random', aurora: 'Northern lights', nebula: 'Nebula', plasma: 'Silk', fireflies: 'Fireflies', lava: 'Lava lamp', waves: 'Wave machine', pool: 'Pool', blackhole: 'Black hole' };
 const TEXT_LABELS = { small: 'Small', medium: 'Medium', large: 'Large' };
 const CLOCKS = { 24: '24-hour', 12: '12-hour', off: 'Off' };
+const MUSIC_ART_ACCENT = { all: 'On (All)', text: 'On (Text Highlights)', waveform: 'On (Waveform)', off: 'Off' };
 const CLOCK_ORDER = ['24', '12', 'off'];
 const VIEWS = { grid: 'Grid', list: 'List' };
 const ACTIONS = { play: 'Play', page: 'Open details' };
@@ -128,6 +130,7 @@ export function SettingsScreen() {
         'A box in the player with the file, the stream and what\'s being converted.'),
       tip(toggleRow('Stream tags', 'streamTags'), 'Tags under the title in the player\u2019s controls: the picture and sound playing, and when Plex converts one, what it plays as and what it was.'),
       { heading: 'Audio' },
+      ...trackRows('audio'),
       tip(cycleRow('Audio channels', 'audioChannels', AUDIO_CHANNELS), 'The most channels sent to the TV. More than this is mixed down by Plex.'),
       { heading: 'Subtitles' },
       ...trackRows('subtitles'),
@@ -227,8 +230,8 @@ export function SettingsScreen() {
       tip(cycleRow('Button labels', 'buttonLabels', { always: 'Always', focused: 'On the focused button', never: 'Icons only' }), 'Play, Trailer, Watchlist and the rest as icons with their words; as icons, the focused one showing its words; or as icons only.'),
       { heading: 'Ratings and awards' },
       tip(cycleRow('Rating logos', 'ratingLogos', { colour: 'Colour', mono: 'One colour' }), 'Rotten Tomatoes, IMDb and TMDB logos in their colours, or all in one.'),
-      tip({ label: 'Ratings and Oscars', value: ratingsLabel(), preview: 'ratingOrder', chevron: true, run: () => editRatings() },
-        'Order Rotten Tomatoes, IMDb, TMDB and Oscars, and hide the ones you don\'t want.'),
+      tip({ label: 'Ratings and Awards', value: ratingsLabel(), preview: 'ratingOrder', chevron: true, run: () => editRatings() },
+        'Order Rotten Tomatoes, IMDb, TMDB and Awards (Oscars for films, Emmys for shows), and hide the ones you don\'t want.'),
       tip(toggleRow('Common Sense Media age', 'showAdvisory'), 'The age Common Sense Media recommends, with its one-line verdict.'),
       tip(cycleRow('Ratings & Reviews row', 'reviews', { both: 'Plex users and critics', users: 'Plex users', critics: 'Rotten Tomatoes critics', off: 'Off' }),
         'Reviews on a title\'s page: from Plex users, Rotten Tomatoes critics, both, or none.'),
@@ -281,6 +284,9 @@ export function SettingsScreen() {
       tip(toggleRow('Startup animation', 'startupAnimation'), 'The J-FLIX animation when the app opens.'),
       { heading: 'Sound' },
       tip(cycleRow('UI sounds', 'uiSounds', UI_SOUNDS), 'Soft clicks and ticks as you move around the interface.'),
+      { heading: 'Music player' },
+      tip(toggleRow('Waveform progress bar', 'musicWaveform'), 'Show the song\'s loudness as a waveform. Off: a plain bar.'),
+      tip(cycleRow('Album art accent', 'musicArtAccent', MUSIC_ART_ACCENT), 'Tint the music player from the album cover: everything, text highlights only, the waveform only, or off (use J-FLIX\'s accent).'),
     ]) },
     { name: 'Screensaver', icon: icons.saverTv, blurb: 'J-FLIX\'s own screensaver.', single: true, rows: () => [
       tip(screensaverRow(), 'How long J-FLIX waits without a key press before its screensaver.'),
@@ -296,7 +302,8 @@ export function SettingsScreen() {
         ? [tip(cycleRow('Night sky', 'nightSky', nightSkies()), 'The stars over the Fireflies meadow, as they are tonight where you are: by the TV\'s time zone, or a part of the world.')] : []),
       tip({ label: 'Preview', value: 'Any key to exit', run: () => showScreensaver() }, 'See it now.'),
     ] },
-    { name: 'Account', icon: icons.person, blurb: 'Server, users, audio and subtitle languages, signing out and resetting.', single: true, rows: () => [
+    { name: 'Parental Controls', icon: icons.lock, blurb: 'Ask for a code before playing titles with selected content ratings.', single: true, rows: () => parentalRows() },
+    { name: 'Account', icon: icons.person, blurb: 'Server, users, signing out and resetting.', single: true, rows: () => [
       // A Home user who isn't the admin sees these but can't change them.
       tip({ label: 'Server', value: session.server ? session.server.name : '—', chevron: isAdmin(), run: isAdmin() ? switchServer : () => {} },
         isAdmin() ? 'The Plex server J-FLIX plays from. OK looks again or picks another.' : 'The Plex server J-FLIX plays from.'),
@@ -315,7 +322,6 @@ export function SettingsScreen() {
           toggle: true, run: () => { setPref('allowDelete', !pref('allowDelete')); build(); } },
         '“Delete…” in the item menu of movies and episodes. It deletes their files from the server too.'),
       ] : []),
-      ...trackRows('languages'),
       ...sharedRows(),
       { heading: 'Reset' },
       tip({ label: 'Reset all settings', value: 'Back to the defaults', chevron: true, run: confirmResetSettings }, 'Everything in Settings as it came. You stay signed in.'),
@@ -473,21 +479,24 @@ export function SettingsScreen() {
     const moveTheme = dir => { setTheme(ids[(ids.indexOf(themeId()) + dir + ids.length) % ids.length]); build(); };
     const rows = [
       { heading: 'Theme' },
-      { label: 'Theme', value: themeName(), run: () => pickValue('Theme', themeId(), ids.map(id => [id, id === 'custom' ? 'Custom' : THEMES[id].name]), v => setTheme(v)), adjust: moveTheme },
-      { label: 'Background', value: ambientOn() ? 'Artwork colours' : 'Theme colour', toggle: true, run: () => { setAmbient(!ambientOn()); build(); } },
+      { label: 'Theme', value: themeName(), preview: 'theme', run: () => pickValue('Theme', themeId(), ids.map(id => [id, id === 'custom' ? 'Custom' : THEMES[id].name]), v => setTheme(v)), adjust: moveTheme },
+      { label: 'Background', value: ambientOn() ? 'Artwork colours' : 'Theme colour', preview: 'theme', toggle: true, run: () => { setAmbient(!ambientOn()); build(); } },
+      tip({ label: 'Corner gradient', value: pref('themeGradient') ? 'On' : 'Off', preview: 'theme', toggle: true,
+        run: () => { setPref('themeGradient', !pref('themeGradient')); refreshAmbience(); build(); } },
+        'A subtle lighter glow in the top-left corner over the theme colour. On by default; off on OLED for true black.'),
       // ◀▶ picks a swatch (live preview), OK lists them.
-      { label: 'Accent colour', value: accentName(), swatches: accents(), run: () => pickValue('Accent colour', accentIndex(), accents().map((a, i) => [i, a.name]), v => setAccent(v)),
+      { label: 'Accent colour', value: accentName(), preview: 'theme', swatches: accents(), run: () => pickValue('Accent colour', accentIndex(), accents().map((a, i) => [i, a.name]), v => setAccent(v)),
         adjust: dir => { setAccent(accentIndex() + dir); build(); } },
     ];
     if (themeId() !== 'custom') {
-      rows.push({ label: 'Customise', value: 'Make your own from ' + themeName(), chevron: true, run: () => { setTheme('custom'); build(); } });
+      rows.push({ label: 'Customise', value: 'Make your own from ' + themeName(), preview: 'theme', chevron: true, run: () => { setTheme('custom'); build(); } });
       return rows;
     }
     const c = customTheme();
     const roles = Object.keys(ROLES);
     const moveRole = dir => { editRole = roles[(roles.indexOf(editRole) + dir + roles.length) % roles.length]; build(); };
     rows.push({ heading: 'Custom colours', sub: true });
-    rows.push({ label: 'Edit', value: ROLES[editRole] + '  ' + c[editRole], run: () => pickValue('Edit', editRole, optionsOf(ROLES), v => { editRole = v; }), adjust: moveRole,
+    rows.push({ label: 'Edit', value: ROLES[editRole] + '  ' + c[editRole], preview: 'theme', run: () => pickValue('Edit', editRole, optionsOf(ROLES), v => { editRole = v; }), adjust: moveRole,
       swatches: roles.map(r => ({ hex: c[r], on: r === editRole })) });
     if (editing.role !== editRole || editing.hex !== c[editRole]) editing = { role: editRole, hex: c[editRole], hsb: toHsb(c[editRole]) };
     const hsb = editing.hsb;
@@ -506,11 +515,11 @@ export function SettingsScreen() {
         setCustomColor(editRole, hex);
         build();
       };
-      rows.push({ label, value: fmt(hsb[k]), run: () => move(1), adjust: move, slider: { pos: hsb[k] / HSB_MAX[k], track: tracks[k] } });
+      rows.push({ label, value: fmt(hsb[k]), preview: 'theme', run: () => move(1), adjust: move, slider: { pos: hsb[k] / HSB_MAX[k], track: tracks[k] } });
     });
     const presets = Object.keys(THEMES);
     const moveCopy = dir => { copyFrom = presets[(presets.indexOf(copyFrom) + dir + presets.length) % presets.length]; build(); };
-    rows.push({ label: 'Start from', value: THEMES[copyFrom].name, action: 'OK picks one to copy', adjust: moveCopy,
+    rows.push({ label: 'Start from', value: THEMES[copyFrom].name, preview: 'theme', action: 'OK picks one to copy', adjust: moveCopy,
       swatches: ['bg', 'surface', 'text', 'accent'].map(r => ({ hex: THEMES[copyFrom][r] })),
       run: () => pickValue('Start from', copyFrom, presets.map(p => [p, THEMES[p].name]), v => { copyFrom = v; copyIntoCustom(v); }) });
     return rows;
@@ -717,17 +726,102 @@ export function SettingsScreen() {
   }
   // Your Plex account's audio and subtitle settings (plex.tv): the languages
   // under Account, when subtitles show under Playback → Subtitles.
+  // Parental Controls: protect settings with the current code when enabled.
+  function parentalRatingsLabel() {
+    const list = pref('parentalRatings') || [];
+    if (!list.length) return 'None';
+    if (list.length <= 4) return list.join(', ');
+    return list.slice(0, 3).join(', ') + ' +' + (list.length - 3);
+  }
+
+  async function setNewParentalCode(type) {
+    const code = await promptParentalCode({ type, title: 'Set new code', subtitle: 'Up to 8 values', masked: false });
+    if (!code) return false;
+    setPref('parentalType', type);
+    setPref('parentalCode', code);
+    return true;
+  }
+
+  async function toggleParental() {
+    if (pref('parentalEnabled')) {
+      if (!(await verifyParental({ title: 'Turn off Parental Controls' }))) return;
+      setPref('parentalEnabled', false);
+      build();
+      return;
+    }
+    if (!pref('parentalCode')) {
+      if (!(await setNewParentalCode(pref('parentalType')))) return;
+    }
+    setPref('parentalEnabled', true);
+    build();
+  }
+
+  async function pickParentalType() {
+    if (pref('parentalEnabled') && !(await verifyParental({ title: 'Change code type' }))) return;
+    const cur = pref('parentalType');
+    showMenu({
+      title: 'Code type',
+      items: Object.keys(PARENTAL_TYPES).map(k => ({
+        label: PARENTAL_TYPES[k],
+        on: k === cur,
+        run: async () => {
+          if (k === cur) return;
+          if (await setNewParentalCode(k)) build();
+        },
+      })),
+    });
+  }
+
+  async function changeParentalCode() {
+    if (pref('parentalCode') && !(await verifyParental({ title: 'Enter current code' }))) return;
+    if (await setNewParentalCode(pref('parentalType'))) build();
+  }
+
+  async function pickParentalRatings() {
+    if (pref('parentalEnabled') && !(await verifyParental({ title: 'Edit locked ratings' }))) return;
+    const locked = new Set(pref('parentalRatings') || []);
+    const items = PARENTAL_RATINGS.map(r => {
+      const it = {
+        label: r,
+        on: locked.has(r),
+        stay: true,
+        run() {
+          if (locked.has(r)) locked.delete(r); else locked.add(r);
+          it.on = locked.has(r);
+          setPref('parentalRatings', PARENTAL_RATINGS.filter(x => locked.has(x)));
+        },
+      };
+      return it;
+    });
+    showMenu({ title: 'Locked ratings', subtitle: 'OK toggles a rating · Back saves', items, onClose: build });
+  }
+
+  function parentalRows() {
+    const on = pref('parentalEnabled');
+    const hasCode = !!pref('parentalCode');
+    const type = pref('parentalType');
+    return [
+      tip({ label: 'Parental controls', value: on ? 'On' : 'Off', toggle: true, run: toggleParental },
+        'Ask for a code before playing titles with any of the locked ratings below.'),
+      tip({ label: 'Code type', value: PARENTAL_TYPES[type] || PARENTAL_TYPES.pin, chevron: true, run: pickParentalType },
+        'Numerical keypad, remote button sequence, or a text password (up to 8 values).'),
+      tip({ label: hasCode ? 'Change code' : 'Set code', value: hasCode ? 'Set' : 'Not set', chevron: true, run: changeParentalCode },
+        'Choose the code required to unlock restricted titles and change these settings.'),
+      tip({ label: 'Locked ratings', value: parentalRatingsLabel(), chevron: true, run: pickParentalRatings },
+        'Content ratings that require the code before playback starts.'),
+    ];
+  }
+
   let tracks = null; // the account's profile, once read
   let tracksFailed = false;
   let tracksLoading = null;
-  // which: 'languages' (Account: audio and subtitle language) or 'subtitles'
-  // (Playback → Subtitles: when they show, SDH, forced).
+  // which: 'audio' (Playback → Audio: audio language) or 'subtitles'
+  // (Playback → Subtitles: subtitle language, when they show, SDH, forced).
   function trackRows(which) {
-    const langs = which === 'languages';
-    const rows = langs ? [{ heading: 'Languages' }] : [];
+    const audio = which === 'audio';
     if (!tracks) {
       if (!tracksFailed && !tracksLoading) tracksLoading = trackSettings().then(p => { tracks = p; if (el.isConnected) build(); }, () => { tracksFailed = true; if (el.isConnected) build(); });
-      return rows.concat([{ label: langs ? 'Languages' : 'When subtitles show', value: tracksFailed ? 'Plex didn\u2019t answer' : 'Looking\u2026', run: () => {} }]);
+      return [{ label: audio ? 'Audio language' : 'Subtitle language', value: tracksFailed ? 'Plex didn\u2019t answer' : 'Looking\u2026', run: () => {} }];
     }
     const ACCOUNT = ' Your Plex account\u2019s setting: all Plex apps use it.';
     const change = (field, value) => {
@@ -746,19 +840,19 @@ export function SettingsScreen() {
     };
     const modeRow = (label, field, map, help) => tip({ label, value: map[tracks[field]] || map[0],
       run: () => pickValue(label, tracks[field], optionsOf(map), v => change(field, Number(v))), adjust: step(field, map) }, help + ACCOUNT);
-    if (langs) {
-      return rows.concat([
+    if (audio) {
+      return [
         tip({ label: 'Audio language', value: tagName(tracks.defaultAudioLanguage), chevron: true, run: () => pickTag('defaultAudioLanguage', 'Audio language') },
           'Titles start with audio in this language when they have it.' + ACCOUNT),
-        tip({ label: 'Subtitle language', value: tagName(tracks.defaultSubtitleLanguage), chevron: true, run: () => pickTag('defaultSubtitleLanguage', 'Subtitle language') },
-          'The language subtitles are picked in.' + ACCOUNT),
-      ]);
+      ];
     }
-    return rows.concat([
-      modeRow('Subtitles', 'autoSelectSubtitle', SUBTITLE_MODES, 'When titles start with subtitles on, in your subtitle language (Account).'),
+    return [
+      tip({ label: 'Subtitle language', value: tagName(tracks.defaultSubtitleLanguage), chevron: true, run: () => pickTag('defaultSubtitleLanguage', 'Subtitle language') },
+        'The language subtitles are picked in.' + ACCOUNT),
+      modeRow('Subtitles', 'autoSelectSubtitle', SUBTITLE_MODES, 'When titles start with subtitles on, in your subtitle language.'),
       modeRow('SDH subtitles', 'defaultSubtitleAccessibility', SDH_MODES, 'Subtitles for the deaf and hard of hearing, with sounds like [door slams].'),
       modeRow('Forced subtitles', 'defaultSubtitleForced', FORCED_MODES, 'Short subtitles only for signs and lines in another language.'),
-    ]);
+    ];
   }
 
   let barSections = null;
@@ -857,7 +951,7 @@ export function SettingsScreen() {
         },
       };
     }).concat([null, { label: 'Back to the usual order, all shown', run: () => { save(['rt', 'imdb', 'tmdb', 'oscars'], []); build(); } }]);
-    menu = showMenu({ title: 'Ratings and Oscars', subtitle: 'OK shows or hides  ·  ◀ ▶ move up or down', items, focus, onClose: build, oneLine: true });
+    menu = showMenu({ title: 'Ratings and Awards', subtitle: 'OK shows or hides  ·  ◀ ▶ move up or down', items, focus, onClose: build, oneLine: true });
   }
 
   function smartRowsHidden() {
@@ -1432,6 +1526,8 @@ export function SettingsScreen() {
     introDb: true,
     libraryTabMovies: 'library',
     libraryTabShows: 'library',
+    musicArtAccent: 'all',
+    musicWaveform: true,
     osdArt: 'off',
     osdSummary: 'off',
     previewRows: ['home.continue', 'home.movies.recent', 'home.television.recent'],

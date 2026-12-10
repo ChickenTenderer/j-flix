@@ -29,6 +29,7 @@ import { showMenu } from '../ui/menu.js';
 import { introDbMarkers } from '../plex/introdb.js';
 import { applyTrackChoice, recordChoice, sameLang, isForced } from '../player/tracks.js';
 import { PictureSubs, embeddedSource, sidecarSource } from '../player/picturesubs.js';
+import { TextSubs, openTextTrack } from '../player/mkvtext.js';
 import { skipMode } from '../player/showskip.js';
 
 // What Samsung TVs (Tizen 6.0+) decode natively. No DTS on 2018+ models.
@@ -115,6 +116,14 @@ function isPicture(sub, media) {
   if (!sub || !media || unreadable.has(sub.id)) return false;
   if (sub.key) return sub.codec === 'idx';
   return (sub.codec === 'pgs' || sub.codec === 'vobsub') && media.container === 'mkv';
+}
+
+// Text inside an MKV: read from the file and drawn by J-FLIX (mkvtext.js), so
+// neither the TV's text layer nor Plex's conversion draws it. An unreadable
+// one (in `unreadable`) goes back to the TV's or Plex's own, as before.
+const FILE_TEXT = { srt: 1, subrip: 1, ass: 1, ssa: 1 };
+function isFileText(sub, media) {
+  return !!sub && !!media && media.container === 'mkv' && isEmbeddedText(sub) && !!FILE_TEXT[sub.codec] && !unreadable.has(sub.id);
 }
 
 // Byte ranges of a file on the server (for picture subtitles). Refuses a
@@ -206,6 +215,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   const subsPlaced = h('div', 'subs-placed', el);
   const pictureSubs = PictureSubs(el, reason => pictureFailed(reason));
   let pictureTimer = 0;
+  const textSubs = TextSubs(lines => showCues(lines), reason => textFailed(reason));
+  let textTimer = 0;
   const spinner = h('div', 'spinner', el);
   if (preroll) {
     const n = preroll.list.length > 1 ? ' ' + (preroll.index + 1) + ' of ' + preroll.list.length : '';
@@ -593,6 +604,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     clearInterval(cueTimer);
     clearInterval(pictureTimer);
     pictureSubs.stop();
+    clearInterval(textTimer);
+    textSubs.stop();
     stopSubStream();
     clearInterval(upnextTimer);
     started = false;
@@ -734,12 +747,13 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       // close it first, so it can't hold on to (or restart) the session.
       stopSubStream();
       // Burn in only what we can't draw ourselves (image subs). Embedded text
-      // comes from the server as text (streamSubs). Burning re-encodes the
-      // picture, which the server can't do for 4K in real time (the stream
-      // never starts), so 4K comes down to 1080p for it.
+      // we read from the file (syncText); other embedded text comes from the
+      // server as text (streamSubs). Burning re-encodes the picture, which the
+      // server can't do for 4K in real time (the stream never starts), so 4K
+      // comes down to 1080p for it.
       let limit = limitNow();
-      textSub = isEmbeddedText(subStream);
-      const burn = subStream && !isSidecarText(subStream) && !textSub && !isPicture(subStream, media);
+      textSub = isEmbeddedText(subStream) && !isFileText(subStream, media);
+      const burn = subStream && !isSidecarText(subStream) && !textSub && !isPicture(subStream, media) && !isFileText(subStream, media);
       if (burn && !limit.kbps && media.videoResolution === '4k') limit = Object.assign({}, limit, BURN_4K);
       const hlsUrl = offsetMs => server.transcodeUrl(item, {
         session: playSession, offsetMs,
@@ -790,6 +804,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     applySync();
     if (textSub) streamSubs(url); else syncSidecar();
     syncPicture();
+    syncText();
     player.play();
     paused = false;
     started = true;
@@ -833,7 +848,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         log('audio track', idx, audio.displayTitle);
       }
     }
-    if (isEmbeddedText(subStream)) {
+    if (isEmbeddedText(subStream) && !isFileText(subStream, media)) {
       const pos = streamsOf(part, 3).filter(isEmbeddedText).indexOf(subStream);
       const idx = t.text[pos];
       if (pos < 0 || idx == null) return false;
@@ -842,8 +857,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         log('subtitle track', idx, subStream.displayTitle);
       }
     } else {
-      player.selectText(null);
-      clearSubs();
+      player.selectText(null); // the TV's text layer stays off; J-FLIX draws the cues
+      if (!isFileText(subStream, media)) clearSubs();
     }
     return true;
   }
@@ -946,6 +961,39 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         if (started) pictureSubs.show(base + player.time() - partStart - subDelay);
       }, 120);
     }
+  }
+
+  // Text inside the MKV, read from the file as picture subtitles are (mkvtext.js):
+  // its cues are drawn here on the same clock as the rest.
+  function syncText() {
+    if (!isFileText(subStream, media)) {
+      clearInterval(textTimer);
+      textTimer = 0;
+      textSubs.stop();
+      return;
+    }
+    const server = srv();
+    const sub = subStream;
+    const key = part.key;
+    textSubs.load(sub, () => openTextTrack(rangeReader(server, key), sub.index));
+    if (!textTimer) {
+      textTimer = setInterval(() => {
+        if (started) textSubs.show(base + player.time() - partStart - subDelay);
+      }, 120);
+    }
+  }
+
+  // The file has no index for the text track: the TV's text (or Plex's) takes over.
+  function textFailed(reason) {
+    const stream = subStream;
+    if (!alive || !stream || !isFileText(stream, media)) return;
+    unreadable.add(stream.id);
+    warn('text subtitle needs the TV or Plex (' + reason + ')');
+    clearInterval(textTimer);
+    textTimer = 0;
+    mode = decideMode();
+    triedFallback = false;
+    open(position).catch(e => failed(e.message));
   }
 
   // The file has no index of the subtitle's packets: Plex burns it in.
@@ -1151,11 +1199,11 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const audio = playedAudio() || audioStream;
     const lang = (audio && audio.languageCode) || pref('preferredLanguage');
     const subs = streamsOf(part, 3).filter(s => sameLang(s.languageCode, lang) && !isForced(s));
-    const pick = subs.find(isSidecarText) || (mode === 'direct' ? subs.find(isEmbeddedText) : null);
+    const pick = subs.find(isSidecarText) || subs.find(s => isFileText(s, media)) || (mode === 'direct' ? subs.find(isEmbeddedText) : null);
     if (!pick) return;
     rewind = { until };
     subStream = pick;
-    if (isSidecarText(pick)) syncSidecar(); else applyTracks();
+    if (isSidecarText(pick)) syncSidecar(); else if (isFileText(pick, media)) syncText(); else applyTracks();
     log('subtitles after rewinding', pick.displayTitle, 'until', until);
   }
   // Back where the rewind started (or a track picked meanwhile): off again.
@@ -1165,6 +1213,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     if (keep) return;
     subStream = null;
     syncSidecar();
+    syncText();
     if (mode === 'direct') applyTracks();
   }
 
@@ -1910,9 +1959,11 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     if (wanted === 'direct' && mode === 'direct' && applyTracks()) {
       syncSidecar();
       syncPicture();
-    } else if (mode === 'hls' && wanted === 'hls' && col === 1 && (isSidecarText(subStream) || isPicture(subStream, media)) && !burned) {
+      syncText();
+    } else if (mode === 'hls' && wanted === 'hls' && col === 1 && (isSidecarText(subStream) || isPicture(subStream, media) || isFileText(subStream, media)) && !burned) {
       syncSidecar();
       syncPicture();
+      syncText();
     } else {
       // A subtitle the TV doesn't list (see applyTracks): Plex burns it in.
       mode = wanted === 'direct' && mode === 'direct' ? 'hls' : wanted;
@@ -2073,6 +2124,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     clearInterval(cueTimer);
     clearInterval(pictureTimer);
     pictureSubs.stop();
+    clearInterval(textTimer);
+    textSubs.stop();
     stopSubStream();
     clearTimeout(subTimer);
     clearSubs();
@@ -2145,6 +2198,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     clearInterval(cueTimer);
     clearInterval(pictureTimer);
     pictureSubs.destroy();
+    clearInterval(textTimer);
+    textSubs.stop();
     stopSubStream();
     clearInterval(sleepTimer);
     player.destroy();

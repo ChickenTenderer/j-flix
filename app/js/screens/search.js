@@ -134,10 +134,32 @@ export function SearchScreen() {
     }
   }
 
+  const MUSIC_TYPES = { artist: 1, album: 1, track: 1 };
+
+  function matchScore(hub, q) {
+    if (!q) return 0;
+    let best = 0;
+    for (const it of (hub.Metadata || hub.Directory || [])) {
+      const t = (it.title || '').trim().toLowerCase();
+      if (!t) continue;
+      if (t === q) return 3;
+      if (t.startsWith(q)) best = Math.max(best, 2);
+      else if (t.indexOf(q) >= 0) best = Math.max(best, 1);
+    }
+    return best;
+  }
+
   // Actors and directors in one People row after the titles, each person once
   // (in the shape the cast row uses, so the actor page opens as from a title).
+  // Movies and TV come before music unless music is a much closer match.
   function withPeople(hubs) {
     const titles = hubs.filter(hb => hb.type !== 'actor' && hb.type !== 'director' && !hb.outside);
+    const music = titles.filter(hb => MUSIC_TYPES[hb.type]);
+    const video = titles.filter(hb => !MUSIC_TYPES[hb.type]);
+    const q = query.trim().toLowerCase();
+    const bestVideo = video.reduce((m, hb) => Math.max(m, matchScore(hb, q)), 0);
+    const bestMusic = music.reduce((m, hb) => Math.max(m, matchScore(hb, q)), 0);
+    const ordered = bestMusic >= bestVideo + 2 ? music.concat(video) : video.concat(music);
     const outside = hubs.filter(hb => hb.outside); // Seerr's, after the titles and before People
     const seen = new Set();
     const people = [];
@@ -150,7 +172,7 @@ export function SearchScreen() {
           ratingKey: 'person:' + p.id + ':' + role.toLowerCase() });
       });
     });
-    return titles.concat(outside, people.length ? [{ title: 'People', type: 'person', Metadata: people }] : []);
+    return ordered.concat(outside, people.length ? [{ title: 'People', type: 'person', Metadata: people }] : []);
   }
 
   function recentHubs() {
@@ -189,6 +211,7 @@ export function SearchScreen() {
       }
       const row = new Row({
         title: hub.title, kind: hub.type === 'episode' ? 'episode' : 'poster',
+        size: MUSIC_TYPES[hub.type] ? { w: 240, h: 240 } : undefined,
         caption: true, items: hub.Metadata, onSelect: item => { remember(item); rememberQuery(query); openItem(item); },
       });
       setTransform(row.el, 'translateY(' + y + 'px)');

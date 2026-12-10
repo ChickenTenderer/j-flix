@@ -1,7 +1,6 @@
 // Where selecting things goes. Kept in one place so screens don't import each other.
 import * as router from './router.js';
 import { DetailScreen } from './screens/detail.js';
-import { SeasonScreen } from './screens/season.js';
 import { MusicScreen } from './screens/music.js';
 import { MusicPlayerScreen } from './screens/musicplayer.js';
 import { GenresScreen } from './screens/genres.js';
@@ -23,6 +22,7 @@ import { error } from './util/log.js';
 import { clock, episodeLabel, duration } from './util/format.js';
 import { episodeTitle, ago } from './ui/tile.js';
 import { showMenu, relabel } from './ui/menu.js';
+import { needsParentalCode, verifyParental, normalizeRating } from './ui/parental.js';
 import { showKey, ownSkip, stepSkip, SKIP_TYPES, SKIP_LABELS } from './player/showskip.js';
 import { pref, setPref, shuffleShows, hidesWatched, isWatched } from './util/prefs.js';
 import * as icons from './ui/icons.js';
@@ -52,10 +52,10 @@ export function openItem(item) {
   if (item.type === 'artist' || item.type === 'album') { router.push(MusicScreen(item)); return; }
   if (item.type === 'collection') { openCollection(item); return; }
   if (item.type === 'playlist') { openPlaylist(item); return; }
-  router.push(item.type === 'season' ? SeasonScreen(item) : DetailScreen(item));
+  router.push(DetailScreen(item));
 }
 
-export function playItem(item, opts) {
+export async function playItem(item, opts) {
   if (item.missing || item.seerr) { openItem(item); return; } // not in the library: its page, nothing to play
   if (item.type === 'collection') { playSaga(item); return; }
   if (item.type === 'track') { router.push(MusicPlayerScreen(item, opts || {})); return; }
@@ -64,6 +64,13 @@ export function playItem(item, opts) {
     // Play on a show means "the next episode"; the detail screen resolves it.
     router.push(DetailScreen(item, { autoplay: true }));
     return;
+  }
+  if (needsParentalCode(item)) {
+    const ok = await verifyParental({
+      title: 'Enter code to watch',
+      subtitle: (item.title || 'This title') + ' (' + normalizeRating(item.contentRating || item.parentContentRating || '') + ')',
+    });
+    if (!ok) return;
   }
   router.push(PlayerScreen(item, opts || {}));
 }

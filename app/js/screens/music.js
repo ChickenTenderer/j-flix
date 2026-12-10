@@ -61,6 +61,12 @@ export function MusicScreen(initial) {
   const summary = h('p', 'detail-summary season-summary', head);
   const buttonsEl = h('div', 'detail-buttons', head);
   const count = isArtist ? h('h2', 'season-count music-count', body) : null;
+  // Full summary overlay when the one on the page is clipped (same as detail.js).
+  const more = h('div', 'detail-more hidden', el);
+  const moreBox = h('div', 'detail-more-box', more);
+  const moreTitle = h('h2', 'detail-more-title', moreBox);
+  const moreText = h('div', 'detail-more-text', moreBox);
+  h('div', 'detail-more-hint', moreBox).textContent = '▲▼ Scroll · OK or Back to close';
 
   const srv = serverOf(initial);
   let item = initial;
@@ -133,6 +139,13 @@ export function MusicScreen(initial) {
     ambience.set(item.UltraBlurColors);
   }
 
+  function openMore() {
+    setText(moreTitle, item.title || '');
+    setText(moreText, item.summary || '');
+    moreText.scrollTop = 0;
+    more.classList.remove('hidden');
+  }
+
   function renderButtons() {
     buttonsEl.innerHTML = '';
     buttons = [];
@@ -144,6 +157,9 @@ export function MusicScreen(initial) {
     };
     add(icons.play, 'Play', () => playMusic(item));
     add(icons.shuffle, 'Shuffle', () => playMusic(item, { random: true }));
+    if (item.summary && (summary.scrollHeight > summary.clientHeight + 2 || item.summary.length > 180)) {
+      add(icons.info, isArtist ? 'About' : 'Summary', openMore);
+    }
     if (!isArtist && item.parentRatingKey) {
       add(icons.music, 'Go to artist', () => {
         const below = router.below();
@@ -239,8 +255,13 @@ export function MusicScreen(initial) {
     el,
     name: 'music',
     ratingKey: initial.ratingKey,
-    onShow() { ambience.restore(); if (grid) grid.refresh(); },
+    onShow() { ambience.restore(); if (item.summary) renderButtons(); if (grid) grid.refresh(); },
     onKey(action) {
+      if (!more.classList.contains('hidden')) {
+        if (action === 'up' || action === 'down') moreText.scrollTop += action === 'down' ? 156 : -156;
+        if (action === 'back' || action === 'enter') more.classList.add('hidden');
+        return true;
+      }
       if (zone === 'buttons') {
         switch (action) {
           case 'left': buttonIndex = Math.max(0, buttonIndex - 1); renderFocus(); return true;

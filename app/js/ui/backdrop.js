@@ -7,6 +7,7 @@
 // texture over the screen and bilinear filtering produces the smooth blend.
 // One shared instance sits behind every screen; two layers cross-fade.
 import { h } from '../util/dom.js';
+import { pref } from '../util/prefs.js';
 import { Trailer } from './trailer.js';
 
 const FALLBACK = { topLeft: '1b1f2b', topRight: '0f1118', bottomLeft: '2a2112', bottomRight: '0b0d12' };
@@ -35,9 +36,13 @@ function createLayer(parent, className) {
   return canvas;
 }
 
+const themePixels = bg => pref('themeGradient')
+  ? [lift(bg, 0.06), lift(bg, 0.025), lift(bg, 0.025), lift(bg, 0)]
+  : [rgb(bg), rgb(bg), rgb(bg), rgb(bg)];
+
 function paint(canvas, colors) {
   const c = colors || FALLBACK;
-  const px = themeBg ? [lift(themeBg, 0.06), lift(themeBg, 0.025), lift(themeBg, 0.025), lift(themeBg, 0)]
+  const px = themeBg ? themePixels(themeBg)
     : [c.topLeft, c.topRight, c.bottomLeft, c.bottomRight].map(rgb);
   const gl = canvas._gl;
   if (gl) {
@@ -85,11 +90,15 @@ export function setAmbienceTheme(bgHex) {
   if (shared) { const c = shared.colors; shared.key = '\u0000'; shared.set(c); }
 }
 
+export function refreshAmbience() {
+  if (shared) { const c = shared.colors; shared.key = '\u0000'; shared.set(c); }
+}
+
 // The ambience's colour at a point of the screen (fx, fy from 0 to 1), as
 // 'r,g,b': what the trailer's edges blend into (ui/trailer.js).
 export function ambienceAt(fx, fy) {
   const c = (shared && shared.colors) || FALLBACK;
-  const px = themeBg ? [lift(themeBg, 0.06), lift(themeBg, 0.025), lift(themeBg, 0.025), lift(themeBg, 0)]
+  const px = themeBg ? themePixels(themeBg)
     : [c.topLeft, c.topRight, c.bottomLeft, c.bottomRight].map(rgb);
   const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
   // As the GPU stretches the 2×2 canvas: each colour at its pixel's centre
@@ -108,6 +117,8 @@ export function useAmbience(initial) {
     restore() { shared.set(colors); },
   };
 }
+
+let lastHeroUrl = '';
 
 export class HeroArt {
   constructor(parent, className) {
@@ -132,15 +143,25 @@ export class HeroArt {
 
   set(url) {
     if (url === this.url) return;
+    const sameAsPrev = !this.url && !!url && url === lastHeroUrl;
     this.url = url;
+    if (url) lastHeroUrl = url;
     const token = ++this.token;
     // Taken away (a step between Home's rows): quickly; a new one fades in as usual.
     this.el.classList.toggle('clearing', !url);
+    this.el.classList.toggle('instant', sameAsPrev);
     if (!url) {
       this.imgs.forEach(i => i.classList.remove('on'));
       return;
     }
     const back = this.imgs[1 - this.front];
+    if (sameAsPrev) {
+      back.src = url;
+      back.classList.add('on');
+      this.imgs[this.front].classList.remove('on');
+      this.front = 1 - this.front;
+      return;
+    }
     const loader = new Image();
     loader.src = url;
     const swap = () => {

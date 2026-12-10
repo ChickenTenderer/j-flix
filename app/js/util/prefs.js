@@ -71,6 +71,7 @@ const DEFAULTS = {
   showWatched: true,     // check badge on watched items
   showUnwatchedCount: true, // unwatched-episode count on shows and seasons
   uiSize: 90,            // interface size in percent (util/screen.js): 100 for across the room, down to 70 up close
+  themeGradient: true,   // subtle lighter top-left glow when Background is Theme colour (ui/backdrop.js)
   focusStyle: 'pop',     // how focus shows on tiles: 'slide' (border), 'spotlight' or 'magnify' (ui/focusfx.js)
   rowFocus: 'middle',    // a row's focused tile: 'left' (fixed in the first place, the row slides, as Plex) or 'middle'
   focusAnimation: true,  // off: focus and rows jump instead of sliding or fading
@@ -83,6 +84,12 @@ const DEFAULTS = {
   reviews: 'critics',    // title pages' Ratings & Reviews row: 'both' (Plex users and Rotten Tomatoes critics), 'users', 'critics' or 'off'
   showAdvisory: true,    // Common Sense Media's age and one line on detail pages (from plex.tv)      // a film's Oscars next to its ratings (from plex.tv)
   clockOnDetails: true,  // the clock on detail and season pages too (off: Home only)
+  parentalEnabled: false, // require a code before playing titles with a locked content rating
+  parentalType: 'pin',    // 'pin' (numerical), 'buttons' (remote arrows) or 'password' (text)
+  parentalCode: '',       // up to 8 values (digits, U/D/L/R, or characters)
+  parentalRatings: ['MA 15+', 'R', 'R 18+', 'NC-17', 'TV-MA'], // content ratings that require the code
+  musicWaveform: true,   // music player progress bar: loudness waveform coloured from album art (off: straight bar)
+  musicArtAccent: 'all', // music player album art colour: 'all', 'text', 'waveform' or 'off' (use J-FLIX accent)
   pickUserAtStart: false, // Plex Home: "Who's watching?" when the app starts (off: the last user)
   buttonLabels: 'always', // title pages' buttons: 'always' icon and words, 'focused' (icons, words on the focused one) or 'never' (icons only)
   castShape: 'round',    // cast & crew photos: 'round' or 'rounded' (rounded square)
