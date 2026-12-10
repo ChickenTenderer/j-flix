@@ -1,11 +1,11 @@
 ---
-description: What Velox is and the quality bar for every change
+description: What J-FLIX is and the quality bar for every change
 alwaysApply: true
 ---
 
-# Velox
+# J-FLIX
 
-Velox is a Plex client for Samsung Tizen TVs (Tizen 6.0 / Chromium 76 and up), laid out at 1920×1080. Plain JavaScript, no framework, one stylesheet (`app/css/app.css`). People use a remote, often with no Back key, from across the room.
+J-FLIX is a Plex client for Samsung Tizen TVs (Tizen 6.0 / Chromium 76 and up), laid out at 1920×1080. Plain JavaScript, no framework, one stylesheet (`app/css/app.css`). People use a remote, often with no Back key, from across the room.
 
 ## Before editing
 

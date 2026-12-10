@@ -1,5 +1,5 @@
 ---
-description: JavaScript style for the Velox app
+description: JavaScript style for the J-FLIX app
 globs: app/js/**/*.js
 alwaysApply: false
 ---

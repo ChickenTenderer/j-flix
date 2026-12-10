@@ -16,7 +16,7 @@ One transcode decision per open. PMS 1.42 rejects `start.m3u8` until `/decision`
 
 A newer `open()` wins. If `gen !== openGen` or `!alive`, return without touching the player.
 
-Subtitles Velox can draw (external text, embedded text, PGS/VobSub in an MKV) must not burn in or re-encode the picture. Burning 4K is capped to 1080p because the server cannot encode 4K in real time.
+Subtitles J-FLIX can draw (external text, embedded text, PGS/VobSub in an MKV) must not burn in or re-encode the picture. Burning 4K is capped to 1080p because the server cannot encode 4K in real time.
 
 ```js
 // BAD

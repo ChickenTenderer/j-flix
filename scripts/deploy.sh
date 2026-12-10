@@ -87,8 +87,8 @@ APP_ID=$(sed -n 's/.*tizen:application id="\([^"]*\)".*/\1/p' "$ROOT/app/config.
 
 rm -f "$ROOT"/build/*.wgt
 "$TIZEN" package -t wgt -s "${TIZEN_SIGN_PROFILE:-velox}" -o "$ROOT/build" -- "$OUT" >/dev/null
-# The package is named after the app ("Velox.wgt"); the installer chokes on spaces.
-WGT="$ROOT/build/velox.wgt"
+# The package is named after the app ("j-flix.wgt"); the installer chokes on spaces.
+WGT="$ROOT/build/j-flix.wgt"
 mv "$(ls "$ROOT"/build/*.wgt | head -1)" "$WGT"
 
 "$SDB" connect "$TARGET" >/dev/null
