@@ -12,7 +12,7 @@
 J-FLIX is a Plex client for Samsung smart TVs (2020 and newer, including Tizen 6.0) built on [Velox](https://github.com/SuperDOS/velox), which in turn was built on [SamSUCKS](https://github.com/rfaile313/samsucks) by rfaile313.
 
 It connects straight to your own Plex Media Server — your libraries, users, watch history, playlists, and collections — but replaces the sluggish official app with something that feels instant, looks sharp from across the room, and gives you features you won't find in the official Plex app, Velox, or SamSUCKS.
-<img width="1759" height="984" alt="image" src="https://github.com/user-attachments/assets/c70aa9f4-42a4-4092-bbf9-812ebd0a54e0" />
+<img width="1172" height="656" alt="image" src="https://github.com/user-attachments/assets/c70aa9f4-42a4-4092-bbf9-812ebd0a54e0" />
 
 ---
 
