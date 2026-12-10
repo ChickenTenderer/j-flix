@@ -34,6 +34,11 @@ export async function homeUsers(token) {
   return json.users || [];
 }
 
+export async function friends(token) {
+  const json = await request(TV + '/friends', { token });
+  return Array.isArray(json) ? json : [];
+}
+
 export function switchHomeUser(token, uuid, pin) {
   return request(TV + '/home/users/' + uuid + '/switch', { method: 'POST', token, params: pin ? { pin } : undefined });
 }

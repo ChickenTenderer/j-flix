@@ -8,7 +8,7 @@
 // server, or in plex.tv for a film no longer on it).
 // Over Insights' period. The server's history is the server owner's to read.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
-import { addClock } from '../ui/clock.js';
+import { TopNav } from '../ui/topnav.js';
 import { Grid } from '../ui/grid.js';
 import { session, serverOf } from '../session.js';
 import { showMenu } from '../ui/menu.js';
@@ -34,7 +34,7 @@ const MOST = 20000;      // and no more than this many
 // from the top, a card behind it.
 const ROW = 150;         // a diary row's height
 const STEP = ROW + 40;   // from one row to the next
-const TOP = 250;         // where the list starts
+const TOP = 310;         // where the list starts (under the top bar + Diary header)
 const POOL = Math.ceil((H - TOP) / STEP) + 3;
 
 const keyOf = v => { const k = String(v == null ? '' : v).split('/').pop(); return /^\d+$/.test(k) ? k : null; };
@@ -121,33 +121,38 @@ async function libraryByGuid(server) {
 // mine: your own diary, from your plex.tv account (Just me).
 // accountID: whose diary in the server's history (Insights' Just me account); none, everyone's.
 // from: since when (unix seconds; 0 all time), period its name (Insights' period).
-export function DiaryScreen({ mine = false, accountID = null, from = 0, period = '', openItem, openRemote } = {}) {
-  // A film in the library: its page. One that's gone: its Details and request page.
+export function DiaryScreen({ mine = false, accountID = null, accountIDs = null, media = 'all', from = 0, period = '', openItem, openRemote, embedded = false, onTop = null } = {}) {
+  const hasMedia = type => (type === 'movie' || type === 'episode' || type === 'track') && (media === 'all' || (Array.isArray(media) && media.includes(type)));
+  const moviesOnly = Array.isArray(media) && media.length === 1 && media[0] === 'movie';
+  // A title in the library: its page. One that's gone: its Details and request page.
   const go = item => {
     if (!item) return;
     if (item.ratingKey) { if (openItem) openItem(item); }
     else if (item.guid && openRemote) openRemote(Object.assign({ type: 'movie' }, item));
   };
-  const el = h('div', 'screen diary');
-  const head = h('div', 'lib-head', el);
-  h('h1', 'lib-title', head).textContent = 'Diary';
-  if (period) h('div', 'lib-count diary-period', head).textContent = period;
+  const el = h('div', embedded ? 'diary diary-embed' : 'screen diary');
+  const bar = embedded ? null : TopNav(el, { current: 'insights' });
+  const head = h('div', embedded ? 'diary-subhead' : 'lib-head under-bar', el);
+  if (!embedded) {
+    h('h1', 'lib-title', head).textContent = 'Diary';
+    if (period) h('div', 'lib-count diary-period', head).textContent = period;
+  }
   const count = h('div', 'lib-count', head);
   const tabs = h('div', 'diary-tabs', head);
   const tabEls = VIEWS.map(v => { const t = h('div', 'ins-chip', tabs); t.textContent = v; return t; });
-  const clock = addClock(el, { page: true });
   const note = h('div', 'ins-note diary-note', el);
   // Grid: the focused film above the grid, as in a library's grid.
   const focusEl = h('div', 'lib-focus diary-focus', el);
   const listEl = h('div', 'diary-list', el);
   const colsEl = h('div', 'diary-cols', listEl);
-  ['Month', 'Day', 'Film', 'Watched by'].forEach(t => { h('span', '', colsEl).textContent = t; });
+  ['Month', 'Day', moviesOnly ? 'Film' : 'Title', 'Watched by'].forEach(t => { h('span', '', colsEl).textContent = t; });
   // The rows slide under a fade below the column names.
   const clip = h('div', 'diary-clip', listEl);
   const track = h('div', 'diary-track', clip);
 
   let view = 0;
   let inTabs = false;
+  let inBar = false;
   let alive = true;
   let entries = [];      // each viewing, newest first: { item, at, again }
   let films = [];        // each film once, last watched first
@@ -198,10 +203,20 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
       setText(p.mName, MONTHS[d.getMonth()]);
       setText(p.mYear, String(d.getFullYear()));
       setText(p.day, String(d.getDate()).padStart(2, '0'));
-      setText(p.ph, e.item.title || '');
-      loadImage(p.img, e.item.thumb ? session.server.image(e.item.thumb, 150, 225) : '');
-      setText(p.title, e.item.title || '');
-      setText(p.year, e.item.year ? String(e.item.year) : '');
+      const it = e.item;
+      const thumb = it.type === 'episode' ? (it.grandparentThumb || it.parentThumb || it.thumb)
+        : it.type === 'track' ? (it.parentThumb || it.thumb || it.grandparentThumb)
+        : it.thumb;
+      const titleText = it.type === 'episode' && it.grandparentTitle ? it.grandparentTitle + ' — ' + (it.title || '') : (it.title || '');
+      const subText = it.type === 'episode'
+        ? [it.parentIndex != null && it.index != null ? 'S' + String(it.parentIndex).padStart(2, '0') + 'E' + String(it.index).padStart(2, '0') : '', it.year ? String(it.year) : ''].filter(Boolean).join('  ·  ')
+        : it.type === 'track'
+        ? [it.grandparentTitle, it.parentTitle].filter(Boolean).join('  ·  ')
+        : (it.year ? String(it.year) : '');
+      setText(p.ph, titleText);
+      loadImage(p.img, thumb ? session.server.image(thumb, 150, 225) : '');
+      setText(p.title, titleText);
+      setText(p.year, subText);
       setText(p.who, e.who || '');
       p.again.style.display = e.again ? '' : 'none';
     }
@@ -238,14 +253,14 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
     focusEl.style.display = view === 1 && grid ? '' : 'none';
     if (view === 1 && grid) showFocus(grid.current());
     toggleClass(el, 'in-tabs', inTabs);
-    setText(count, view === 0 ? plural(entries.length, 'viewing', 'viewings') : plural(films.length, 'film', 'films'));
+    setText(count, view === 0 ? plural(entries.length, 'play', 'plays') : plural(films.length, moviesOnly ? 'film' : 'title', moviesOnly ? 'films' : 'titles'));
     if (view === 0) renderList();
     else if (grid) grid.refresh();
   }
   const plural = (n, one, many) => (n ? n + ' ' + (n === 1 ? one : many) : '');
 
   async function load() {
-    if (mine && session.user && session.user.uuid) {
+    if (mine && moviesOnly && session.user && session.user.uuid) {
       try { await loadAccount(); return; } catch (e) {
         if (!alive) return;
         error('diary: plex.tv watch history failed, using the server\'s', e);
@@ -325,11 +340,12 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
         }
         if (!alive) return;
         const got = mc.Metadata || [];
-        plays = plays.concat(got.filter(p => p.type === 'movie' && p.viewedAt >= from));
+        const allowed = accountIDs ? new Set(accountIDs) : null;
+        plays = plays.concat(got.filter(p => hasMedia(p.type) && p.viewedAt >= from && (!allowed || allowed.has(String(p.accountID)))));
         // Newest first: past the period's start, the rest is older still.
         if (got.length < PAGE || (got.length && got[got.length - 1].viewedAt < from)) break;
       }
-      if (!plays.length) { setText(note, from ? 'No films watched in this time.' : 'No films in the watch history yet.'); return; }
+      if (!plays.length) { setText(note, from ? 'Nothing played in this time.' : 'Nothing in the watch history yet.'); return; }
       const accts = {};
       (((await server.get('/accounts').catch(() => ({}))).Account) || []).forEach(a => { accts[String(a.id)] = a.name || 'Someone'; });
       if (!alive) return;
@@ -487,19 +503,31 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
   }
 
   render();
+  if (bar) bar.load();
   load();
 
   return {
     el,
     name: 'diary',
-    onShow() { if (grid && view === 1) grid.refresh(); },
+    onShow() { if (bar) bar.show(); if (grid && view === 1) grid.refresh(); },
+    focusFromTop() { inTabs = false; render(); },
+    blur() { inTabs = false; renderList(); tabEls.forEach(t => toggleClass(t, 'focus', false)); },
     onKey(action) {
+      if (inBar && bar) {
+        if (bar.onKey(action)) return true;
+        if (action === 'down') { inBar = false; bar.focus(false); inTabs = true; render(); return true; }
+        return action !== 'back';
+      }
       if (inTabs) {
         switch (action) {
           case 'left': case 'right': view = action === 'left' ? 0 : 1; render(); return true;
           case 'down': case 'enter': inTabs = false; render(); return true;
           case 'back': inTabs = false; render(); return true;
-          case 'up': return true;
+          case 'up':
+            inTabs = false;
+            if (embedded && onTop) { tabEls.forEach(t => toggleClass(t, 'focus', false)); onTop(); return true; }
+            if (bar) { inBar = true; bar.focus(true); }
+            render(); return true;
         }
         return true;
       }
@@ -533,7 +561,7 @@ export function DiaryScreen({ mine = false, accountID = null, from = 0, period =
       }
       return false;
     },
-    destroy() { alive = false; clock.stop(); },
+    destroy() { alive = false; },
   };
 
   function jumpMonth(dir) {

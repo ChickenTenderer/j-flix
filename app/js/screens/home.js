@@ -26,7 +26,6 @@ import { onLibraryChange, onTitleChange } from '../plex/events.js';
 import { publishPreview } from '../platform/preview.js';
 import { TopNav } from '../ui/topnav.js';
 import { showMenu } from '../ui/menu.js';
-import { exitApp } from '../platform/tizen.js';
 
 const ROWS_TOP = 600;
 
@@ -143,12 +142,19 @@ export function HomeScreen() {
     hero.playTrailer(visible && zone === 'rows' ? item : null);
   }
 
+  let pendingHero = null;
   function onFocusItem(item) {
     if (zone === 'hero') return; // the carousel owns the hero
-    clearTimeout(heroTimer);
+    pendingHero = item;
     // Defer hero text/logo/spoiler updates so the focus transition commits on
-    // frame 0 with no synchronous layout work blocking it.
-    heroTimer = setTimeout(() => showHero(item), isFast() ? 160 : 60);
+    // frame 0 with no synchronous layout work blocking it, without starving
+    // updates while holding Up/Down.
+    if (!heroTimer) {
+      heroTimer = setTimeout(() => {
+        heroTimer = null;
+        if (pendingHero) showHero(pendingHero);
+      }, isFast() ? 120 : 60);
+    }
   }
 
   function setFeatured(r) {
@@ -399,11 +405,19 @@ export function HomeScreen() {
   });
   load();
 
-  function confirmQuit() {
-    showMenu({ title: 'Quit J-FLIX?', start: 0, items: [
-      { label: 'Stay', run: () => {} },
-      { icon: icons.close, label: 'Quit', run: exitApp },
-    ] });
+  function resetToTop() {
+    rowIndex = 0;
+    rows.forEach(r => r.focusIndex(0));
+    if (heroOn()) {
+      slide = 0;
+      setZone('hero');
+      showSlide();
+    } else if (rows.length) {
+      setZone('rows');
+      onFocusItem(rows[0].shown());
+    } else {
+      setZone('nav');
+    }
   }
 
   return {
@@ -439,7 +453,7 @@ export function HomeScreen() {
         if (bar.onKey(action)) return true;
         if (action === 'down' && heroOn()) { setZone('hero'); return true; }
         if (action === 'down' && rows.length) { setZone('rows'); return true; }
-        if (action === 'back') { confirmQuit(); return true; }
+        if (action === 'back') { resetToTop(); return true; }
         return true;
       }
       if (zone === 'hero') {
@@ -453,7 +467,7 @@ export function HomeScreen() {
           case 'info': if (item) openItem(item); return true;
           // Hold OK: the item's menu, with Not interested first (out of the carousel for good).
           case 'menu': if (item) itemMenu(item, { onChange: load, extra: [{ icon: icons.close, label: 'Not interested', run: () => { notInterested(item); load(); } }] }); return true;
-          case 'back': confirmQuit(); return true;
+          case 'back': resetToTop(); return true;
         }
         return false;
       }
@@ -461,7 +475,7 @@ export function HomeScreen() {
       if (!row) {
         if (action === 'up') { zone = 'nav'; renderNav(); return true; }
         if (action === 'enter') { load(); return true; }
-        if (action === 'back') { confirmQuit(); return true; }
+        if (action === 'back') { resetToTop(); return true; }
         return false;
       }
       switch (action) {
@@ -479,13 +493,7 @@ export function HomeScreen() {
         case 'play': case 'playpause': if (row.current()) playItem(row.current()); return true;
         case 'menu': if (row.current()) itemMenu(row.current(), { continueWatching: /continue|ondeck/i.test(row.hubId), onChange: load }); return true;
         case 'back':
-          // Back from deep in the rows returns to the top first.
-          if (rowIndex > 0 || row.index > 0) {
-            rowIndex = 0; rows.forEach(r => r.focusIndex(0)); renderRows(); onFocusItem(rows[0].shown());
-            return true;
-          }
-          if (heroOn()) { setZone('hero'); return true; }
-          confirmQuit();
+          resetToTop();
           return true;
       }
       return false;

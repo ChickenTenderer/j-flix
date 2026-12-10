@@ -118,9 +118,9 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
   // With the hero the clip is the whole screen: rows above the focused one
   // go on up past its details and off the top (ui/stepinfo.js).
   const base = withHero ? HERO_TOP : 0;
-  const clipTop = withHero ? 0 : (tools.length && !libTabs ? 180 : TOP);
+  const clipTop = withHero ? 0 : (tools.length && !libTabs ? 228 : TOP);
   clip.style.top = clipTop + 'px';
-  if (tools.length && !libTabs) status.style.top = '260px';
+  if (tools.length && !libTabs) status.style.top = '280px';
   const body = h('div', 'rows-body', clip);
   let rows = [];
   let rowIndex = 0;

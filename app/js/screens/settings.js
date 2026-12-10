@@ -331,6 +331,8 @@ export function SettingsScreen() {
         'J-FLIX is free and open source. Releases, changes and bug reports are on GitHub.'),
       tip({ label: 'Performance overlay', value: hudEnabled() ? 'On' : 'Off', preview: 'hud', toggle: true, run: () => { setHud(!hudEnabled()); build(); } },
         'Frames per second, the slowest frame and how fast a key press shows, in a corner of the screen.'),
+      tip({ label: 'Recommended Settings', value: 'Apply preset', chevron: true, run: confirmRecommendedSettings },
+        'Applies the recommended J-FLIX settings. Your account, server and libraries stay as they are.'),
     ] },
   ];
 
@@ -1405,6 +1407,56 @@ export function SettingsScreen() {
           setTopBar({ order: [], hidden: [] });
           setHomeRows({ order: [], hidden: [] });
           shelves().filter(sh => sh.onHome).forEach(sh => setShelfOnHome(sh.ratingKey, false));
+          build();
+        } },
+      ] });
+  }
+
+  const RECOMMENDED_SETTINGS = {
+    adSkip: 'button',
+    airingRows: true,
+    badgeStyle: 'box',
+    buttonLabels: 'focused',
+    carouselMinScore: '7',
+    carouselSource: 'mixed',
+    castOnPause: true,
+    chapterMarkers: 'missing',
+    continueWatching: 'page',
+    displayMode: 'fit',
+    episodeAction: 'page',
+    episodeArt: 'series',
+    fileSubStyle: false,
+    focusAnimation: true,
+    focusStyle: 'pop',
+    homeLogo: true,
+    introDb: true,
+    libraryTabMovies: 'library',
+    libraryTabShows: 'library',
+    osdArt: 'off',
+    osdSummary: 'off',
+    previewRows: ['home.continue', 'home.movies.recent', 'home.television.recent'],
+    previewTiles: 'wide',
+    ratingLogos: 'mono',
+    reviews: 'critics',
+    rewindSubs: true,
+    screensaverLogo: 'backdrops',
+    scrollTitles: true,
+    shelvesInBar: 'fit',
+    smartRows: true,
+    smartRowsHidden: [],
+    startupAnimation: true,
+    stillWatching: 2,
+    stillWatchingEpisodes: 0,
+    streamTags: false,
+    uiSounds: 'normal',
+  };
+
+  function confirmRecommendedSettings() {
+    showMenu({ title: 'Apply Recommended Settings?', subtitle: 'Replaces your current preferences with the recommended setup. You stay signed in and your libraries stay as they are.',
+      start: 0, items: [
+        { icon: icons.restart, label: 'Keep my settings', run: () => {} },
+        { icon: icons.check, label: 'Apply Recommended Settings', run: () => {
+          Object.keys(RECOMMENDED_SETTINGS).forEach(k => setPref(k, RECOMMENDED_SETTINGS[k]));
           build();
         } },
       ] });

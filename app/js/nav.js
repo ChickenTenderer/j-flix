@@ -886,7 +886,7 @@ export function openSearch() {
 }
 
 export function openInsights() {
-  router.push(InsightsScreen({ openDiary: opts => router.push(DiaryScreen(Object.assign({ openItem, openRemote: openRequestTitle }, opts))) }));
+  router.push(InsightsScreen({ createDiary: opts => DiaryScreen(Object.assign({ openItem, openRemote: openRequestTitle, embedded: true }, opts)) }));
 }
 
 export function openSettings() {

@@ -192,9 +192,20 @@ export function boot() {
   if (DEV && DEV_HOST) import('./dev/remote.js').then(m => m.startDevRemote());
   start();
   const splash = document.getElementById('splash');
-  // Long enough for the startup animation to finish (it plays while Home loads).
-  setTimeout(() => {
-    splash.classList.add('gone');
-    setTimeout(() => splash.parentNode && splash.parentNode.removeChild(splash), 400);
-  }, pref('startupAnimation') ? 2000 : 500);
+  if (splash) {
+    const dismiss = () => {
+      splash.classList.add('gone');
+      setTimeout(() => splash.parentNode && splash.parentNode.removeChild(splash), 400);
+    };
+    // Start the animation after fitWindow() and goHome() have laid out, so
+    // the logo doesn't snap into place or lose its first frames to boot work.
+    if (pref('startupAnimation')) {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        splash.classList.add('play');
+        setTimeout(dismiss, 2000);
+      }));
+    } else {
+      setTimeout(dismiss, 500);
+    }
+  }
 }

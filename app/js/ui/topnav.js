@@ -28,7 +28,10 @@ export function sectionBarId(s) {
 
 // current: the page the bar is on ('home', or its entry: 'explore', 'watchlist', 'insights', or sectionBarId(section)).
 export function TopNav(parent, { current = 'home' } = {}) {
-  const drawer = current !== 'home';
+  // Library screens have their own title and tabs at the top, so the bar slides
+  // down as a drawer; Home and secondary pages (Explore, Watchlist, Collections,
+  // Insights) keep the bar visible.
+  const drawer = current.indexOf('section:') === 0;
   const el = h('header', 'topbar' + (drawer ? ' topbar-drawer' : ''), parent);
   const cue = drawer ? h('div', 'topbar-cue', parent) : null;
   if (cue) cue.innerHTML = '<svg viewBox="0 0 24 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7-6 7 6"/></svg>';
@@ -116,7 +119,7 @@ export function TopNav(parent, { current = 'home' } = {}) {
     builtShelves = shelvesVersion();
     builtLibsMode = libsMode;
     builtShelvesMode = pref('shelvesInBar');
-    if (index < 0 || (!focused && drawer)) {
+    if (index < 0 || (!focused && current !== 'home')) {
       const cur = items.findIndex(isCurrent);
       if (cur >= 0) index = cur;
       else if (index < 0) index = 0;
@@ -207,7 +210,7 @@ export function TopNav(parent, { current = 'home' } = {}) {
   function focus(on) {
     const entering = on && !focused;
     focused = on;
-    if (entering && drawer) {
+    if (entering && current !== 'home') {
       const cur = items.findIndex(isCurrent);
       if (cur >= 0) index = cur;
     }

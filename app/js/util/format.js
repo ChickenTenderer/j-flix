@@ -17,10 +17,10 @@ export function clock(ms, long) {
   return (hh || long ? hh + ':' + pad(mm) : mm) + ':' + pad(ss);
 }
 
-// The top-bar clock: '24', '12' or 'off'. Defaults by TV language. Times like
+// The top-bar clock: '12', '24' or 'off'. Defaults to 12-hour. Times like
 // "Ends at" use 12 or 24 even when the clock is off.
 export function clockMode() {
-  return store.get('clock', /^en-US/i.test(navigator.language || '') ? '12' : '24');
+  return store.get('clock', '12');
 }
 
 function use24h() {
