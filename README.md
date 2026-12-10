@@ -23,6 +23,7 @@ Most TV apps bury your watch history. J-FLIX turns it into a full **Insights** e
 - Explore your stats over any time period, with breakdowns of what you actually watch and listen to.
 - Open your **Diary** to browse a chronological log of **films, TV episodes, and music tracks** — complete with dates, posters, and direct links back to each title.
 - Jump seamlessly between Home, Libraries, Insights, Explore, and Watchlist using the unified top bar.
+  
 <img width="1757" height="977" alt="image" src="https://github.com/user-attachments/assets/540dc6ba-741e-4c15-912e-185b8f4a610e" />
 
 ### Full Music support
@@ -63,6 +64,7 @@ Turn your TV into a showcase when idle:
 
 ### Built for Tizen 6.0 (and newer)
 Older Samsung TVs running **Tizen 6.0 (Chromium 76)** block ES modules over `file://` and struggle with heavy web apps. J-FLIX ships as a single bundled `.wgt` package targeting `chrome76`, so it installs cleanly and runs smoothly on 2020–2021 models as well as newer Tizen 6.5, 7, and 8 TVs.
+
 <img width="600" height="600" alt="image" src="https://github.com/user-attachments/assets/1efaa344-82e5-48f0-bd4b-b09d4040d560" />
 
 ---
