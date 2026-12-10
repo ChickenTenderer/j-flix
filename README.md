@@ -1,19 +1,32 @@
 <p align="center">
-  <img src="app/icon.png" alt="Velox" width="117">
+  <img src="app/icon.png" alt="J-FLIX" width="117">
 </p>
 
-<h1 align="center">Velox</h1>
+<h1 align="center">J-FLIX</h1>
 
 <p align="center">
   <b>A fast Plex app for Samsung TVs, including older Tizen 6.0 models.</b><br>
   Opens in about a second, scrolls smoothly, plays your files as they are.
 </p>
 
-Velox is a Plex app for Samsung smart TVs that you install yourself, next to or instead
+J-FLIX is a Plex app for Samsung smart TVs that you install yourself, next to or instead
 of the official one. It's the same Plex: your server, your libraries, your users and
 your watch history. What's different is how it feels. It opens in about a second (the
 official app takes about a minute on these TVs), rows and grids scroll without
 stuttering, and almost every file plays directly on the TV's own hardware.
+
+Beyond the basics, it has:
+
+- **Music:** browse artists, albums and tracks, and play them with a dedicated music player.
+- **Insights and Diary:** your watch history, stats over a period you choose, and a diary of
+  what you've watched (films, episodes and music).
+- **Explore and Watchlist:** find something new, and keep a list for later.
+- **Shuffle:** a random pick from unwatched or all movies and shows, or from both.
+- **Trailers and screensavers:** trailers play over the backdrop of the title you're looking
+  at, and screensavers show backdrops, posters, photos or moving scenes.
+- **Smart rows:** Top 10 this week, Because you watched, moods and film series, each one you
+  can show or hide.
+- **Ratings you arrange:** Rotten Tomatoes, IMDb, TMDb and Oscars, in the order you like.
 
 It runs on Samsung TVs from 2020 on and was made on a 2021 Frame (Tizen 6.0). It's
 built on [SamSUCKS](https://github.com/rfaile313/samsucks) by rfaile313.
