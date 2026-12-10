@@ -12,6 +12,7 @@
 J-FLIX is a Plex client for Samsung smart TVs (2020 and newer, including Tizen 6.0) built on [Velox](https://github.com/SuperDOS/velox), which in turn was built on [SamSUCKS](https://github.com/rfaile313/samsucks) by rfaile313.
 
 It connects straight to your own Plex Media Server — your libraries, users, watch history, playlists, and collections — but replaces the sluggish official app with something that feels instant, looks sharp from across the room, and gives you features you won't find in the official Plex app, Velox, or SamSUCKS.
+<img width="1759" height="984" alt="image" src="https://github.com/user-attachments/assets/c70aa9f4-42a4-4092-bbf9-812ebd0a54e0" />
 
 ---
 
@@ -22,21 +23,25 @@ Most TV apps bury your watch history. J-FLIX turns it into a full **Insights** e
 - Explore your stats over any time period, with breakdowns of what you actually watch and listen to.
 - Open your **Diary** to browse a chronological log of **films, TV episodes, and music tracks** — complete with dates, posters, and direct links back to each title.
 - Jump seamlessly between Home, Libraries, Insights, Explore, and Watchlist using the unified top bar.
+<img width="1757" height="977" alt="image" src="https://github.com/user-attachments/assets/540dc6ba-741e-4c15-912e-185b8f4a610e" />
 
 ### Full Music support
 Play your Plex music libraries right on your TV without leaving J-FLIX:
 - Browse **artists, albums, and tracks** with square artwork, album grids, and track lists.
 - A dedicated **music player** that direct-plays your audio files first and automatically falls back to Plex audio transcoding if a codec isn't natively supported on the TV.
+<img width="1749" height="972" alt="image" src="https://github.com/user-attachments/assets/cf7a4001-6589-4fd2-bae8-fb366fb10d87" />
 
 ### Settings you actually understand — with live previews
 TV settings menus are usually a wall of guesswork. In J-FLIX, **Settings** is genuinely informative:
 - **Live mini-previews** sit right beside the options in the left pane, showing your real library artwork, themes, focus styles, badges, ratings, and screensaver scenes as you highlight them.
 - Every option includes a plain, one-line explanation of what it does — no codec jargon or cryptic toggles.
+<img width="1733" height="963" alt="image" src="https://github.com/user-attachments/assets/738eb1a1-5812-46c3-a83f-f0b3249b553e" />
 
 ### Fast playback, instant subtitles, and built-in subtitle downloads
 - **Starts fast and plays files as they are:** MKV, MP4, and AVI (H.264 / HEVC, up to 4K) direct-play on the TV's own hardware. Plex only converts what the TV can't handle (like DTS audio), leaving the video untouched.
 - **Quick subtitle switching & downloads:** Change audio tracks and subtitles on the fly during playback, adjust subtitle appearance and sync, or **search and download missing subtitles** right from the player without touching a computer.
 - **Rewind subtitles:** Watching with subtitles off? Rewind a few seconds and J-FLIX temporarily turns them on until you're back where you were.
+<img width="1747" height="974" alt="image" src="https://github.com/user-attachments/assets/7497a008-81ba-401e-89d9-1e7b0518ad00" />
 
 ### Clean, smooth, and deeply customisable UI
 - **Built for speed:** Opens in about a second, responds on the keypress (with low-latency navigation sounds), skips off-screen rows, and uses compositor-only animations so scrolling stays smooth even on older TVs.
@@ -54,9 +59,11 @@ Show as many or as few ratings as you care about — and **reorder or hide** the
 Turn your TV into a showcase when idle:
 - **Backdrops, posters, or personal photo libraries** — as a slow, clean slideshow (with a gentle delay before captions fade in) or a cross-fading collage.
 - **Animated scenes** including Aurora, Nebula, Silk, Fireflies (with a night sky matched to your region), Lava, Waves, Pool, Black Hole, Pipes, Starfield, Beziers, plus the classic bouncing DVD and J-FLIX logo savers.
+<img width="1739" height="969" alt="image" src="https://github.com/user-attachments/assets/944f2746-ed99-41cb-a12c-b6607b409f14" />
 
 ### Built for Tizen 6.0 (and newer)
 Older Samsung TVs running **Tizen 6.0 (Chromium 76)** block ES modules over `file://` and struggle with heavy web apps. J-FLIX ships as a single bundled `.wgt` package targeting `chrome76`, so it installs cleanly and runs smoothly on 2020–2021 models as well as newer Tizen 6.5, 7, and 8 TVs.
+<img width="600" height="600" alt="image" src="https://github.com/user-attachments/assets/1efaa344-82e5-48f0-bd4b-b09d4040d560" />
 
 ---
 
