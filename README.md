@@ -22,8 +22,8 @@ Enabling subtitles on the official Samsung Plex app has a nasty habit of stallin
 
 <img width="1747" height="974" alt="image" src="https://github.com/user-attachments/assets/7497a008-81ba-401e-89d9-1e7b0518ad00" />
 
-### 2. Fast Direct Play
-MKV, MP4, and AVI files with H.264 or HEVC up to 4K play straight on the TV's own hardware. If a file has an audio track the TV cannot decode (usually DTS), Plex converts only the audio and leaves the video alone.
+### 2. Fast(er) Direct Play
+MKV, MP4, and AVI files with H.264 or HEVC up to 4K play straight on the TV's own hardware. For a file the TV can decode, J-FLIX gives the TV the file's address and starts it right away. There is no transcode negotiation with the server first, and skip markers and chapters load alongside playback instead of holding up the start. Only an audio track the TV cannot decode (usually DTS) gets converted by Plex, and the video is left alone.
 
 ### 3. Speed and smooth UI
 J-FLIX is plain JavaScript with no heavy framework behind it. It opens in about a second instead of a minute, reacts on the first button press, skips off-screen rows while you scroll, and lets you turn off animations completely if you want instant jumps.
