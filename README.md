@@ -44,7 +44,8 @@ Your watch history should not be hidden in a web dashboard. Insights breaks down
 ### 6. Screensavers
 When the TV sits idle, J-FLIX can run a slow slideshow or collage of backdrops, posters, or your own Plex photo libraries. If you want something different, there are classic DVD and J-FLIX logo savers plus live animated scenes: Aurora, Nebula, Silk, Fireflies (matched to your region's night sky), Lava, Waves, Pool, Black Hole, Pipes, Starfield, and Beziers.
 
-<img width="1739" height="969" alt="image" src="https://github.com/user-attachments/assets/944f2746-ed99-41cb-a12c-b6607b409f14" />
+![Uploading image.png…]()
+
 
 ### 7. Extras
 Little things you end up using all the time: Seerr requests straight from the TV, YouTube season recaps, Fix Match without opening a browser, Cast on pause (see who is starring while paused), spoiler-blurred summaries for unwatched episodes, and Home trailers that can play with sound or muted.
@@ -73,7 +74,8 @@ Older Samsung TVs from 2020 and 2021 run Tizen 6.0 (Chromium 76), which refuses 
 - **Smart rows and airing rows:** Toggleable rows for Top 10 this week, Because you watched, Moods, Film series, Recently aired, and Airing soon.
 - **Shuffle:** Random playback from unwatched or all movies, unwatched or all TV shows, or a mix of both.
 
-<img width="3500" height="1948" alt="image" src="https://github.com/user-attachments/assets/71c0ad1e-15d5-4bd8-b5be-bc07775a6f37" />
+<img width="3500" height="1948" alt="image" src="https://github.com/user-attachments/assets/f92b84cd-b607-4312-ba2d-5a7c694474b5" />
+
 
 
 ---
