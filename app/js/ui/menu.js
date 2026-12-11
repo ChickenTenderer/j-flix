@@ -2,6 +2,7 @@
 import { h, toggleClass, setTransform } from '../util/dom.js';
 import * as router from '../router.js';
 import { loopText } from './focusfx.js';
+import * as icons from './icons.js';
 
 // items: [{ label, icon?, end?, run, on?, stay?, adjust?, className?, font? }]; a null entry draws a separator.
 // end: markup at the row's right edge (a shared server's colour dot).
@@ -26,11 +27,13 @@ export function showMenu({ title, subtitle, items, onClose, start = 0, focus = n
   // Long lists (filter values) scroll inside a clip.
   const clip = h('div', 'menu-clip', box);
   const track = h('div', 'menu-track', clip);
+  const more = h('div', 'menu-more hidden', box);
+  more.textContent = '▼  More';
   const rows = [];
   items.forEach(it => {
     if (!it) { h('div', 'menu-sep', track); return; }
     const row = h('div', 'menu-row', track);
-    if (it.icon) row.innerHTML = it.icon;
+    row.innerHTML = it.icon || (it.stay ? (it.on ? icons.check : icons.uncheck) : icons.arrowRight);
     if (it.on) row.classList.add('on');
     if (it.adjust) row.classList.add('menu-adjust');
     if (it.className) row.className += ' ' + it.className;
@@ -51,6 +54,13 @@ export function showMenu({ title, subtitle, items, onClose, start = 0, focus = n
     const room = clip.clientHeight;
     const y = focused ? Math.max(0, Math.min(focused.offsetTop + focused.offsetHeight / 2 - room / 2, track.offsetHeight - room)) : 0;
     setTransform(track, 'translateY(' + (-Math.round(y)) + 'px)');
+    // A fade and "▼ More" cue at the foot while more rows are below. Keep the
+    // footer's height once the list is scrollable so the box never jumps.
+    const scrollable = track.offsetHeight > room + 4;
+    const hasMore = scrollable && y < track.offsetHeight - room - 4;
+    toggleClass(clip, 'menu-clip-more', hasMore);
+    toggleClass(more, 'hidden', !scrollable);
+    toggleClass(more, 'menu-more-end', scrollable && !hasMore);
   };
   render();
 
@@ -71,7 +81,15 @@ export function showMenu({ title, subtitle, items, onClose, start = 0, focus = n
       }
       else if (action === 'enter') {
         const r = rows[index];
-        if (r && r.it.stay) { r.it.run(); toggleClass(r.el, 'on', !!r.it.on); return; }
+        if (r && r.it.stay) {
+          r.it.run();
+          toggleClass(r.el, 'on', !!r.it.on);
+          if (!r.it.icon) {
+            const svg = r.el.firstElementChild;
+            if (svg && svg.tagName.toLowerCase() === 'svg') svg.outerHTML = r.it.on ? icons.check : icons.uncheck;
+          }
+          return;
+        }
         close();
         if (r) r.it.run();
         return;

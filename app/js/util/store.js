@@ -28,3 +28,11 @@ export function set(key, value) {
     else localStorage.setItem(PREFIX + key, JSON.stringify(value));
   } catch (e) { /* quota */ }
 }
+
+// Byte length of one stored entry (0 when missing).
+export function size(key) {
+  try {
+    const raw = localStorage.getItem(PREFIX + key);
+    return raw ? raw.length : 0;
+  } catch (e) { return 0; }
+}

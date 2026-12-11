@@ -11,7 +11,7 @@ import { SettingsScreen } from './screens/settings.js';
 import { PersonScreen } from './screens/person.js';
 import { RowsScreen } from './screens/rows.js';
 import { HubScreen } from './screens/hub.js';
-import { mergedLibrary, sectionLabel, setWatchedEverywhere } from './plex/shared.js';
+import { mergedLibrary, sectionLabel, setWatchedEverywhere, PEOPLE } from './plex/shared.js';
 import { logLibraryWatched, unwatchLibrary } from './ui/watchlog.js';
 import { InsightsScreen } from './screens/insights.js';
 import { DiaryScreen } from './screens/diary.js';
@@ -282,16 +282,32 @@ export function openWatchlist() {
   }, { bar: 'watchlist' }));
 }
 
-// Explore: Plex Discover's suggestion rows. A title on this server opens (or
-// plays) as usual; one that isn't offers the Watchlist.
+// Explore: Plex Discover's suggestion rows. A title on the primary server or a
+// connected secondary server opens (or plays) as usual; one that isn't offers
+// the Watchlist.
 const localByGuid = new Map();
-onUserChange(() => localByGuid.clear());
+const sharedByGuid = new Map();
+onUserChange(() => { localByGuid.clear(); sharedByGuid.clear(); });
 function findLocal(it) {
   if (!localByGuid.has(it.guid)) {
     localByGuid.set(it.guid, session.server.get('/library/all', { guid: it.guid })
       .then(mc => (mc.Metadata || [])[0] || null, () => null));
   }
   return localByGuid.get(it.guid);
+}
+
+function findShared(it) {
+  if (!session.shared.length) return Promise.resolve(null);
+  if (!sharedByGuid.has(it.guid)) {
+    sharedByGuid.set(it.guid, Promise.all(session.shared.map(srv =>
+      srv.get('/library/all', { guid: it.guid })
+        .then(mc => {
+          const hit = (mc.Metadata || [])[0];
+          return hit ? { server: srv, item: hit } : null;
+        }, () => null)
+    )).then(list => list.find(Boolean) || null));
+  }
+  return sharedByGuid.get(it.guid);
 }
 
 function remoteItem(w) {
@@ -316,6 +332,8 @@ function syncWatchlist(items) {
 async function openRemote(it, onWlChange) {
   const local = await findLocal(it);
   if (local) { openItem(local); return; }
+  const shared = await findShared(it);
+  if (shared) { openItem(shared.item); return; }
   const id = discoverId(it);
   let on = !!it.watchlisted;
   const wl = {
@@ -341,7 +359,9 @@ async function openRemote(it, onWlChange) {
 
 async function playRemote(it, onWlChange) {
   const local = await findLocal(it);
-  if (local) playItem(local); else openRemote(it, onWlChange);
+  if (local) { playItem(local); return; }
+  const shared = await findShared(it);
+  if (shared) playItem(shared.item); else openRemote(it, onWlChange);
 }
 
 // A trailer from a row or a list, played from Plex's video CDN as a title's
@@ -383,17 +403,25 @@ function remoteAction(it, ctx, play) {
   else openRemote(it, ctx.wlChange);
 }
 
-// Explore's two filters, and what they hide.
-const shown = (it, f) => !(f.inLibrary && it.inLibrary) && !(f.watchlisted && it.watchlisted);
+// Explore's filters, and what they hide.
+const shown = (it, f) =>
+  !(f.inLibrary && it.inLibrary) &&
+  !(f.inShared && it.sharedServer) &&
+  !(f.watchlisted && it.watchlisted);
 
 // The top bar's filter buttons. onChange(ctx) after a press, ctx as the screen gave it.
 function filterTools(f, onChange) {
-  return [
+  const tools = [
     { icon: icons.stack, label: 'Hide in library', active: () => f.inLibrary,
       run: ctx => { f.inLibrary = !f.inLibrary; onChange(ctx); } },
-    { icon: () => (f.watchlisted ? icons.bookmarkFilled : icons.bookmark), label: 'Hide Watchlist', active: () => f.watchlisted,
-      run: ctx => { f.watchlisted = !f.watchlisted; onChange(ctx); } },
   ];
+  if (session.shared.length) {
+    tools.push({ icon: PEOPLE, label: 'Hide on other servers', active: () => f.inShared,
+      run: ctx => { f.inShared = !f.inShared; onChange(ctx); } });
+  }
+  tools.push({ icon: () => (f.watchlisted ? icons.bookmarkFilled : icons.bookmark), label: 'Hide Watchlist', active: () => f.watchlisted,
+    run: ctx => { f.watchlisted = !f.watchlisted; onChange(ctx); } });
+  return tools;
 }
 
 // fn, at most once per 150 ms however often it's asked: a row or grid redraws
@@ -403,8 +431,9 @@ function soon(fn) {
   return () => { if (!t) t = setTimeout(() => { t = 0; fn(); }, 150); };
 }
 
-// Asks this library, title by title (a few at a time), which of the Discover
-// titles it has, and marks them inLibrary. onFound runs as each answer lands.
+// Asks the primary library and any connected secondary servers, title by title
+// (a few at a time), which of the Discover titles they have, marking inLibrary
+// and sharedServer. onFound runs as each answer lands.
 function markLibrary(items, alive, onFound) {
   const byGuid = new Map();
   for (const it of items) {
@@ -414,9 +443,12 @@ function markLibrary(items, alive, onFound) {
   }
   return mapLimit(Array.from(byGuid.values()), 8, list => {
     if (!alive()) return Promise.resolve();
-    return findLocal(list[0]).then(local => {
-      if (!local || !alive()) return;
-      list.forEach(m => { m.inLibrary = true; });
+    return Promise.all([findLocal(list[0]), findShared(list[0])]).then(([local, shared]) => {
+      if ((!local && !shared) || !alive()) return;
+      list.forEach(m => {
+        if (local) m.inLibrary = true;
+        if (shared) m.sharedServer = shared.server;
+      });
       onFound();
     });
   });
@@ -434,7 +466,7 @@ function openBrowse(it, filters) {
       wlNow.set(id, next);
       syncWatchlist(all);
       // A hidden title leaves the grid only when it's asked for again.
-      if (filters.inLibrary || filters.watchlisted) screen.reload(); else screen.redraw();
+      if (filters.inLibrary || filters.inShared || filters.watchlisted) screen.reload(); else screen.redraw();
     },
   };
   const tools = filterTools(filters, c => { c.refresh(); c.reload(); });
@@ -443,7 +475,7 @@ function openBrowse(it, filters) {
     all = list.map(discoverTile).filter(Boolean);
     syncWatchlist(all);
     const marking = markLibrary(all, alive, redrawSoon);
-    if (filters.inLibrary) await marking; // hidden before it's shown
+    if (filters.inLibrary || filters.inShared) await marking; // hidden before it's shown
     return all.filter(x => shown(x, filters));
   } }, {
     select: x => remoteAction(x, ctx),
@@ -456,8 +488,9 @@ function openBrowse(it, filters) {
 
 export function openExplore() {
   localByGuid.clear(); // the library may have changed since
+  sharedByGuid.clear();
   let hubs = []; // [{ title, items }] as tiles (discoverTile)
-  const filters = { inLibrary: false, watchlisted: false };
+  const filters = { inLibrary: false, inShared: false, watchlisted: false };
   let screen = null;
   const alive = () => !!screen && screen.alive;
   const redraw = () => { if (alive()) screen.show(groups()); };

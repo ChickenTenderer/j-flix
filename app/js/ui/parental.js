@@ -37,13 +37,13 @@ export function needsParentalCode(item) {
 }
 
 // Numerical keypad (4x3 grid + Cancel/OK) operable with just the D-pad.
-function promptPin({ title, subtitle, masked }) {
+function promptPin({ title, subtitle, masked, expected = null }) {
   return new Promise(resolve => {
     const el = h('div', 'menu-overlay', document.body);
     const box = h('div', 'menu-box pc-box', el);
     h('div', 'menu-title', box).textContent = title || 'Enter code';
     if (subtitle) h('div', 'menu-sub', box).textContent = subtitle;
-    const dots = h('div', 'pc-slots', box);
+    const display = h('div', 'pc-display', box);
     const errEl = h('div', 'pc-err', box);
 
     const keys = [
@@ -68,11 +68,7 @@ function promptPin({ title, subtitle, masked }) {
     let c = 0;
 
     function render() {
-      dots.innerHTML = '';
-      for (let i = 0; i < PARENTAL_MAX; i++) {
-        const slot = h('span', 'pc-slot' + (i < value.length ? ' on' : ''), dots);
-        slot.textContent = i < value.length ? (masked ? '●' : value[i]) : '·';
-      }
+      setText(display, masked ? '●'.repeat(value.length) : value);
       btnEls.forEach((row, ri) => row.forEach((b, ci) => toggleClass(b, 'focus', ri === r && ci === c)));
     }
     render();
@@ -101,6 +97,7 @@ function promptPin({ title, subtitle, masked }) {
             return;
           } else if (value.length < PARENTAL_MAX) {
             value += k;
+            if (expected && value === expected) { close(value); return; }
           }
         }
         render();
@@ -111,24 +108,20 @@ function promptPin({ title, subtitle, masked }) {
 
 // Remote button sequence (Up / Down / Left / Right, up to 8 presses).
 // Pressing OK with nothing entered cancels, so it can always be left without a Back key.
-function promptButtons({ title, subtitle, masked }) {
+function promptButtons({ title, subtitle, masked, expected = null }) {
   return new Promise(resolve => {
     const el = h('div', 'menu-overlay', document.body);
     const box = h('div', 'menu-box pc-box', el);
     h('div', 'menu-title', box).textContent = title || 'Enter button code';
     if (subtitle) h('div', 'menu-sub', box).textContent = subtitle;
-    const slots = h('div', 'pc-slots', box);
+    const display = h('div', 'pc-display', box);
     const hint = h('div', 'pc-hint', box);
     setText(hint, '▲ ▼ ◀ ▶ Enter code  ·  OK Confirm (or Cancel when empty)  ·  Back Delete');
 
     let value = '';
 
     function render() {
-      slots.innerHTML = '';
-      for (let i = 0; i < PARENTAL_MAX; i++) {
-        const slot = h('span', 'pc-slot' + (i < value.length ? ' on' : ''), slots);
-        slot.textContent = i < value.length ? (masked ? '●' : DIR_GLYPH[value[i]]) : '·';
-      }
+      setText(display, masked ? '●'.repeat(value.length) : value.split('').map(ch => DIR_GLYPH[ch]).join(''));
     }
     render();
 
@@ -143,6 +136,7 @@ function promptButtons({ title, subtitle, masked }) {
         if (DIR_CODE[action]) {
           if (value.length < PARENTAL_MAX) {
             value += DIR_CODE[action];
+            if (expected && value === expected) { close(value); return; }
             render();
           }
           return;
@@ -160,15 +154,15 @@ function promptButtons({ title, subtitle, masked }) {
   });
 }
 
-export async function promptParentalCode({ type = pref('parentalType'), title, subtitle, masked = true } = {}) {
-  if (type === 'buttons') return promptButtons({ title, subtitle, masked });
+export async function promptParentalCode({ type = pref('parentalType'), title, subtitle, masked = true, expected = null } = {}) {
+  if (type === 'buttons') return promptButtons({ title, subtitle, masked, expected });
   if (type === 'password') {
     const text = await showPrompt({ title: title || 'Enter password', placeholder: 'Up to ' + PARENTAL_MAX + ' characters', secret: masked });
     if (text == null) return null;
     const trimmed = text.slice(0, PARENTAL_MAX);
     return trimmed.length ? trimmed : null;
   }
-  return promptPin({ title, subtitle, masked });
+  return promptPin({ title, subtitle, masked, expected });
 }
 
 // Prompts until the user enters the saved code or cancels. Resolves true/false.
@@ -177,7 +171,7 @@ export async function verifyParental({ title = 'Parental Controls', subtitle = '
   if (!expected) return true;
   let sub = subtitle;
   for (;;) {
-    const entered = await promptParentalCode({ type: pref('parentalType'), title, subtitle: sub, masked: true });
+    const entered = await promptParentalCode({ type: pref('parentalType'), title, subtitle: sub, masked: true, expected });
     if (entered == null) return false;
     if (entered === expected) return true;
     sub = 'Wrong code. Try again.';

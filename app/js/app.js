@@ -15,7 +15,7 @@ import { log, warn } from './util/log.js';
 import * as nav from './nav.js';
 import * as store from './util/store.js';
 import { applyTheme } from './ui/theme.js';
-import { warm as warmDiscover } from './plex/discover.js';
+import { warm as warmDiscover, warmAwards } from './plex/discover.js';
 import { readDeepLink } from './platform/preview.js';
 import { applyBadgeStyle, applyTextSize, pref, setPref } from './util/prefs.js';
 import { initScreensaver, wake, showScreensaver } from './ui/screensaver.js';
@@ -105,8 +105,8 @@ function start() {
     pickedUser = true;
     goHome();
     verify();
-    // Servers shared with you, turned on in Settings → Server: their rows join Home when reached.
-    if (anySharedOn() || session.shared.length) connectShared();
+    // Connect all other reachable servers beside the primary server.
+    connectShared().then(() => setTimeout(warmAwards, 4000));
     // Your Plex account's audio and subtitle language, for J-FLIX's own subtitle and caption picks.
     trackSettings().catch(() => {});
     openDeepLink();

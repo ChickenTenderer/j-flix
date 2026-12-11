@@ -13,7 +13,7 @@ import { showMenu } from '../ui/menu.js';
 import * as icons from '../ui/icons.js';
 import { session } from '../session.js';
 import { cachedHomeUsers, homeToken } from '../homeUsers.js';
-import { friends as plexFriends } from '../plex/auth.js';
+import { knownUsers, cachedKnownUsers, cachedAvatar } from '../plex/auth.js';
 import { load as loadImage } from '../ui/images.js';
 import { error } from '../util/log.js';
 import { W, H } from '../util/screen.js';
@@ -28,7 +28,8 @@ const PRIOR_WINDOW = { week: 'the 7 days before', month: 'the 30 days before', q
 // the same three (told apart by colour-blind eyes on dark backgrounds), each
 // single-series chart one hue.
 const INK = { films: '#338CED', episodes: '#E76624', tracks: '#9887EF', time: '#00A888', genres: '#9887EF', decades: '#D28E05', studios: '#E24D8B', hours: '#0AAC23' };
-const PAGE_TOP = 350;
+const PAGE_TOP = 240;
+const PAGE_H = 800;      // leaves ~40px at the bottom so the next page peeks in
 const PAGE_W = W - 192;  // full usable width inside the 96px page margins
 const PAGE = 1000;       // history entries per request
 const MOST = 20000;      // and no more than this many (as Diary)
@@ -131,7 +132,6 @@ export function InsightsScreen({ createDiary } = {}) {
   const diaryHost = h('div', 'hidden', el);
   const head = h('div', 'ins-head under-bar', el);
   const choicesEl = h('div', 'ins-choices', head);
-  const tabsEl = h('div', 'ins-tabs', head);
   const bar = TopNav(el, { current: 'insights' });
 
   let period = 'month';
@@ -198,24 +198,25 @@ export function InsightsScreen({ createDiary } = {}) {
       toggleClass(diaryBtn, 'on', diaryMode);
       toggleClass(diaryBtn, 'focus', !inBar && !inDiary && pick === 8);
     }
-    tabsEl.style.display = diaryMode ? 'none' : '';
-    tabsEl.innerHTML = '';
-    SECTIONS.forEach((name, i) => {
-      const t = h('div', 'ins-tab', tabsEl);
-      t.textContent = name;
-      toggleClass(t, 'on', i === Math.min(section, SECTIONS.length - 1));
-    });
-    h('div', 'ins-tab-hint', tabsEl).textContent = '▲▼';
   }
+
+  const activePages = () => pages.filter(p => !p.classList.contains('hidden'));
 
   function renderSection() {
     renderHead();
-    pages.forEach((p, i) => toggleClass(p, 'on', i === section));
-    setTransform(pagesEl, 'translateY(' + (PAGE_TOP - section * (H - PAGE_TOP)) + 'px)');
+    const active = activePages();
+    if (section >= active.length) section = Math.max(0, active.length - 1);
+    pages.forEach(p => { toggleClass(p, 'on', false); toggleClass(p, 'peek', false); });
+    if (active[section]) toggleClass(active[section], 'on', true);
+    if (active[section + 1]) toggleClass(active[section + 1], 'peek', true);
+    setTransform(pagesEl, 'translateY(' + (PAGE_TOP - section * PAGE_H) + 'px)');
   }
 
   function note(text) {
-    pages.forEach(p => { p.innerHTML = ''; h('div', 'ins-note', p).textContent = text; });
+    pages.forEach((p, i) => { p.innerHTML = ''; toggleClass(p, 'hidden', i > 0); });
+    h('div', 'ins-note', pages[0]).textContent = text;
+    section = 0;
+    renderSection();
   }
 
   async function getAccounts(server) {
@@ -517,7 +518,7 @@ export function InsightsScreen({ createDiary } = {}) {
   async function people(plays, server) {
     const list = await getAccounts(server);
     const homes = cachedHomeUsers();
-    if (!friendList) friendList = await plexFriends(homeToken()).catch(() => []);
+    if (!friendList) friendList = await knownUsers(homeToken()).catch(() => cachedKnownUsers());
     const count = {};
     const secs = {};
     const userDays = {};
@@ -525,6 +526,8 @@ export function InsightsScreen({ createDiary } = {}) {
     const months = {};
     const films = {};
     const shows = {};
+    const albums = {};
+    const songs = {};
     const firstAt = {};
     plays.forEach(p => {
       const id = String(p.accountID);
@@ -534,7 +537,7 @@ export function InsightsScreen({ createDiary } = {}) {
       if (!firstAt[id] || p.viewedAt < firstAt[id]) firstAt[id] = p.viewedAt;
       const at = new Date(p.viewedAt * 1000);
       const dayNum = Math.floor(new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() / 86400000);
-      if (!userDays[id]) { userDays[id] = {}; daySecs[id] = {}; months[id] = {}; films[id] = {}; shows[id] = {}; }
+      if (!userDays[id]) { userDays[id] = {}; daySecs[id] = {}; months[id] = {}; films[id] = {}; shows[id] = {}; albums[id] = {}; songs[id] = {}; }
       userDays[id][dayNum] = at;
       daySecs[id][dayNum] = (daySecs[id][dayNum] || 0) + dur;
       const ym = MONTHS[at.getMonth()] + ' ' + String(at.getFullYear()).slice(-2);
@@ -545,6 +548,11 @@ export function InsightsScreen({ createDiary } = {}) {
       } else if (p.type === 'episode') {
         const g = keyOf(p.grandparentRatingKey || p.grandparentKey);
         if (g) shows[id][g] = (shows[id][g] || 0) + 1;
+      } else if (p.type === 'track') {
+        const by = p.grandparentTitle || '';
+        const named = name => (by ? name + ' (' + by + ')' : name);
+        if (p.parentTitle) albums[id][named(p.parentTitle)] = (albums[id][named(p.parentTitle)] || 0) + 1;
+        if (p.title) songs[id][named(p.title)] = (songs[id][named(p.title)] || 0) + 1;
       }
     });
     const bestKey = map => {
@@ -567,7 +575,12 @@ export function InsightsScreen({ createDiary } = {}) {
       const name = a.name || 'Someone';
       const low = name.toLowerCase();
       const home = homes.find(u => (u.title || '').toLowerCase() === low);
-      const friend = friendList.find(u => (u.username || '').toLowerCase() === low || (u.title || '').toLowerCase() === low);
+      const friend = friendList.find(u =>
+        u.thumb && (
+          (u.id && String(u.id) === id) ||
+          [u.username, u.title, u.friendlyName, u.email].some(v => (v || '').toLowerCase() === low)
+        )
+      );
       const nums = Object.keys(userDays[id] || {}).map(Number).sort((x, y) => x - y);
       let streak = 0, run = 0, maxGap = 0;
       nums.forEach((d, i) => {
@@ -595,6 +608,8 @@ export function InsightsScreen({ createDiary } = {}) {
         biggestDay,
         favFilm: (favFilmKey && details[favFilmKey] && details[favFilmKey].title) || '—',
         favShow: (favShowKey && details[favShowKey] && details[favShowKey].title) || '—',
+        favAlbum: bestKey(albums[id]) || '—',
+        favSong: bestKey(songs[id]) || '—',
         firstPlay,
       };
     });
@@ -687,6 +702,7 @@ export function InsightsScreen({ createDiary } = {}) {
 
   // Bars of tracks, episodes and films, a few labels under them.
   function stacked(parent, title, list, width, height) {
+    if (!list || !list.some(b => b.movies + b.episodes + b.tracks)) return;
     const box = h('div', 'ins-chart', parent);
     box.style.width = width + 'px';
     const hasTracks = list.some(b => b.tracks);
@@ -717,6 +733,7 @@ export function InsightsScreen({ createDiary } = {}) {
   }
 
   function histogram(parent, title, values, labels, every, ink, width) {
+    if (!values || !values.some(v => v > 0)) return;
     const box = h('div', 'ins-chart', parent);
     box.style.width = width + 'px';
     heading(box, title);
@@ -739,6 +756,7 @@ export function InsightsScreen({ createDiary } = {}) {
   }
 
   function barList(parent, title, list, ink) {
+    if (!list || !list.length) return;
     const box = h('div', 'ins-chart ins-list', parent);
     heading(box, title);
     const most = Math.max(1, Math.max.apply(null, list.map(e => e[1]).concat([1])));
@@ -781,8 +799,17 @@ export function InsightsScreen({ createDiary } = {}) {
     const table = h('table', 'ins-lb-table', box);
     const thead = h('thead', '', table);
     const hrow = h('tr', '', thead);
-    ['Person', 'Plays', 'Hours', 'Streak', 'Longest gap', 'Busiest month', 'Biggest day', 'Favourite film', 'Favourite show', 'First play']
-      .forEach((label, i) => { h('th', i === 7 || i === 8 ? 'ins-lb-grow' : '', hrow).textContent = label; });
+    const favCols = [];
+    if (hasMedia('movie')) favCols.push(['Favourite film', 'favFilm']);
+    if (hasMedia('episode')) favCols.push(['Favourite show', 'favShow']);
+    if (hasMedia('track')) {
+      favCols.push(['Favourite album', 'favAlbum']);
+      favCols.push(['Favourite song', 'favSong']);
+    }
+    ['Person', 'Plays', 'Hours', 'Streak', 'Longest gap', 'Busiest month', 'Biggest day']
+      .forEach(label => { h('th', '', hrow).textContent = label; });
+    favCols.forEach(([label]) => { h('th', 'ins-lb-grow', hrow).textContent = label; });
+    h('th', '', hrow).textContent = 'First play';
     const tbody = h('tbody', '', table);
     list.forEach(p => {
       const tr = h('tr', '', tbody);
@@ -790,7 +817,7 @@ export function InsightsScreen({ createDiary } = {}) {
       const wrap = h('div', 'ins-lb-person', tdWho);
       const face = h('div', 'ins-face', wrap);
       face.textContent = p.name.charAt(0).toUpperCase();
-      if (p.thumb) { const img = h('img', '', face); img.alt = ''; loadImage(img, p.thumb); }
+      if (p.thumb) { const img = h('img', '', face); img.alt = ''; loadImage(img, cachedAvatar(p.thumb)); }
       h('span', 'ins-user-name', wrap).textContent = p.name;
       h('td', 'ins-lb-hi', tr).textContent = String(p.plays);
       h('td', 'ins-lb-hi', tr).textContent = hoursText(p.hours) + 'h';
@@ -798,8 +825,7 @@ export function InsightsScreen({ createDiary } = {}) {
       h('td', '', tr).textContent = p.gap;
       h('td', '', tr).textContent = p.busyMonth;
       h('td', '', tr).textContent = p.biggestDay;
-      h('td', 'ins-lb-grow ins-lb-hi', tr).textContent = p.favFilm;
-      h('td', 'ins-lb-grow ins-lb-hi', tr).textContent = p.favShow;
+      favCols.forEach(([, key]) => { h('td', 'ins-lb-grow ins-lb-hi', tr).textContent = p[key]; });
       h('td', '', tr).textContent = p.firstPlay;
     });
     if (totalPages > 1) {
@@ -843,10 +869,12 @@ export function InsightsScreen({ createDiary } = {}) {
     if (hasMedia('track') && media !== 'all' && s.artists.length) posters(pages[1], 'Top artists', s.artists, 'play', 'plays');
     if (hasMedia('track') && media !== 'all' && s.albums.length) posters(pages[1], 'Top albums', s.albums, 'play', 'plays');
     // People
-    const ppl = h('div', 'ins-row', pages[2]);
-    if (s.directors.length) barList(ppl, 'Top directors', s.directors, INK.films);
-    if (s.actors.length) barList(ppl, 'Top actors', s.actors, INK.episodes);
-    if (s.writers.length) barList(ppl, 'Top writers', s.writers, INK.time);
+    if (s.directors.length || s.actors.length || s.writers.length) {
+      const ppl = h('div', 'ins-row', pages[2]);
+      if (s.directors.length) barList(ppl, 'Top directors', s.directors, INK.films);
+      if (s.actors.length) barList(ppl, 'Top actors', s.actors, INK.episodes);
+      if (s.writers.length) barList(ppl, 'Top writers', s.writers, INK.time);
+    }
     // When
     const when = h('div', 'ins-row ins-gap', pages[3]);
     const dayW = Math.round((PAGE_W - 70) * 0.60);
@@ -868,6 +896,11 @@ export function InsightsScreen({ createDiary } = {}) {
       const chunk = s.users.slice(i * LB_PAGE, (i + 1) * LB_PAGE);
       if (chunk.length) users(pages[5 + i], chunk, i, lbPages);
     }
+    // Drop any row that ended up with no widgets, then hide blank pages.
+    pages.forEach(p => {
+      Array.from(p.querySelectorAll('.ins-row')).forEach(r => { if (!r.children.length) r.parentNode.removeChild(r); });
+      toggleClass(p, 'hidden', !p.children.length);
+    });
     renderSection();
   }
 
@@ -957,7 +990,7 @@ export function InsightsScreen({ createDiary } = {}) {
     }
     showMenu({
       title: 'Who',
-      subtitle: peopleList.length > 1 ? 'OK toggles people; Back applies.' : '',
+      subtitle: peopleList.length > 1 ? 'Back to apply' : '',
       items,
       anchor: whoChip,
       oneLine: true,
@@ -994,7 +1027,7 @@ export function InsightsScreen({ createDiary } = {}) {
     });
     showMenu({
       title: 'Media',
-      subtitle: 'OK toggles types; Back applies.',
+      subtitle: 'Back to apply',
       items,
       anchor: mediaChip,
       oneLine: true,
@@ -1038,7 +1071,7 @@ export function InsightsScreen({ createDiary } = {}) {
             if (diaryView) { inDiary = true; renderHead(); diaryView.focusFromTop(); }
             return true;
           }
-          section = Math.min(pages.length - 1, section + 1); renderSection(); return true;
+          section = Math.min(Math.max(0, activePages().length - 1), section + 1); renderSection(); return true;
         case 'up':
           if (!diaryMode && section > 0) { section--; renderSection(); return true; }
           inBar = true; bar.focus(true); renderHead(); return true;

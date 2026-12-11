@@ -1,14 +1,15 @@
 // Account, server and diagnostics.
 import { TABS } from '../ui/libtabs.js';
+import { clearAwardsCache } from '../plex/discover.js';
 import { DEV, VERSION } from '../config.js';
 import qrcode from '../vendor/qrcode.js';
 import { isNewer, newerRelease, knownRelease, showUpdate } from '../ui/update.js';
 import { h, toggleClass, setTransform, setText } from '../util/dom.js';
 import { pref, setPref, ORIGINAL_TITLES, originalTitleMode, shuffleShows, DENSITY_STEPS, AUDIO_CHANNELS, TEXT_SIZES, SKIP_STEPS, AUTOPLAY_STEPS, HOME_REFRESH_STEPS, SCREENSAVER_STEPS, STILL_WATCHING_STEPS, STILL_WATCHING_EPISODES } from '../util/prefs.js';
 import { session, signOut, useServer, signIn } from '../session.js';
-import { getServers, connect } from '../plex/auth.js';
+import { getServers, connect, probeServer, knownUsers, cachedKnownUsers, cachedAvatar, cacheAvatar } from '../plex/auth.js';
 import { listShared, sharedOn, setSharedOn, connectShared } from '../plex/shared.js';
-import { loadHomeUsers, switchToUser, isAdmin } from '../homeUsers.js';
+import { loadHomeUsers, switchToUser, isAdmin, homeToken } from '../homeUsers.js';
 import { setHud, hudEnabled } from '../ui/hud.js';
 import * as router from '../router.js';
 import { ServerPicker } from './login.js';
@@ -289,7 +290,7 @@ export function SettingsScreen() {
       tip(cycleRow('Album art accent', 'musicArtAccent', MUSIC_ART_ACCENT), 'Tint the music player from the album cover: everything, text highlights only, the waveform only, or off (use J-FLIX\'s accent).'),
     ]) },
     { name: 'Screensaver', icon: icons.saverTv, blurb: 'J-FLIX\'s own screensaver.', single: true, rows: () => [
-      tip(screensaverRow(), 'How long J-FLIX waits without a key press before its screensaver.'),
+      tip(Object.assign(screensaverRow(), { preview: 'screensaverLogo' }), 'How long J-FLIX waits without a key press before its screensaver.'),
       tip({ label: 'Style', value: SAVER_STYLES[pref('screensaverLogo')] || 'J-FLIX logo', preview: 'screensaverLogo', run: () => pickFrom('Style', 'screensaverLogo', SAVER_STYLES), adjust: moveSaverStyle }, 'What the screensaver shows.'),
       ...(/^(posters|photos)$/.test(pref('screensaverLogo')) ? [tip(cycleRow('Layout', 'screensaverLayout', SAVER_LAYOUTS), 'One featured picture at a time, or a wall of them.')] : []),
       ...(pref('screensaverLogo') === 'photos' ? [tip({ label: 'Photo library', value: photoLibLabel(), chevron: true, run: pickPhotoLib }, 'Which Plex photo library to show, or all of them.')] : []),
@@ -300,13 +301,13 @@ export function SettingsScreen() {
       ...(pref('screensaverLogo') === 'scenes' ? [{ label: 'Scene', value: SAVER_SCENES[pref('screensaverScene')] || 'Random', preview: 'screensaverScene', run: () => pickFrom('Scene', 'screensaverScene', SAVER_SCENES), adjust: moveSaverScene }] : []),
       ...(pref('screensaverLogo') === 'scenes' && /^(random|fireflies)$/.test(pref('screensaverScene'))
         ? [tip(cycleRow('Night sky', 'nightSky', nightSkies()), 'The stars over the Fireflies meadow, as they are tonight where you are: by the TV\'s time zone, or a part of the world.')] : []),
-      tip({ label: 'Preview', value: 'Any key to exit', run: () => showScreensaver() }, 'See it now.'),
+      tip({ label: 'Preview', value: 'Any key to exit', preview: 'screensaverLogo', run: () => showScreensaver() }, 'See it now.'),
     ] },
     { name: 'Parental Controls', icon: icons.lock, blurb: 'Ask for a code before playing titles with selected content ratings.', single: true, rows: () => parentalRows() },
-    { name: 'Account', icon: icons.person, blurb: 'Server, users, signing out and resetting.', single: true, rows: () => [
+    { name: 'Account', icon: icons.person, blurb: 'Servers, users, signing out and resetting.', single: true, rows: () => [
       // A Home user who isn't the admin sees these but can't change them.
-      tip({ label: 'Server', value: session.server ? session.server.name : '—', chevron: isAdmin(), run: isAdmin() ? switchServer : () => {} },
-        isAdmin() ? 'The Plex server J-FLIX plays from. OK looks again or picks another.' : 'The Plex server J-FLIX plays from.'),
+      tip({ label: 'Servers', value: session.server ? session.server.name : '—', chevron: true, run: () => { level = 'servers'; index = 0; build(); } },
+        'Choose your primary Plex server and enable or disable other servers.'),
       tip({ label: 'Libraries', value: librariesLabel(), chevron: true, run: () => editLibraries() },
         'Choose which libraries from your server appear in J-FLIX, and their order. Includes movies, TV shows, photos, music and more.'),
       // Plex Home: only when the Home has more than one user.
@@ -322,8 +323,11 @@ export function SettingsScreen() {
           toggle: true, run: () => { setPref('allowDelete', !pref('allowDelete')); build(); } },
         '“Delete…” in the item menu of movies and episodes. It deletes their files from the server too.'),
       ] : []),
-      ...sharedRows(),
+      tip(toggleRow('Shared server icon', 'serverDot'),
+        'A small people icon in the shared server\u2019s colour on the posters of its titles, and whose server it is on their pages, so you can tell them from yours.'),
       { heading: 'Reset' },
+      tip({ label: 'Clear cache', value: cacheSummary().label, chevron: true, run: confirmClearCache },
+        cacheSummary().tip),
       tip({ label: 'Reset all settings', value: 'Back to the defaults', chevron: true, run: confirmResetSettings }, 'Everything in Settings as it came. You stay signed in.'),
       tip({ label: 'Reset top bar and Home rows', value: 'For ' + (session.user ? session.user.title : 'this user'), chevron: true, run: confirmResetLayout },
         'The usual top bar and Home rows, nothing hidden. What you pinned stays pinned.'),
@@ -371,7 +375,7 @@ export function SettingsScreen() {
   // A section with just one setting (Starting up, Buttons…) is listed as that
   // setting, changed in place, rather than a level of its own.
   const lone = sec => { const rows = sec.rows.filter(r => !r.heading); return rows.length === 1 && rows.length === sec.rows.length ? rows[0] : null; };
-  const inPlace = it => it && it.adjust && (level === 'rows' || it.lone);
+  const inPlace = it => it && it.adjust && (level === 'rows' || level === 'servers' || it.lone);
 
   function enterCategory(i) {
     catIndex = i;
@@ -395,10 +399,11 @@ export function SettingsScreen() {
     secIndex = Math.max(0, Math.min(secIndex, sections.length - 1));
     if (level === 'cats') items = CATEGORIES.map((c, i) => ({ label: c.name, value: '', chevron: true, run: () => enterCategory(i) }));
     else if (level === 'sections') items = sections.map((sec, i) => lone(sec) ? Object.assign(lone(sec), { lone: true }) : { label: sec.name, value: '', chevron: true, run: () => enterSection(i) });
+    else if (level === 'servers') items = serverRows();
     else items = sections[secIndex] ? sections[secIndex].rows : [];
     const inSection = level === 'rows' && !single();
-    setText(eyebrow, inSection ? cat.name : '');
-    setText(titleEl, level === 'cats' ? 'Settings' : inSection ? sections[secIndex].name : cat.name);
+    setText(eyebrow, level === 'servers' ? cat.name : inSection ? cat.name : '');
+    setText(titleEl, level === 'cats' ? 'Settings' : level === 'servers' ? 'Servers' : inSection ? sections[secIndex].name : cat.name);
     list.innerHTML = '';
     index = Math.max(0, Math.min(index, items.length - 1));
     if (items[index] && items[index].heading) index = nextRow(index, 1);
@@ -407,8 +412,22 @@ export function SettingsScreen() {
     items.forEach(it => {
       if (it.heading) { it.el = h('div', 'setting-head', list); it.el.textContent = it.heading; return; }
       it.el = h('div', 'setting' + (inPlace(it) ? ' setting-adjust' : ''), list);
+      if (it.avatar) {
+        const av = h('span', 'setting-avatar', it.el);
+        it.avatarEl = av;
+        h('span', 'setting-initial', av).textContent = it.avatar.initial;
+        if (it.avatar.thumb) {
+          av._thumb = it.avatar.thumb;
+          const img = h('img', '', av);
+          img.alt = '';
+          img.onerror = () => { img.remove(); av._thumb = ''; };
+          img.src = cachedAvatar(it.avatar.thumb);
+          cacheAvatar(it.avatar.thumb);
+        }
+      }
       h('span', 'setting-label', it.el).textContent = it.label;
       const value = h('span', 'setting-value', it.el);
+      if (it.status) it.dotEl = h('i', 'picker-dot ' + it.status, value);
       if (it.adjust) h('i', 'setting-step', value).innerHTML = icons.chevronLeft;
       h('span', 'setting-text', value).textContent = it.value + (it.action ? '  ·  ' + it.action : '');
       if (it.adjust) h('i', 'setting-step', value).innerHTML = icons.chevronRight;
@@ -746,35 +765,41 @@ export function SettingsScreen() {
     if (pref('parentalEnabled')) {
       if (!(await verifyParental({ title: 'Turn off Parental Controls' }))) return;
       setPref('parentalEnabled', false);
+      setPref('parentalCode', '');
       build();
       return;
     }
     if (!pref('parentalCode')) {
-      if (!(await setNewParentalCode(pref('parentalType')))) return;
+      showMenu({
+        title: 'Choose code type',
+        items: Object.keys(PARENTAL_TYPES).map(k => ({
+          label: PARENTAL_TYPES[k],
+          className: 'menu-plain',
+          run: async () => {
+            if (!(await setNewParentalCode(k))) return;
+            setPref('parentalEnabled', true);
+            build();
+          },
+        })),
+      });
+      return;
     }
     setPref('parentalEnabled', true);
     build();
   }
 
-  async function pickParentalType() {
-    if (pref('parentalEnabled') && !(await verifyParental({ title: 'Change code type' }))) return;
-    const cur = pref('parentalType');
+  async function changeParentalCode() {
+    if (pref('parentalCode') && !(await verifyParental({ title: 'Enter current code' }))) return;
     showMenu({
-      title: 'Code type',
+      title: 'Choose code type',
       items: Object.keys(PARENTAL_TYPES).map(k => ({
         label: PARENTAL_TYPES[k],
-        on: k === cur,
+        className: 'menu-plain',
         run: async () => {
-          if (k === cur) return;
           if (await setNewParentalCode(k)) build();
         },
       })),
     });
-  }
-
-  async function changeParentalCode() {
-    if (pref('parentalCode') && !(await verifyParental({ title: 'Enter current code' }))) return;
-    if (await setNewParentalCode(pref('parentalType'))) build();
   }
 
   async function pickParentalRatings() {
@@ -783,6 +808,7 @@ export function SettingsScreen() {
     const items = PARENTAL_RATINGS.map(r => {
       const it = {
         label: r,
+        className: 'menu-plain',
         on: locked.has(r),
         stay: true,
         run() {
@@ -798,14 +824,13 @@ export function SettingsScreen() {
 
   function parentalRows() {
     const on = pref('parentalEnabled');
+    const toggle = tip({ label: 'Parental controls', value: on ? 'On' : 'Off', toggle: true, run: toggleParental },
+      'Ask for a code before playing titles with any of the locked ratings below.');
+    if (!on) return [toggle];
     const hasCode = !!pref('parentalCode');
-    const type = pref('parentalType');
     return [
-      tip({ label: 'Parental controls', value: on ? 'On' : 'Off', toggle: true, run: toggleParental },
-        'Ask for a code before playing titles with any of the locked ratings below.'),
-      tip({ label: 'Code type', value: PARENTAL_TYPES[type] || PARENTAL_TYPES.pin, chevron: true, run: pickParentalType },
-        'Numerical keypad, remote button sequence, or a text password (up to 8 values).'),
-      tip({ label: hasCode ? 'Change code' : 'Set code', value: hasCode ? 'Set' : 'Not set', chevron: true, run: changeParentalCode },
+      toggle,
+      tip({ label: hasCode ? 'Change code' : 'Set code', value: PARENTAL_TYPES[pref('parentalType')] || PARENTAL_TYPES.pin, chevron: true, run: changeParentalCode },
         'Choose the code required to unlock restricted titles and change these settings.'),
       tip({ label: 'Locked ratings', value: parentalRatingsLabel(), chevron: true, run: pickParentalRatings },
         'Content ratings that require the code before playback starts.'),
@@ -1182,7 +1207,7 @@ export function SettingsScreen() {
     };
     const m = pref('screensaver');
     const text = v => v ? 'After ' + saverTime(v) : 'Off';
-    return { label: 'Screensaver', value: text(m), run: () => pickValue('Screensaver', m, SCREENSAVER_STEPS.map(v => [v, text(v)]), v => setPref('screensaver', v)), adjust: move };
+    return { label: 'Screensaver Timer', value: text(m), run: () => pickValue('Screensaver Timer', m, SCREENSAVER_STEPS.map(v => [v, text(v)]), v => setPref('screensaver', v)), adjust: move };
   }
 
   let photoSectionList = null;
@@ -1331,32 +1356,140 @@ export function SettingsScreen() {
     }
   }
 
-  // Account → Shared with you: servers other people share with this account,
-  // each on or off. On, its titles join Home and search, and a title on both
-  // servers offers its copy there as a version. Asked of plex.tv once per visit.
-  let sharedList = null;
+  // Account → Servers: primary server picker at the top, then every server on
+  // this account (yours and friends') with avatars and live connectivity lights.
+  let serverList = null;
   let sharedAsked = false;
-  function sharedRows() {
+  let serverUsers = cachedKnownUsers();
+  const serverProbes = {};
+
+  function serverAvatar(r) {
+    if (r.owned) {
+      const name = (session.user && session.user.title) || 'You';
+      return { initial: name.charAt(0).toUpperCase(), thumb: (session.user && session.user.thumb) || '' };
+    }
+    const src = (r.sourceTitle || '').toLowerCase();
+    const match = serverUsers.find(u =>
+      u.thumb && (
+        (u.servers && u.servers.indexOf(r.clientIdentifier) !== -1) ||
+        (r.ownerId != null && u.id && String(u.id) === String(r.ownerId)) ||
+        (src && [u.username, u.title, u.friendlyName, u.email].some(v => (v || '').toLowerCase() === src))
+      )
+    );
+    return { initial: (r.sourceTitle || r.name || 'F').charAt(0).toUpperCase(), thumb: match ? match.thumb : '' };
+  }
+
+  function setServerDot(id, status) {
+    serverProbes[id] = status;
+    if (!el.isConnected || level !== 'servers') return;
+    const it = items.find(x => x.serverId === id);
+    if (it) {
+      it.status = status;
+      if (it.dotEl) it.dotEl.className = 'picker-dot ' + status;
+    }
+  }
+
+  function refreshServerAvatars() {
+    if (!el.isConnected || level !== 'servers' || !serverList) return;
+    items.forEach(it => {
+      if (!it.serverId || !it.avatarEl) return;
+      const r = serverList.find(s => s.clientIdentifier === it.serverId);
+      if (!r) return;
+      const av = serverAvatar(r);
+      if (!av.thumb || it.avatarEl._thumb === av.thumb) return;
+      it.avatarEl._thumb = av.thumb;
+      const prev = it.avatarEl.querySelector('img');
+      if (prev) prev.remove();
+      const img = h('img', '', it.avatarEl);
+      img.alt = '';
+      img.onerror = () => { img.remove(); it.avatarEl._thumb = ''; };
+      img.src = cachedAvatar(av.thumb);
+      cacheAvatar(av.thumb);
+    });
+  }
+
+  function serverRows() {
     if (!sharedAsked) {
       sharedAsked = true;
-      listShared().then(list => { sharedList = list; if (el.isConnected) build(); });
+      const tok = homeToken();
+      if (tok) knownUsers(tok).then(users => {
+        if (users && users.length) { serverUsers = users; refreshServerAvatars(); }
+      }, () => {});
+      Promise.all([
+        getServers(session.token).catch(() => []),
+        listShared().catch(() => []),
+      ]).then(([all, shared]) => {
+        const seen = new Set(all.map(r => r.clientIdentifier));
+        const merged = all.concat(shared.filter(r => !seen.has(r.clientIdentifier)));
+        const primId = session.server && session.server.id;
+        merged.sort((a, b) => {
+          const pa = a.clientIdentifier === primId ? 0 : a.owned ? 1 : 2;
+          const pb = b.clientIdentifier === primId ? 0 : b.owned ? 1 : 2;
+          return pa - pb;
+        });
+        serverList = merged;
+        merged.forEach(r => {
+          const id = r.clientIdentifier;
+          if (!serverProbes[id]) serverProbes[id] = 'checking';
+          probeServer(r).then(res => setServerDot(id, res.status), () => setServerDot(id, 'offline'));
+        });
+        if (el.isConnected && level === 'servers') build();
+      });
     }
-    if (sharedList && !sharedList.length) return [];
-    const rows = [{ heading: 'Shared with you' }];
-    if (!sharedList) return rows.concat([{ label: 'Servers shared with you', value: 'Looking…', run: () => {} }]);
-    return rows.concat(sharedList.map(r => {
+    const rows = [
+      tip({ label: 'Primary server', value: session.server ? session.server.name : '—', chevron: isAdmin(), run: isAdmin() ? switchServer : () => {} },
+        isAdmin() ? 'The main Plex server J-FLIX uses. OK picks another.' : 'The main Plex server J-FLIX uses.'),
+      tip(cycleRow('Other servers\u2019 libraries', 'sharedLibsInBar', { dropdown: 'In library menus', more: 'In More only' }),
+        'Show other servers\u2019 libraries in the Movies and TV dropdowns, or only under More.'),
+      tip({ label: 'Other servers\u2019 media on Home', value: pref('sharedOnHome') ? 'Enabled' : 'Disabled', toggle: true,
+        run: () => { setPref('sharedOnHome', !pref('sharedOnHome')); build(); } },
+        'Show other servers\u2019 Continue Watching and New from friends rows on Home.'),
+    ];
+    if (!serverList) return rows.concat([{ label: 'Server list', value: 'Looking…', run: () => {} }]);
+    if (!serverList.length) return rows;
+    return rows.concat([{ heading: 'Server list' }], serverList.map(r => {
       const id = r.clientIdentifier;
+      const isPrimary = session.server && id === session.server.id;
       const owner = r.sourceTitle || '';
+      const status = serverProbes[id] || 'checking';
+      const avatar = serverAvatar(r);
+      if (isPrimary) {
+        return tip({
+          serverId: id,
+          label: r.name + (owner ? ' · ' + owner : r.owned ? ' · You' : ''),
+          value: 'Primary',
+          avatar,
+          status,
+          chevron: isAdmin(),
+          run: isAdmin() ? switchServer : () => {},
+        }, isAdmin() ? 'Your current primary server. OK picks another.' : 'Your current primary server.');
+      }
       const reached = session.shared.some(sv => sv.id === id);
-      const value = !sharedOn(id) ? 'Off' : reached ? 'On' : 'On · not reached';
-      return tip({ label: r.name + (owner ? ' · ' + owner : ''), value, toggle: true, run: () => {
-        setSharedOn(id, !sharedOn(id));
-        build();
-        connectShared().then(() => { if (el.isConnected) build(); });
-      } }, 'Show ' + (owner ? owner + '\u2019s' : 'this') + ' server beside yours: its titles on Home and in search, '
-        + 'and its copy of a title as a version on that title\u2019s page. Off at first.');
-    }), [tip(toggleRow('Shared server icon', 'serverDot'),
-      'A small people icon in the shared server\u2019s colour on the posters of its titles, and whose server it is on their pages, so you can tell them from yours.')]);
+      const value = !sharedOn(id) ? 'Disabled' : reached ? 'Enabled' : 'Enabled · unreachable';
+      return tip({
+        serverId: id,
+        label: r.name + (owner ? ' · ' + owner : r.owned ? ' · You' : ''),
+        value,
+        avatar,
+        status,
+        toggle: true,
+        run: () => {
+          setSharedOn(id, !sharedOn(id));
+          const it = items.find(x => x.serverId === id);
+          const updateVal = () => {
+            if (!el.isConnected || level !== 'servers' || !it) return;
+            const on = sharedOn(id);
+            const ok = session.shared.some(sv => sv.id === id);
+            it.value = !on ? 'Disabled' : ok ? 'Enabled' : 'Enabled · unreachable';
+            const txt = it.el && it.el.querySelector('.setting-text');
+            if (txt) txt.textContent = it.value;
+          };
+          updateVal();
+          connectShared().then(updateVal);
+        },
+      }, 'Use ' + (owner ? owner + '\u2019s' : 'this') + ' server beside your primary server in Search, Explore, More, '
+        + 'and as extra versions on title pages.');
+    }));
   }
 
   function toggleRow(label, key) {
@@ -1475,6 +1608,50 @@ export function SettingsScreen() {
     }
   }
 
+  // Cached data on this TV: awards, Home and library rows, avatars, recaps,
+  // intro marks and translations. Everything rebuilds automatically.
+  const CACHE_GROUPS = [
+    { name: 'Awards and ratings', keys: () => ['awardsCache', 'criticCache'] },
+    { name: 'Home and library rows', keys: () => ['homeCache', 'homeSharedSections', 'airingRows', 'smartRows'].concat(store.keys('libRows:'), store.keys('hasPlaylists:'), store.keys('collectionSections:')) },
+    { name: 'Avatars and users', keys: () => ['avatars', 'knownUsers', 'homeUsers'] },
+    { name: 'Recaps, intros and diary', keys: () => ['diaryCatalogue'].concat(store.keys('recap:'), store.keys('introdb:'), store.keys('latin:')) },
+  ];
+  function fmtBytes(b) {
+    if (!b) return 'Empty';
+    if (b < 1024) return b + ' B';
+    if (b < 1024 * 1024) return (b / 1024).toFixed(b < 10240 ? 1 : 0) + ' KB';
+    return (b / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+  function cacheSummary() {
+    let total = 0;
+    const parts = [];
+    for (const g of CACHE_GROUPS) {
+      let bytes = 0;
+      for (const k of g.keys()) bytes += store.size(k);
+      total += bytes;
+      if (bytes) parts.push(g.name + ' (' + fmtBytes(bytes) + ')');
+    }
+    return {
+      total,
+      label: fmtBytes(total),
+      tip: parts.length
+        ? 'Stored on this TV: ' + parts.join(', ') + '. Rebuilds automatically when cleared.'
+        : 'Nothing cached yet. Awards, Home and library rows, avatars, recaps and intro marks are stored here.',
+    };
+  }
+  function confirmClearCache() {
+    const info = cacheSummary();
+    showMenu({ title: 'Clear cache?', subtitle: info.tip,
+      start: 0, items: [
+        { icon: icons.restart, label: 'Keep cache', run: () => {} },
+        { icon: icons.close, label: 'Clear cache (' + info.label + ')', run: () => {
+          clearAwardsCache();
+          for (const g of CACHE_GROUPS) for (const k of g.keys()) store.set(k, undefined);
+          build();
+        } },
+      ] });
+  }
+
   // Settings back to their defaults: every pref plus the theme, accent, clock,
   // subtitle look and developer overlays. Kept: sign-in and users, shelves,
   // playlists and collections, recent searches, per-file subtitle sync, each
@@ -1591,9 +1768,10 @@ export function SettingsScreen() {
         case 'enter': if (it) it.run(); return true;
         case 'left': case 'right':
           if (inPlace(it)) it.adjust(action === 'left' ? -1 : 1);
-          else if (level === 'rows' && it && it.chevron) it.run();
+          else if ((level === 'rows' || level === 'servers') && it && it.chevron) it.run();
           return true;
         case 'back':
+          if (level === 'servers') { level = 'rows'; index = 0; build(); return true; }
           if (level === 'rows' && !single()) { level = 'sections'; index = secIndex; build(); return true; }
           if (level !== 'cats') { level = 'cats'; index = catIndex; build(); return true; }
           return false;

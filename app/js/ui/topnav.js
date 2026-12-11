@@ -59,6 +59,7 @@ export function TopNav(parent, { current = 'home' } = {}) {
   let builtShelves = -1;
   let builtLibsMode = '';
   let builtShelvesMode = '';
+  let builtSharedLibsMode = '';
   let fitted = false;
   let alive = true;
 
@@ -74,7 +75,7 @@ export function TopNav(parent, { current = 'home' } = {}) {
     const me = (session.user && session.user.uuid) || '';
     collectionSections = store.get('collectionSections:' + me, []);
     const hasPlaylists = !!store.get('hasPlaylists:' + me);
-    const extra = session.shared.length ? shared : [];
+    const extra = session.shared.length && pref('sharedLibsInBar') !== 'more' ? shared : [];
     const firstOfKind = {};
     const entries = list.map(s => {
       const also = firstOfKind[s.type] ? [] : extra.filter(x => x.type === s.type);
@@ -114,11 +115,18 @@ export function TopNav(parent, { current = 'home' } = {}) {
         arranged = next;
       }
     }
+    // Always offer a More menu when other servers are connected, so their
+    // libraries can be browsed from the bottom of More.
+    if (session.shared.length && !arranged.some(n => n.id === 'moreLibs')) {
+      const lastLib = arranged.map(n => n.id === 'section').lastIndexOf(true);
+      arranged.splice(lastLib >= 0 ? lastLib + 1 : 0, 0, { label: 'More', id: 'moreLibs', libs: [] });
+    }
     items = [{ label: 'Home', id: 'home' }].concat(arranged);
     builtTopBar = topBarVersion();
     builtShelves = shelvesVersion();
     builtLibsMode = libsMode;
     builtShelvesMode = pref('shelvesInBar');
+    builtSharedLibsMode = pref('sharedLibsInBar');
     if (index < 0 || (!focused && current !== 'home')) {
       const cur = items.findIndex(isCurrent);
       if (cur >= 0) index = cur;
@@ -198,7 +206,8 @@ export function TopNav(parent, { current = 'home' } = {}) {
     toggleClass(el, 'no-brand', !pref('homeLogo'));
     const barChanged = builtTopBar !== topBarVersion();
     if (!fitted || builtShelves !== shelvesVersion() || barChanged
-      || builtLibsMode !== pref('libsInBar') || builtShelvesMode !== pref('shelvesInBar')) {
+      || builtLibsMode !== pref('libsInBar') || builtShelvesMode !== pref('shelvesInBar')
+      || builtSharedLibsMode !== pref('sharedLibsInBar')) {
       refit();
       if (barChanged && session.server) {
         session.server.sections().then(list => { if (alive) build(list, shared); }, () => {});
@@ -244,12 +253,25 @@ export function TopNav(parent, { current = 'home' } = {}) {
       })) });
     }
     else if (n.id === 'moreLibs') {
-      showMenu({ title: n.label, anchor: n.el, oneLine: true, items: n.libs.map(x => ({
-        icon: x.section.type === 'show' ? icons.tv : x.section.type === 'artist' ? icons.music : x.section.type === 'photo' ? icons.picture : icons.film,
+      const libIcon = type => type === 'show' ? icons.tv : type === 'artist' ? icons.music : type === 'photo' ? icons.picture : icons.film;
+      const menuItems = n.libs.map(x => ({
+        icon: libIcon(x.section.type),
         end: isShared(x.section) ? serverDot(serverOf(x.section)) : undefined,
         label: x.label,
         run: () => (x.also && x.also.length ? libraryMenu(x) : from(() => openLibrary(x.section))),
-      })) });
+      }));
+      if (session.shared.length) {
+        if (menuItems.length) menuItems.push(null);
+        session.shared.forEach(srv => {
+          const title = srv.name + (srv.owner && srv.owner !== srv.name ? ' · ' + srv.owner : '');
+          menuItems.push({
+            end: serverDot(srv),
+            label: title,
+            run: () => serverLibrariesMenu(srv, n.el, libIcon),
+          });
+        });
+      }
+      showMenu({ title: n.label, anchor: n.el, oneLine: true, items: menuItems });
     }
     else if (n.id === 'playlists') from(() => openPlaylists());
     else if (n.id === 'collections') from(() => openAllCollections(collectionSections));
@@ -260,6 +282,21 @@ export function TopNav(parent, { current = 'home' } = {}) {
     else if (n.id === 'search') from(() => openSearch());
     else if (n.id === 'settings') from(() => openSettings());
     else if (n.id === 'home') from(() => {});
+  }
+
+  // One connected secondary server's libraries, opened from the bottom of More.
+  async function serverLibrariesMenu(srv, anchor, libIcon) {
+    let libs = shared.filter(s => serverOf(s) === srv);
+    if (!libs.length) libs = await srv.sections().catch(() => []);
+    if (!alive) return;
+    showMenu({
+      title: srv.name,
+      anchor,
+      oneLine: true,
+      items: libs.length
+        ? libs.map(s => ({ icon: libIcon(s.type), label: s.title, run: () => from(() => openLibrary(s)) }))
+        : [{ label: 'No libraries found', run: () => {} }],
+    });
   }
 
   // Movies ▾: every movie library at once, or one of them (yours, then the

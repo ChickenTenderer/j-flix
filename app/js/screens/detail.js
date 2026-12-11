@@ -123,7 +123,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   // Hide spoilers with titles: "Episode 3" until Reveal shows the summary (and the title).
-  const subText = () => item.type === 'episode' ? episodeLabel(item) + '   ' + (revealed ? item.title : episodeTitle(item)) + (item.missing ? '   ·   Not in your library' : '') : (item.tagline || '');
+  const subText = () => item.type === 'episode' ? episodeLabel(item) + '   ' + episodeTitle(item, { ignoreSpoiler: revealed }) + (item.missing ? '   ·   Not in your library' : '') : (item.tagline || '');
 
   function renderHeader() {
     const server = srv;
@@ -582,7 +582,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   function openMore() {
-    setText(moreTitle, item.type === 'episode' ? item.grandparentTitle + '  ·  ' + episodeLabel(item) + '  ' + (revealed ? item.title : episodeTitle(item)) : item.title);
+    setText(moreTitle, item.type === 'episode' ? item.grandparentTitle + '  ·  ' + episodeLabel(item) + '  ' + episodeTitle(item, { ignoreSpoiler: revealed }) : item.title);
     setText(moreText, item.summary || '');
     moreText.scrollTop = 0;
     more.classList.remove('hidden');
@@ -764,8 +764,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (alive && (gaps.length || fixed) && item.type === 'episode') showSiblings(merged(fixed || kids, gaps));
   }
 
+  let seasonInfoAsked = null;
   function loadSeasonInfo(key) {
-    if (!key) return;
+    if (!key || seasonInfoAsked === key) return;
+    seasonInfoAsked = key;
     srv.metadata(key).then(s => {
       if (!alive || !s || item.type !== 'episode') return;
       seasonInfo = s;
@@ -827,6 +829,11 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
           item = pick;
           preloadedKids = kids;
           if (!s.summary && !s.missing && s.ratingKey) loadSeasonInfo(s.ratingKey);
+        } else {
+          renderHeader();
+          setText(summary, 'No episodes found.');
+          renderButtons();
+          return;
         }
       }
       if (item.missing) {
@@ -905,9 +912,11 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     }
   }
 
-  if (item.title) renderHeader();
-  renderButtons();
-  renderActivity();
+  if (item.type !== 'season') {
+    if (item.title) renderHeader();
+    renderButtons();
+    renderActivity();
+  }
   load();
 
   // Changed on the server (new artwork, a fixed match, edited details): the

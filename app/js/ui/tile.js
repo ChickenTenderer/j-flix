@@ -32,12 +32,13 @@ export function createTile(kind, { caption = false, size = KINDS[kind] } = {}) {
   const img = h('img', 'tile-img', frame);
   const ph = h('div', 'tile-ph', frame);
   img.alt = '';
-  const badge = h('div', 'tile-badge', frame);
+  const badges = h('div', 'tile-badges', frame);
+  const badge = h('div', 'tile-badge', badges);
   const ep = h('div', 'tile-ep', frame);
   ep.style.display = 'none';
   const bar = h('div', 'tile-bar', frame);
   const fill = h('i', '', bar);
-  if (kind === 'review') return reviewTile(el, frame, img, ph, badge, ep, bar, fill, size);
+  if (kind === 'review') return reviewTile(el, frame, img, ph, badges, ep, bar, fill, size);
   let cap = null;
   let sub = null;
   let text = null;
@@ -54,7 +55,7 @@ export function createTile(kind, { caption = false, size = KINDS[kind] } = {}) {
     sub = h('div', 'tile-sub', el);
     sub.style.width = size.w + 'px';
   }
-  return { el, frame, img, ph, badge, ep, bar, fill, cap, sub, text, kind, size, pic, item: null, gen: -1 };
+  return { el, frame, img, ph, badges, badge, ep, bar, fill, cap, sub, text, kind, size, pic, item: null, gen: -1 };
 }
 
 function artFor(item, kind) {
@@ -116,10 +117,13 @@ export function spoiler(item) {
 export const spoilerPicture = item => !!item && spoiler(item) && pref('spoilerPictures');
 
 // ...and its title "Episode 3" too (Hide spoilers: Summaries, pictures and titles).
+// Also replace placeholder "TBA" titles with "Episode X".
+const isTba = t => /^tba$/i.test(String(t || '').trim());
 export const spoilerTitle = item => spoilerPicture(item) && pref('spoilerTitles');
-export function episodeTitle(item) {
+export function episodeTitle(item, { ignoreSpoiler = false } = {}) {
   if (!item) return '';
-  return spoilerTitle(item) ? 'Episode ' + (item.index || '') : item.title || '';
+  if ((!ignoreSpoiler && spoilerTitle(item)) || isTba(item.title)) return 'Episode ' + (item.index || '');
+  return item.title || '';
 }
 
 // The server blurs it (no filter on the TV's GPU), about as strongly at any size.
@@ -176,7 +180,7 @@ function mosaic(tile, item, server) {
     tile.mosaic = h('div', 'tile-mosaic', tile.frame);
     tile.mosaicImgs = [0, 1, 2, 3].map(() => { const i = h('img', '', tile.mosaic); i.alt = ''; return i; });
     h('div', 'tile-folder', tile.mosaic).innerHTML = collectionIcon;
-    tile.frame.insertBefore(tile.mosaic, tile.badge);
+    tile.frame.insertBefore(tile.mosaic, tile.badges);
   }
   tile.mosaic.style.display = '';
   const w = Math.round(tile.pic.w / 2), hh = Math.round(tile.pic.h / 2);
@@ -252,7 +256,6 @@ function applyBadge(tile, badge) {
   }
   toggleClass(tile.badge, 'done', badge === '✓' || badge === '…' || badge === 'wl');
   toggleClass(tile.badge, 'wl', badge === 'wl');
-  if (tile.inLib) toggleClass(tile.inLib, 'beside', !!badge);
 }
 
 export function fillTile(tile, item) {
@@ -320,26 +323,22 @@ export function fillTile(tile, item) {
 
   // Explore titles that are already in your library.
   if (item.inLibrary && !tile.inLib) {
-    tile.inLib = h('div', 'tile-inlib', tile.frame);
+    tile.inLib = h('div', 'tile-inlib', tile.badges);
     tile.inLib.innerHTML = stackIcon;
+    tile.badges.insertBefore(tile.inLib, tile.badge);
   }
-  if (tile.inLib) {
-    show(tile.inLib, !!item.inLibrary);
-    toggleClass(tile.inLib, 'beside', !!badge);
-  }
+  if (tile.inLib) show(tile.inLib, !!item.inLibrary);
 
-  // From a server someone shared with you: its people icon in its colour,
-  // bottom left (above a progress bar), on a dark disc.
-  const colour = pref('serverDot') && !item.missing && item.type !== 'person' && isShared(item) ? serverColour(serverOf(item)) : '';
-  if (colour && !tile.owner) {
-    tile.owner = h('i', 'tile-owner', tile.frame);
+  // From a server someone shared with you (or an Explore title found on one):
+  // white people icon, top right (beside any badge), on a dark disc.
+  const sharedSrv = isShared(item) ? serverOf(item) : (item.sharedServer || null);
+  const showOwner = !!(pref('serverDot') && !item.missing && item.type !== 'person' && sharedSrv);
+  if (showOwner && !tile.owner) {
+    tile.owner = h('i', 'tile-owner', tile.badges);
     tile.owner.innerHTML = PEOPLE;
+    tile.badges.insertBefore(tile.owner, tile.badges.firstChild);
   }
-  if (tile.owner) {
-    show(tile.owner, !!colour);
-    if (colour) tile.owner.style.color = colour;
-    toggleClass(tile.owner, 'over-bar', p > 0.01);
-  }
+  if (tile.owner) show(tile.owner, showOwner);
 
   // "S1 · E2" on episode pictures (tiles with captions already say it there).
   // Home's airing rows: when it airs or aired, and a premiere or finale.

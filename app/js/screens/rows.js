@@ -3,7 +3,7 @@ import { h, setText, setTransform, fitText, toggleClass } from '../util/dom.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { showLogo } from '../ui/logo.js';
 import { renderRatings } from '../ui/ratings.js';
-import { spoiler, spoilerTitle } from '../ui/tile.js';
+import { spoiler, spoilerTitle, episodeTitle } from '../ui/tile.js';
 import { blurSummary } from '../ui/spoilertext.js';
 import { metaLine } from '../util/format.js';
 import { isFast } from '../input.js';
@@ -56,7 +56,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     const logoPath = clearLogo(item);
     showLogo(heroLogo, heroTitle, logoPath ? server.image(logoPath, 640, 200, { format: 'png' }) : '',
       item.type === 'episode' ? item.grandparentTitle : item.title, () => fitText(heroTitle, 64, 40));
-    const which = item.type === 'episode' && !spoilerTitle(item) ? item.title || '' : '';
+    const which = item.type === 'episode' && !spoilerTitle(item) ? episodeTitle(item) : '';
     const rest = metaLine(item, { score: false });
     setText(heroMeta, which && rest ? which + '  ·  ' + rest : which || rest);
     renderRatings(heroRatings, item);

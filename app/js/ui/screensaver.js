@@ -59,6 +59,7 @@ let ignoreKeysUntil = 0; // a preview ignores the key press that started it
 let lastActivity = Date.now();
 let running = false;
 let colour = 0;
+let prevColour = -1;
 let stopPipes = null;
 
 function build() {
@@ -71,8 +72,7 @@ function build() {
   moverY.addEventListener('animationiteration', bounce);
   keyframes = h('style', '', document.head);
   logo_ = h('div', 'saver-jflix', logo);
-  letters = h('div', 'saver-letters', logo_);
-  letters.textContent = 'J-FLIX';
+  letters = h('div', 'saver-jflix-img', logo_);
   dvd = h('div', 'saver-dvd', logo);
 }
 
@@ -87,11 +87,14 @@ function setKind(k) {
 }
 
 function bounce() {
-  let c = Math.floor(Math.random() * (COLOURS.length - 1));
-  if (c >= colour) c++; // never the same colour twice
-  colour = c;
+  const choices = [];
+  for (let i = 0; i < COLOURS.length; i++) {
+    if (i !== colour && i !== prevColour) choices.push(i);
+  }
+  prevColour = colour;
+  colour = choices[Math.floor(Math.random() * choices.length)];
   if (kind === 'dvd') dvd.firstChild.style.backgroundColor = COLOURS[colour];
-  else letters.style.color = COLOURS[colour];
+  else letters.style.backgroundColor = COLOURS[colour];
 }
 
 // The bounce is two CSS animations, left/right and up/down, each running

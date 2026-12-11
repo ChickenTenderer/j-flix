@@ -74,6 +74,8 @@ export function signOut() {
   store.set('server', undefined);
   forgetRows();
   store.set('homeToken', undefined);
+  store.set('knownUsers', undefined);
+  store.set('avatars', undefined);
 }
 
 // Rows kept to show at once (Home's and each library's): never another user's.

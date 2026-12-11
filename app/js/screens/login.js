@@ -2,8 +2,9 @@
 // then pick a server.
 import qrcode from '../vendor/qrcode.js';
 import { h, setText } from '../util/dom.js';
-import { createPin, checkPin, authAppUrl, getUser, getServers, connect } from '../plex/auth.js';
+import { createPin, checkPin, authAppUrl, getUser, getServers, connect, probeServer, knownUsers, cachedKnownUsers, cachedAvatar, cacheAvatar } from '../plex/auth.js';
 import { signIn, useServer, session } from '../session.js';
+import { homeToken } from '../homeUsers.js';
 import * as router from '../router.js';
 import { error, log } from '../util/log.js';
 import { useAmbience } from '../ui/backdrop.js';
@@ -114,17 +115,89 @@ export function LoginScreen({ onDone }) {
 export function ServerPicker({ servers, onDone }) {
   const el = h('div', 'screen picker');
   const ambience = useAmbience();
-  h('h1', 'picker-title', el).textContent = 'Choose a server';
+  h('h1', 'picker-title', el).textContent = 'Choose a primary server';
   const list = h('div', 'picker-list', el);
   const status = h('div', 'login-status', el);
-  const buttons = servers.map(s => {
-    const b = h('div', 'btn btn-wide', list);
-    h('span', '', b).textContent = s.name;
-    h('small', '', b).textContent = s.owned ? 'Your server' : 'Shared by ' + (s.sourceTitle || 'a friend');
-    return b;
+
+  let alive = true;
+  let connecting = false;
+  const probed = new Map();
+
+  const STATE_LABEL = { direct: 'Direct', relay: 'Via relay', offline: 'Unreachable' };
+
+  function setAvatar(box, url) {
+    if (!url || box._thumb === url) return;
+    box._thumb = url;
+    const prev = box.querySelector('img');
+    if (prev) prev.remove();
+    const img = h('img', '', box);
+    img.alt = '';
+    img.onerror = () => { img.remove(); box._thumb = ''; };
+    img.src = cachedAvatar(url);
+    cacheAvatar(url);
+  }
+
+  const rows = servers.map(s => {
+    const b = h('div', 'btn btn-wide picker-row', list);
+    const avatar = h('div', 'picker-avatar', b);
+    const ownerName = s.owned ? (session.user && session.user.title) || 'You' : (s.sourceTitle || 'Friend');
+    h('span', 'picker-initial', avatar).textContent = ownerName.charAt(0).toUpperCase();
+    if (s.owned && session.user && session.user.thumb) setAvatar(avatar, session.user.thumb);
+
+    const info = h('div', 'picker-info', b);
+    h('span', '', info).textContent = s.name;
+    h('small', '', info).textContent = s.owned ? 'Your server' : 'Shared by ' + (s.sourceTitle || 'a friend');
+
+    const state = h('div', 'picker-state', b);
+    const dot = h('i', 'picker-dot checking', state);
+    const label = h('small', '', state);
+    label.textContent = 'Checking…';
+
+    return { b, s, avatar, dot, label };
   });
+
+  // Match shared servers to their owner's plex.tv account for avatars:
+  // show cached pictures immediately, then refresh only if anything changed.
+  function applyAvatars(users) {
+    if (!users.length) return;
+    rows.forEach(({ s, avatar }) => {
+      if (s.owned) return;
+      const src = (s.sourceTitle || '').toLowerCase();
+      const match = users.find(u =>
+        u.thumb && (
+          (u.servers && u.servers.indexOf(s.clientIdentifier) !== -1) ||
+          (s.ownerId != null && u.id && String(u.id) === String(s.ownerId)) ||
+          (src && [u.username, u.title, u.friendlyName, u.email].some(v => (v || '').toLowerCase() === src))
+        )
+      );
+      if (match) setAvatar(avatar, match.thumb);
+    });
+  }
+  const tok = homeToken();
+  if (tok && servers.some(s => !s.owned)) {
+    applyAvatars(cachedKnownUsers());
+    knownUsers(tok).then(users => { if (alive) applyAvatars(users); }, () => {});
+  }
+
+  // Probe every server in parallel so the user sees direct / relay / offline.
+  rows.forEach(({ b, s, dot, label }) => {
+    probeServer(s).then(res => {
+      if (!alive) return;
+      probed.set(s, res);
+      dot.className = 'picker-dot ' + res.status;
+      b.classList.toggle('disabled', res.status === 'offline');
+      setText(label, STATE_LABEL[res.status] || '');
+    }, () => {
+      if (!alive) return;
+      probed.set(s, { status: 'offline', uri: null, ms: 0 });
+      dot.className = 'picker-dot offline';
+      b.classList.add('disabled');
+      setText(label, STATE_LABEL.offline);
+    });
+  });
+
   let index = 0;
-  const render = () => buttons.forEach((b, i) => b.classList.toggle('focus', i === index));
+  const render = () => rows.forEach((r, i) => r.b.classList.toggle('focus', i === index));
   render();
 
   return {
@@ -138,12 +211,36 @@ export function ServerPicker({ servers, onDone }) {
         return true;
       }
       if (action === 'enter') {
+        if (connecting) return true;
         const s = servers[index];
+        const hit = probed.get(s);
+        if (hit && hit.status === 'offline') {
+          setText(status, s.name + ' is unreachable.');
+          return true;
+        }
+        if (hit && hit.uri) {
+          useServer(s, hit.uri);
+          onDone();
+          return true;
+        }
+        connecting = true;
         setText(status, 'Connecting to ' + s.name + '…');
-        connect(s).then(uri => { useServer(s, uri); onDone(); }, e => setText(status, e.message));
+        connect(s).then(uri => {
+          connecting = false;
+          if (!alive) return;
+          useServer(s, uri);
+          onDone();
+        }, e => {
+          connecting = false;
+          if (!alive) return;
+          setText(status, e.message);
+        });
         return true;
       }
       return false;
+    },
+    destroy() {
+      alive = false;
     },
   };
 }

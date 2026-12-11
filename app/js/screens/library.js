@@ -24,6 +24,7 @@ import { metaLine, duration, clock } from '../util/format.js';
 import * as store from '../util/store.js';
 import { pref, prefsVersion, SPACING, hidesWatched, isWatched } from '../util/prefs.js';
 import { onLibraryChange, onTitleChange } from '../plex/events.js';
+import { cachedAwards, loadAwards, cachedCriticRating, loadCriticRating } from '../plex/discover.js';
 
 const PAGE = 140;
 // Server filters offered under Filter, in this order (unwatched has its own button;
@@ -55,6 +56,30 @@ function fmtBytes(n) {
 
 // The value a library is sorted by, shown under each poster whenever the sort
 // isn't A–Z (or Random). Returns null to keep the tile's usual subtitle.
+// The icon for a sort: the field it sorts by. Awards is an Oscar for films, an Emmy for shows.
+const SORT_ICONS = {
+  titleSort: icons.textSize,
+  originallyAvailableAt: icons.calendar,
+  year: icons.calendar,
+  rating: icons.star,
+  audienceRating: icons.people,
+  userRating: icons.star,
+  duration: icons.clockIcon,
+  addedAt: icons.plusCircle,
+  updatedAt: icons.restart,
+  lastViewedAt: icons.clockIcon,
+  viewCount: icons.play,
+  mediaHeight: icons.tv,
+  mediaSize: icons.film,
+  mediaBitrate: icons.film,
+  random: icons.shuffle,
+};
+function sortIcon(key, movieLibrary) {
+  const base = String(key || '').split(':')[0];
+  if (base === 'awards') return movieLibrary ? icons.statuetteMono : icons.emmyMono;
+  return SORT_ICONS[base] || icons.sort;
+}
+
 function sortMetric(item, sortKey) {
   const key = String(sortKey || '').split(':')[0];
   if (!key || key === 'titleSort' || key === 'random') return null;
@@ -72,7 +97,7 @@ function sortMetric(item, sortKey) {
     case 'addedAt': return item.addedAt ? fmtDate(new Date(item.addedAt * 1000)) : '';
     case 'updatedAt': return item.updatedAt ? fmtDate(new Date(item.updatedAt * 1000)) : '';
     case 'audienceRating': return item.audienceRating != null ? Number(item.audienceRating).toFixed(1) : '';
-    case 'rating': return item.rating != null ? Number(item.rating).toFixed(1) : '';
+    case 'rating': return item.rating != null ? (/rottentomatoes/i.test(item.ratingImage || '') ? Math.round(Number(item.rating) * 10) + '%' : Number(item.rating).toFixed(1)) : (item.sub || '');
     case 'userRating': return item.userRating != null ? (item.userRating / 2).toFixed(1).replace(/\.0$/, '') + ' ★' : 'Unrated';
     case 'viewCount': return item.viewCount ? item.viewCount + (item.viewCount === 1 ? ' play' : ' plays') : '0 plays';
     case 'unwatchedLeafCount': return item.leafCount != null ? Math.max(0, item.leafCount - (item.viewedLeafCount || 0)) + ' unwatched' : '';
@@ -310,6 +335,120 @@ export function LibraryScreen(section, { collection = null, collections = false,
       });
     }
     if (collections) return server.collections(section.key, start, size).then(r => Object.assign(r, { items: r.items.map(c => Object.assign({ librarySectionID: section.key }, c)) }));
+    if (sort === 'awards' || sort === 'awards:desc') {
+      if (start > 0) return Promise.resolve({ total: items.length, items: [] });
+      const gen = generation;
+      const desc = sort === 'awards:desc';
+      return server.items(section.key, 0, 2000, { sort: 'titleSort', type: type(), unwatched, query: filterQuery(), summary: listView() }).then(r => {
+        if (gen !== generation) return { total: 0, items: [] };
+        const list = r.items || [];
+        const scores = new Map();
+        const labels = new Map();
+        const scoreOf = a => (a ? (a.wins || 0) * 1000 + (a.nominations || 0) : 0);
+        const labelOf = a => (!a ? '' : a.wins ? a.wins + (a.wins === 1 ? ' win' : ' wins') : a.nominations + ' nom.');
+        const missing = [];
+        list.forEach(it => {
+          const cached = cachedAwards(it);
+          if (cached !== undefined) {
+            scores.set(it, scoreOf(cached));
+            labels.set(it, labelOf(cached));
+          } else {
+            scores.set(it, 0);
+            labels.set(it, '');
+            missing.push(it);
+          }
+        });
+        const sortList = () => {
+          list.sort((a, b) => {
+            const sa = scores.get(a) || 0, sb = scores.get(b) || 0;
+            if (sa !== sb) return desc ? sb - sa : sa - sb;
+            return (a.title || '').localeCompare(b.title || '');
+          });
+          return list.map(it => { const s = labels.get(it); return s ? Object.assign({}, it, { sub: s }) : it; });
+        };
+        const initial = sortList();
+        if (missing.length) {
+          let done = 0, idx = 0;
+          const total = list.length;
+          const apply = () => {
+            if (gen !== generation) return;
+            const sorted = sortList();
+            sorted.forEach((it, i) => { items[i] = it; });
+            grid.refresh();
+            setText(count, done < missing.length ? 'Checking awards… ' + (total - missing.length + done) + ' / ' + total : countText(total));
+          };
+          const worker = async () => {
+            while (idx < missing.length && gen === generation) {
+              const it = missing[idx++];
+              const a = await loadAwards(it).catch(() => null);
+              scores.set(it, scoreOf(a));
+              labels.set(it, labelOf(a));
+              done++;
+              if (done % 24 === 0 || done === missing.length) apply();
+            }
+          };
+          setText(count, 'Checking awards… ' + (total - missing.length) + ' / ' + total);
+          Promise.all(Array.from({ length: Math.min(10, missing.length) }, worker));
+        }
+        return { total: initial.length, items: initial };
+      });
+    }
+    if (!music && String(sort || '').split(':')[0] === 'rating') {
+      if (start > 0) return Promise.resolve({ total: items.length, items: [] });
+      const gen = generation;
+      const desc = /:desc\b/.test(sort);
+      return server.items(section.key, 0, 2000, { sort: 'titleSort', type: type(), unwatched, query: filterQuery(), summary: listView() }).then(r => {
+        if (gen !== generation) return { total: 0, items: [] };
+        const list = r.items || [];
+        const scores = new Map();
+        const missing = [];
+        list.forEach(it => {
+          if (it.rating > 0) {
+            scores.set(it, Number(it.rating));
+          } else {
+            const cached = cachedCriticRating(it);
+            if (cached !== undefined) scores.set(it, cached || 0);
+            else { scores.set(it, 0); missing.push(it); }
+          }
+        });
+        const sortList = () => {
+          list.sort((a, b) => {
+            const sa = scores.get(a) || 0, sb = scores.get(b) || 0;
+            if ((sa > 0) !== (sb > 0)) return sa > 0 ? -1 : 1; // unrated always last
+            if (sa !== sb) return desc ? sb - sa : sa - sb;
+            return (a.title || '').localeCompare(b.title || '');
+          });
+          return list.map(it => {
+            const s = scores.get(it) || 0;
+            return s > 0 ? Object.assign({}, it, { sub: Math.round(s * 10) + '%' }) : it;
+          });
+        };
+        const initial = sortList();
+        if (missing.length) {
+          let done = 0, idx = 0;
+          const total = list.length;
+          const apply = () => {
+            if (gen !== generation) return;
+            const sorted = sortList();
+            sorted.forEach((it, i) => { items[i] = it; });
+            grid.refresh();
+            setText(count, done < missing.length ? 'Checking ratings… ' + (total - missing.length + done) + ' / ' + total : countText(total));
+          };
+          const worker = async () => {
+            while (idx < missing.length && gen === generation) {
+              const it = missing[idx++];
+              const c = await loadCriticRating(it).catch(() => null);
+              scores.set(it, c || 0);
+              done++;
+              if (done % 24 === 0 || done === missing.length) apply();
+            }
+          };
+          setText(count, 'Checking ratings… ' + (total - missing.length) + ' / ' + total);
+          Promise.all(Array.from({ length: Math.min(10, missing.length) }, worker));
+        }
+        return { total: initial.length, items: initial };
+      });
+    }
     return server.items(section.key, start, size, { sort, type: type(), unwatched, query: filterQuery(), summary: listView() });
   }
 
@@ -507,10 +646,11 @@ export function LibraryScreen(section, { collection = null, collections = false,
   function renderTools() {
     toolsEl.innerHTML = '';
     tools = [];
-    const add = (icon, label, run) => {
+    const add = (icon, label, run, trail) => {
       const b = h('div', 'btn btn-sm', toolsEl);
       b.innerHTML = icon;
       h('span', '', b).textContent = label;
+      if (trail) b.insertAdjacentHTML('beforeend', trail);
       tools.push({ el: b, run });
     };
     if (movies && !collections) add(icons.shuffle, 'Shuffle', doShuffle);
@@ -529,7 +669,9 @@ export function LibraryScreen(section, { collection = null, collections = false,
           reload();
         });
       }
-      add(icons.sort, sortLabel, openSorts);
+      const cleanLabel = sortLabel.replace(/\s*[↑↓]$/, '');
+      const dirArrow = sort === 'random' ? '' : /:desc\b/.test(sort) ? icons.arrowDown : icons.arrowUp;
+      add(sortIcon(sort, movies), cleanLabel, openSorts, dirArrow);
       const n = Object.keys(filters).length;
       add(icons.filter, n ? 'Filters (' + n + ')' : 'Filter', openFilters);
       add(listView() ? icons.gridView : icons.list, listView() ? 'Grid' : 'List', () => {
@@ -611,9 +753,36 @@ export function LibraryScreen(section, { collection = null, collections = false,
         openFilters();
       },
     }];
+    const FILTER_ICONS = {
+      genre: icons.genres,
+      year: icons.calendar,
+      decade: icons.calendar,
+      contentRating: icons.lock,
+      country: icons.compass,
+      studio: icons.film,
+      editionTitle: icons.film,
+      collection: icons.collection,
+      director: icons.person,
+      actor: icons.people,
+      writer: icons.page,
+      resolution: icons.tv,
+      videoCodec: icons.tv,
+      audioCodec: icons.audio,
+      audioLanguage: icons.audio,
+      subtitleLanguage: icons.subtitles,
+      unwatched: icons.eyeOff,
+      inProgress: icons.play,
+      'rating>>': icons.star,
+      'audienceRating>>': icons.people,
+      'userRating>>': icons.star,
+      'duration<<': icons.clockIcon,
+      'duration>>': icons.clockIcon,
+      'episode.resolution': icons.tv,
+    };
     filterKinds.forEach(d => {
+      const icon = FILTER_ICONS[d.filter] || icons.filter;
       if (d.filterType === 'boolean') {
-        const it = { label: '', stay: true };
+        const it = { icon, label: '', stay: true };
         const show = () => relabel(it, d.title + '  ·  ' + STATES[stateOf(d.filter)]);
         it.adjust = dir => {
           const st = (stateOf(d.filter) + dir + 3) % 3;
@@ -626,6 +795,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       } else {
         const cur = filters[d.filter];
         items.push({
+          icon,
           label: d.title + (cur ? '  ·  ' + cur.label.replace(d.title + ': ', '') : ''), on: !!cur,
           run: () => pickValue(d),
         });
@@ -635,7 +805,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
     // list leaves out: Plex's >>= and <<= comparisons.
     extraFilters().forEach(x => {
       const cur = filters[x.key];
-      items.push({ label: x.title + (cur ? '  ·  ' + cur.label.replace(x.title + ': ', '') : ''), on: !!cur, run: () => pickExtra(x) });
+      items.push({ icon: FILTER_ICONS[x.key] || icons.filter, label: x.title + (cur ? '  ·  ' + cur.label.replace(x.title + ': ', '') : ''), on: !!cur, run: () => pickExtra(x) });
     });
     // Clear all at the top, where it's quick to reach; the menu still opens on
     // Title (or the first filter in use), so OK on opening can't clear them.
@@ -643,7 +813,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
     if (clearable) {
       items.unshift({ icon: icons.close, label: 'Clear all filters', run: () => { filters = {}; applyFilters(); } }, null); // runs after the menu closed
     }
-    showMenu({ title: 'Filter ' + sectionLabel(section), subtitle: 'Applied when you close this', items, start: clearable ? 1 : 0,
+    showMenu({ title: 'Filter ' + sectionLabel(section), subtitle: 'Back to apply', items, start: clearable ? 1 : 0,
       onClose: () => { if (dirty) { dirty = false; applyFilters(); } } });
   }
 
@@ -711,6 +881,18 @@ export function LibraryScreen(section, { collection = null, collections = false,
       .concat(movies ? [['mediaSize', 'File size'], ['mediaBitrate', 'Bitrate']] : [])
       .filter(e => !list.some(c => c.key === e[0]));
     list = list.concat(extra.map(e => ({ key: e[0], descKey: e[0] + ':desc', title: e[1], desc: true })));
+    if (!music) {
+      const awardSort = { key: 'awards', descKey: 'awards:desc', title: 'Awards', desc: true };
+      if (movies) {
+        const durAt = list.findIndex(c => c.key === 'duration');
+        if (durAt >= 0) list.splice(durAt, 0, awardSort);
+        else list.push(awardSort);
+      } else {
+        const audAt = list.findIndex(c => c.key === 'audienceRating');
+        if (audAt >= 0) list.splice(audAt + 1, 0, awardSort);
+        else list.push(awardSort);
+      }
+    }
     const r = list.findIndex(c => c.key === 'random');
     const random = r >= 0 ? list.splice(r, 1)[0] : { key: 'random', descKey: 'random', title: 'Random', desc: false };
     serverSorts = list.concat([random]);
@@ -719,20 +901,37 @@ export function LibraryScreen(section, { collection = null, collections = false,
 
   async function openSorts() {
     await loadSorts();
-    const items = serverSorts.map(c => {
-      const inUse = c.key === sort || c.descKey === sort;
-      const isDesc = sort === c.descKey && c.key !== c.descKey;
-      const arrow = c.key === 'random' || !inUse ? '' : isDesc ? '  ↓' : '  ↑';
-      return { label: c.title + arrow, on: inUse, run: () => {
-        const desc = inUse ? !isDesc : c.desc; // the one in use: the other way; another: its own way first
+    const items = serverSorts.map(c => ({
+      label: '',
+      icon: sortIcon(c.key, movies),
+      on: c.key === sort || c.descKey === sort,
+      stay: true,
+      c,
+      run() {
+        const inUse = c.key === sort || c.descKey === sort;
+        const isDesc = sort === c.descKey && c.key !== c.descKey;
+        const desc = inUse ? !isDesc : c.desc;
         sort = desc ? c.descKey : c.key;
         sortLabel = c.key === 'random' ? 'Random' : c.title + (desc ? ' ↓' : ' ↑');
         if (whole && !startFilter) store.set('sort:' + sk, { key: sort, label: sortLabel });
+        sync();
         renderTools();
         reload();
-      } };
-    });
-    showMenu({ title: 'Sort ' + sectionLabel(section), subtitle: 'The one in use again turns it around', items });
+      },
+    }));
+    const sync = () => {
+      items.forEach(it => {
+        const c = it.c;
+        const inUse = c.key === sort || c.descKey === sort;
+        const isDesc = sort === c.descKey && c.key !== c.descKey;
+        const arrow = c.key === 'random' || !inUse ? '' : isDesc ? '  ↓' : '  ↑';
+        it.on = inUse;
+        relabel(it, c.title + arrow);
+        if (it.rowEl) it.rowEl.classList.toggle('on', inUse);
+      });
+    };
+    sync();
+    showMenu({ title: 'Sort ' + sectionLabel(section), subtitle: 'Select again to reverse · Back to close', items });
   }
 
   function doShuffle() {

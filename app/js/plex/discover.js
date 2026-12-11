@@ -3,6 +3,7 @@
 import { request } from './client.js';
 import { session, onUserChange } from '../session.js';
 import { pref } from '../util/prefs.js';
+import * as store from '../util/store.js';
 
 const DISCOVER = 'https://discover.provider.plex.tv';
 let warmed = false;
@@ -140,6 +141,39 @@ export function browseDiscover(key) {
 // advisory: Common Sense Media's { age, line } or null
 // reviews: Rotten Tomatoes critics' [{ critic, source, text, fresh }]
 const detailCache = new Map();
+// Persistent awards & critic rating caches on disk:
+// awardsCache: { [discoverId]: 0 | [wins, nominations] }
+// criticCache: { [discoverId]: 0 | rating (0–10) }
+let awardsDisk = null;
+let criticDisk = null;
+let awardsSaveTimer = 0;
+function readAwardsDisk() {
+  if (!awardsDisk) awardsDisk = store.get('awardsCache') || {};
+  return awardsDisk;
+}
+function readCriticDisk() {
+  if (!criticDisk) criticDisk = store.get('criticCache') || {};
+  return criticDisk;
+}
+function scheduleDiskSave() {
+  if (!awardsSaveTimer) {
+    awardsSaveTimer = setTimeout(() => {
+      awardsSaveTimer = 0;
+      if (awardsDisk) store.set('awardsCache', awardsDisk);
+      if (criticDisk) store.set('criticCache', criticDisk);
+    }, 2000);
+  }
+}
+function saveAward(id, awards) {
+  if (!id) return;
+  readAwardsDisk()[id] = awards ? [awards.wins || 0, awards.nominations || 0] : 0;
+  scheduleDiskSave();
+}
+function saveCritic(id, critic) {
+  if (!id) return;
+  readCriticDisk()[id] = critic > 0 ? Math.round(critic * 10) / 10 : 0;
+  scheduleDiskSave();
+}
 
 // Cast first, then directors and writers, as person tiles (tagKey: their
 // Discover id, for the person page).
@@ -156,11 +190,14 @@ function readDetails(json, type) {
   const awardList = awardKind ? (m.AwardNominee || []).filter(a => awardKind === 'oscar' ? a.award === 'Oscar' : /emmy/i.test(a.award || '')) : [];
   const csm = (m.CommonSenseMedia || [])[0];
   const age = csm && (csm.AgeRating || []).find(a => a.age);
+  const criticObj = (m.Rating || []).find(r => r.type === 'critic' && r.value > 0);
+  const critic = criticObj ? Number(criticObj.value) : (m.rating > 0 ? Number(m.rating) : null);
   return {
     summary: m.summary || '', tagline: m.tagline || '', year: m.year || null, released: m.originallyAvailableAt || '',
     art: m.art || pic(m, 'background'), thumb: m.thumb || pic(m, 'coverPoster'),
     people: people(m.Role).concat(people(m.Director, 'Director'), people(m.Writer, 'Writer')),
     awards: awardList.length ? { kind: awardKind, wins: awardList.filter(a => a.isWinner).length, nominations: awardList.length } : null,
+    critic,
     advisory: csm && (age || csm.oneLiner) ? { age: age ? age.age : null, line: csm.oneLiner || '' } : null,
     reviews: (m.Review || []).filter(r => r.text).map(r => ({
       critic: r.tag || '', source: r.source || '', text: r.text,
@@ -186,22 +223,93 @@ export function loadDetails(item) {
     detailCache.set(id, request(DISCOVER + '/library/metadata/' + id, { token: session.token, params: { includeReviews: 1 } }).then(json => {
       const d = readDetails(json, item.type);
       detailCache.set(id, d);
+      saveAward(id, d.awards);
+      saveCritic(id, d.critic);
       return d;
     }, () => { detailCache.set(id, null); return null; }));
   }
   return Promise.resolve(detailCache.get(id));
 }
 
-// A film's Oscars or a show's Emmys, from the same record.
+// A film's Oscars or a show's Emmys, from memory or the persistent disk cache.
 export function cachedAwards(item) {
   if (item.type !== 'movie' && item.type !== 'show') return null;
   const d = cachedDetails(item);
-  return d === undefined ? undefined : d && d.awards;
+  if (d !== undefined) return d && d.awards;
+  const id = detailId(item);
+  if (!id) return null;
+  const disk = readAwardsDisk();
+  if (!(id in disk)) return undefined;
+  const v = disk[id];
+  return v ? { kind: item.type === 'movie' ? 'oscar' : 'emmy', wins: v[0], nominations: v[1] } : null;
 }
 
 export function loadAwards(item) {
   if (item.type !== 'movie' && item.type !== 'show') return Promise.resolve(null);
+  const cached = cachedAwards(item);
+  if (cached !== undefined) return Promise.resolve(cached);
   return loadDetails(item).then(d => d && d.awards);
+}
+
+export function cachedCriticRating(item) {
+  if (item.type !== 'movie' && item.type !== 'show') return null;
+  const d = cachedDetails(item);
+  if (d !== undefined) return d && d.critic;
+  const id = detailId(item);
+  if (!id) return null;
+  const disk = readCriticDisk();
+  if (!(id in disk)) return undefined;
+  return disk[id] > 0 ? disk[id] : null;
+}
+
+export function loadCriticRating(item) {
+  if (item.type !== 'movie' && item.type !== 'show') return Promise.resolve(null);
+  const cached = cachedCriticRating(item);
+  if (cached !== undefined) return Promise.resolve(cached);
+  return loadDetails(item).then(d => d && d.critic);
+}
+
+export function clearAwardsCache() {
+  if (awardsSaveTimer) { clearTimeout(awardsSaveTimer); awardsSaveTimer = 0; }
+  awardsDisk = {};
+  criticDisk = {};
+  awardsWarmed = false;
+  store.set('awardsCache', undefined);
+  store.set('criticCache', undefined);
+}
+
+// Background warmer: walks all enabled servers' movie and TV libraries once
+// per startup and fills in any missing awards entries gently.
+let awardsWarmed = false;
+export async function warmAwards() {
+  if (awardsWarmed || !session.server || !session.token) return;
+  awardsWarmed = true;
+  const servers = [session.server].concat(session.shared || []).filter(Boolean);
+  const disk = readAwardsDisk();
+  const critic = readCriticDisk();
+  const seen = new Set();
+  const todo = [];
+  for (const srv of servers) {
+    const secs = await srv.sections().catch(() => []);
+    for (const sec of secs) {
+      if (sec.type !== 'movie' && sec.type !== 'show') continue;
+      const r = await srv.items(sec.key, 0, 2000, { sort: 'titleSort' }).catch(() => null);
+      for (const it of (r && r.items) || []) {
+        const id = detailId(it);
+        if (id && (!(id in disk) || !(id in critic)) && !seen.has(id)) { seen.add(id); todo.push(it); }
+      }
+    }
+  }
+  if (!todo.length) return;
+  let idx = 0;
+  const worker = async () => {
+    while (idx < todo.length) {
+      const it = todo[idx++];
+      await loadDetails(it).catch(() => null);
+      await new Promise(r => setTimeout(r, 150));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, todo.length) }, worker));
 }
 
 // --- Plex users' reviews (community.plex.tv) ---------------------------------

@@ -97,7 +97,7 @@ export async function showFileInfo(item) {
       h('div', 'info-heading', track).textContent = sec.heading;
       const grid = h('div', 'info-grid', track);
       sec.rows.forEach(([label, value]) => {
-        const cell = h('div', 'info-cell' + (label === 'Path' || label === 'Name' || sec.heading === 'Audio' || sec.heading === 'Subtitles' ? ' wide' : ''), grid);
+        const cell = h('div', 'info-cell' + (label === 'Path' || label === 'Name' || sec.heading === 'Audio' ? ' wide' : ''), grid);
         h('div', 'info-label', cell).textContent = label;
         h('div', 'info-value', cell).textContent = value;
       });

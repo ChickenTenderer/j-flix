@@ -16,13 +16,13 @@ import { log, warn } from '../util/log.js';
 
 export const FAKE_ID = 'aaaabbbbccccddddeeeeffff0000111122223333';
 
-const onKey = () => 'sharedOn:' + ((session.user && session.user.uuid) || '');
-export const sharedOn = id => !!(store.get(onKey(), null) || {})[id];
-export const anySharedOn = () => Object.keys(store.get(onKey(), null) || {}).length > 0;
+const offKey = () => 'sharedOff:' + ((session.user && session.user.uuid) || '');
+export const sharedOn = id => !(store.get(offKey(), null) || {})[id];
+export const anySharedOn = () => true;
 export function setSharedOn(id, on) {
-  const m = Object.assign({}, store.get(onKey(), null) || {});
-  if (on) m[id] = true; else delete m[id];
-  store.set(onKey(), Object.keys(m).length ? m : undefined);
+  const m = Object.assign({}, store.get(offKey(), null) || {});
+  if (on) delete m[id]; else m[id] = true;
+  store.set(offKey(), Object.keys(m).length ? m : undefined);
 }
 
 // The pretend server, as plex.tv would list it: owned by "friend", reached at
@@ -39,22 +39,35 @@ function fakeResource() {
   };
 }
 
-// Everything shared with you (on or off), for Settings.
+// Every other server on this account (owned or shared), for connecting beside
+// the primary server and toggling in Settings.
 export async function listShared() {
   const all = await getServers(session.token).catch(e => { warn('shared: no server list', e.message); return []; });
   const fake = fakeResource();
-  return all.filter(r => r.owned === false && (!session.server || r.clientIdentifier !== session.server.id))
+  return all.filter(r => !session.server || r.clientIdentifier !== session.server.id)
     .concat(fake ? [fake] : []);
 }
 
-let connecting = null, rerun = null;
+let connecting = null, rerun = null, pollTimer = 0;
+const POLL_MS = 60 * 1000;
 const listeners = [];
 export function onSharedChange(fn) { listeners.push(fn); return () => listeners.splice(listeners.indexOf(fn), 1); }
+
+function ensurePolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(() => {
+    if (session.token && session.server && !document.hidden) connectShared();
+  }, POLL_MS);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && session.token && session.server) connectShared();
+  });
+}
 
 // Reach the ones turned on; the rest drop out. Each that can't be reached is
 // left out until next time (Home just shows yours). Asked again while one is
 // on its way (a switch flipped in Settings meanwhile): one more run after it.
 export function connectShared() {
+  ensurePolling();
   if (connecting) return rerun || (rerun = connecting.then(() => { rerun = null; return connectShared(); }));
   connecting = (async () => {
     const want = (await listShared()).filter(r => sharedOn(r.clientIdentifier));
@@ -80,14 +93,43 @@ export function connectShared() {
 // --- Home -------------------------------------------------------------------
 
 // Each shared server's Home rows (empty when it doesn't answer).
+// Any title that also exists on the primary server is swapped for the primary
+// copy (so it plays from the primary server and never shows the friends icon).
 export function sharedHubs() {
   return Promise.all(session.shared.map(s => s.hubs().then(hubs => ({ server: s, hubs }), e => {
     warn('shared: hubs failed', s.name, e.message);
     return null;
   }))).then(list => list.filter(Boolean)).then(async list => {
+    await preferPrimary(list);
     list.fresh = await newFromShared(list).catch(e => { warn('shared: new row failed', e.message); return null; });
     return list;
   });
+}
+
+// Replace shared-server items with the primary server's own copy whenever the
+// primary server has the same title (matched by guid, cached 10m).
+async function preferPrimary(list) {
+  if (!session.server) return;
+  const byGuid = new Map();
+  list.forEach(({ hubs }) => hubs.forEach(hb => {
+    if (RECENT.test(hb.hubIdentifier)) return; // Recently Added already stays yours
+    (hb.Metadata || []).forEach(m => {
+      if (m && m.guid && !byGuid.has(m.guid)) byGuid.set(m.guid, null);
+    });
+  }));
+  if (!byGuid.size) return;
+  await Promise.all([...byGuid.keys()].map(g =>
+    session.server.get('/library/all', { guid: g }, { maxAge: 600000 })
+      .then(mc => { byGuid.set(g, mc.Metadata || []); }, () => {})
+  ));
+  list.forEach(({ hubs }) => hubs.forEach(hb => {
+    if (RECENT.test(hb.hubIdentifier) || !hb.Metadata) return;
+    hb.Metadata = hb.Metadata.map(m => {
+      const hits = m && m.guid && byGuid.get(m.guid);
+      const own = hits && hits.find(x => x.type === m.type);
+      return own ? combine(own, m) : m;
+    });
+  }));
 }
 
 // "New from friends": what the shared servers added lately that your own
@@ -97,7 +139,7 @@ export const FRESH_ROW = 'jflix.shared.recent';
 const FRESH_MAX = 40;
 async function newFromShared(list) {
   // Their whole recently added list (a Home row holds only a dozen), else that row.
-  const got = await Promise.all(list.map(({ server, hubs }) => server.page('/library/recentlyAdded', 0, 100)
+  const got = await Promise.all(list.map(({ server, hubs }) => server.page('/library/recentlyAdded', 0, 100, { full: true })
     .then(r => r.items, () => hubs.filter(hb => RECENT.test(hb.hubIdentifier)).flatMap(hb => hb.Metadata || []))));
   // Newest first, and a show once (its newest episode or season), so one
   // series can't fill the row.
@@ -209,8 +251,8 @@ export function mergeHubs(own, others) {
       const field = resume ? 'lastViewedAt' : 'addedAt';
       const size = Math.max((mineHub.Metadata || []).length, (hb.Metadata || []).length);
       const sorted = (mineHub.Metadata || []).concat(hb.Metadata || []).sort((a, b) => time(b, field) - time(a, field));
-      // Continue Watching keeps the copy you watched last (where your place is).
-      mineHub.Metadata = uniqueTitles(sorted, resume ? () => false : undefined).slice(0, size);
+      // Always prefer your primary server's copy; combine() keeps the latest watch progress.
+      mineHub.Metadata = uniqueTitles(sorted).slice(0, size);
       mineHub.size = mineHub.Metadata.length;
     }
   }));

@@ -1080,7 +1080,9 @@ export function createSettingPreview(parent) {
         if (showGrad) h('div', 'sp-saver-grad', box);
         if (showText) {
           const foot = h('div', 'sp-saver-foot', box);
-          h('span', 'sp-saver-title', foot).textContent = (photoItems[0] && photoItems[0].title) || 'Spirited Away';
+          if (!(layout === 'collage' && (style === 'posters' || style === 'photos'))) {
+            h('span', 'sp-saver-title', foot).textContent = (photoItems[0] && photoItems[0].title) || 'Spirited Away';
+          }
           h('span', 'sp-saver-clock', foot).textContent = timeOfDay(new Date());
         }
       }

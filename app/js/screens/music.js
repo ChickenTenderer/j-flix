@@ -1,4 +1,4 @@
-// An artist's or album's page, matching SeasonScreen: square artwork, title,
+// An artist's or album's page, matching the old season page: square artwork, title,
 // Play / Shuffle / Go to artist, and either an album grid (for an artist) or
 // a track list (for an album) below. ▼ from the buttons slides the body up.
 import { addClock } from '../ui/clock.js';
@@ -232,10 +232,20 @@ export function MusicScreen(initial) {
       if (!alive) return;
       if (full) item = full;
       children = kids.filter(k => (isArtist ? k.type === 'album' : k.type === 'track'));
-      if (isArtist && !children.length && item.librarySectionID) {
-        const res = await srv.items(item.librarySectionID, 0, 200, { type: 9, query: { 'artist.id': item.ratingKey } }).catch(() => ({ items: [] }));
+      if (isArtist && item.librarySectionID) {
+        // /children omits Singles & EPs on Plex; query all type=9 releases for
+        // this artist and merge so full albums, singles, and EPs all appear.
+        const res = await srv.items(item.librarySectionID, 0, 500, {
+          type: 9,
+          sort: 'originallyAvailableAt:desc,year:desc',
+          query: { 'artist.id': item.ratingKey },
+        }).catch(() => ({ items: [] }));
         if (!alive) return;
-        children = (res.items || []).filter(k => k.type === 'album');
+        const extra = (res.items || []).filter(k => k.type === 'album');
+        if (extra.length) {
+          const seen = new Set(extra.map(k => k.ratingKey));
+          children = extra.concat(children.filter(k => !seen.has(k.ratingKey)));
+        }
       }
       renderHeader();
       renderButtons();

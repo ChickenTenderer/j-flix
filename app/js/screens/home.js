@@ -9,7 +9,7 @@ import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
 import { session, serverOf } from '../session.js';
 import { sharedHubs, mergeHubs, onSharedChange, sharedSections } from '../plex/shared.js';
 import { metaLine } from '../util/format.js';
-import { spoiler, spoilerTitle } from '../ui/tile.js';
+import { spoiler, spoilerTitle, episodeTitle } from '../ui/tile.js';
 import { blurSummary } from '../ui/spoilertext.js';
 import { renderRatings } from '../ui/ratings.js';
 import { isFast } from '../input.js';
@@ -86,6 +86,7 @@ export function HomeScreen() {
   let slideTimer = 0;
   let builtWith = prefsVersion();
   let carouselWas = pref('heroCarousel');
+  let sharedHomeWas = pref('sharedOnHome');
   let loadedAt = 0;
   let lastShared = null; // the shared servers' rows at the last load
   let visible = true; // this screen is on top (not behind another screen or playback)
@@ -117,7 +118,7 @@ export function HomeScreen() {
       item.type === 'episode' ? item.grandparentTitle : item.title, () => fitText(heroTitle, 64, 40));
     // Under the show's logo: which episode, or which season (with its episode count).
     // (A hidden title: the line already says S2 · E5.)
-    const which = item.type === 'episode' ? (spoilerTitle(item) ? '' : item.title || '')
+    const which = item.type === 'episode' ? (spoilerTitle(item) ? '' : episodeTitle(item))
       : item.type === 'season' ? item.title + (item.leafCount ? '  ·  ' + item.leafCount + (item.leafCount === 1 ? ' episode' : ' episodes') : '') : '';
     const rest = metaLine(item, { score: false });
     setText(heroMeta, which && rest ? which + '  ·  ' + rest : which || rest);
@@ -308,7 +309,9 @@ export function HomeScreen() {
     loadedAt = Date.now();
     // Shared servers' rows, asked at the same time; slow ones are put in later.
     let others = null;
-    const sharedAsked = session.shared.length ? sharedHubs().then(o => { others = o; lastShared = o; return o; }) : null;
+    const wantShared = session.shared.length && pref('sharedOnHome');
+    if (!wantShared) lastShared = null;
+    const sharedAsked = wantShared ? sharedHubs().then(o => { others = o; lastShared = o; return o; }) : null;
     if (session.shared.length) {
       sharedSections().then(list => {
         if (dead) return;
@@ -429,6 +432,7 @@ export function HomeScreen() {
       visible = true;
       ambience.restore();
       if (hideWatched !== (pref('hideWatched') !== 'off')) { hideWatched = pref('hideWatched') !== 'off'; load(); }
+      if (sharedHomeWas !== pref('sharedOnHome')) { sharedHomeWas = pref('sharedOnHome'); load(); }
       bar.show(); // widths can't be measured while the screen was hidden
       renderNav();
       if (builtWith !== prefsVersion()) {
