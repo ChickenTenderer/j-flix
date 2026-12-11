@@ -11,7 +11,8 @@
 
 J-FLIX is built on [Velox](https://github.com/SuperDOS/velox), which was built on [SamSUCKS](https://github.com/rfaile313/samsucks) by rfaile313. It talks directly to your own Plex Media Server, so your libraries, users, watch history, playlists, and collections are all right there, just faster and with a lot more control.
 
-<img width="1172" height="656" alt="image" src="https://github.com/user-attachments/assets/c70aa9f4-42a4-4092-bbf9-812ebd0a54e0" />
+<img width="1750" height="974" alt="image" src="https://github.com/user-attachments/assets/6f846af0-357f-43b0-b9d6-9699ccb271c1" />
+
 
 ---
 
@@ -23,7 +24,7 @@ Enabling subtitles on the official Samsung Plex app has a nasty habit of stallin
 <img width="1747" height="974" alt="image" src="https://github.com/user-attachments/assets/7497a008-81ba-401e-89d9-1e7b0518ad00" />
 
 ### 2. Fast(er) Direct Play
-MKV, MP4, and AVI files with H.264 or HEVC up to 4K play straight on the TV's own hardware. For a file the TV can decode, J-FLIX gives the TV the file's address and starts it right away. There is no transcode negotiation with the server first, and skip markers and chapters load alongside playback instead of holding up the start. Only an audio track the TV cannot decode (usually DTS) gets converted by Plex, and the video is left alone.
+I'm not kidding. It takes a fraction of the time to start playing media on J-FLIX than it does on the Plex app. MKV, MP4, and AVI files with H.264 or HEVC up to 4K play straight on the TV's own hardware. For a file the TV can decode, J-FLIX gives the TV the file's address and starts it right away. There is no transcode negotiation with the server first, and skip markers and chapters load alongside playback instead of holding up the start. Only an audio track the TV cannot decode (usually DTS) gets converted by Plex, and the video is left alone.
 
 ### 3. Speed and smooth UI
 J-FLIX is plain JavaScript with no heavy framework behind it. It opens in about a second instead of a minute, reacts on the first button press, skips off-screen rows while you scroll, and lets you turn off animations completely if you want instant jumps.
@@ -31,10 +32,14 @@ J-FLIX is plain JavaScript with no heavy framework behind it. It opens in about 
 ### 4. Parental controls
 Lock playback for chosen content ratings (like MA 15+, R, or TV-MA) behind a numerical PIN, a remote arrow sequence, or a text password. No need to juggle separate accounts just to keep a movie locked.
 
+<img width="1727" height="664" alt="image" src="https://github.com/user-attachments/assets/232b762a-da6c-4184-8460-91ce50b6e523" />
+
+
 ### 5. Insights and Diary
 Your watch history should not be hidden in a web dashboard. Insights breaks down your viewing and listening stats over any period you pick, and Diary gives you a clean chronological log of films, TV episodes, and music tracks with posters and direct links back to each title.
 
-<img width="1757" height="977" alt="image" src="https://github.com/user-attachments/assets/540dc6ba-42a4-4092-bbf9-812ebd0a54e0" />
+<img width="1751" height="877" alt="image" src="https://github.com/user-attachments/assets/d3e88387-adca-4942-8f04-ea1ec389b1bc" />
+
 
 ### 6. Screensavers
 When the TV sits idle, J-FLIX can run a slow slideshow or collage of backdrops, posters, or your own Plex photo libraries. If you want something different, there are classic DVD and J-FLIX logo savers plus live animated scenes: Aurora, Nebula, Silk, Fireflies (matched to your region's night sky), Lava, Waves, Pool, Black Hole, Pipes, Starfield, and Beziers.
