@@ -29,7 +29,7 @@ import * as icons from './ui/icons.js';
 import { showFileInfo } from './ui/fileinfo.js';
 import { showRating, starIcons } from './ui/rating.js';
 import { showFixMatch } from './ui/fixmatch.js';
-import { discoverId, onWatchlist, setWatchlisted, watchlist, watchlistActivity, exploreHubs, browseDiscover, trailerStream, listed as discoverSeasons, rateDiscover, discoverRatings } from './plex/discover.js';
+import { discoverId, onWatchlist, setWatchlisted, isWatchlistedCached, watchlist, watchlistActivity, exploreHubs, browseDiscover, trailerStream, listed as discoverSeasons, rateDiscover, discoverRatings } from './plex/discover.js';
 import { shelfFor, pinShelf, unpinShelf, forgetShelf, setShelfOnHome, renameShelf, inBar, onHome } from './util/shelves.js';
 import { showPrompt } from './ui/menu.js';
 import { editSmartCollection } from './ui/smartedit.js';
@@ -271,7 +271,7 @@ export function openWatchlist() {
     const removeMenu = it => {
       const id = discoverId(it);
       showMenu({ title: it.title, subtitle: 'Not in your library', items: requestRows(it).concat([
-        { icon: icons.bookmark, label: 'Remove from Watchlist', run: () => setWatchlisted(id, false).then(openWatchlistAgain, e => error('watchlist remove failed', e)) },
+        { icon: icons.bookmarkFilled, label: 'Remove from Watchlist', run: () => setWatchlisted(id, false).then(openWatchlistAgain, e => error('watchlist remove failed', e)) },
       ]) });
     };
     return [
@@ -335,7 +335,8 @@ async function openRemote(it, onWlChange) {
   const shared = await findShared(it);
   if (shared) { openItem(shared.item); return; }
   const id = discoverId(it);
-  let on = !!it.watchlisted;
+  const cached = isWatchlistedCached(id);
+  let on = cached != null ? cached : !!it.watchlisted;
   const wl = {
     icon: on ? icons.bookmarkFilled : icons.bookmark,
     label: on ? 'Remove from Watchlist' : 'Add to Watchlist',
@@ -353,7 +354,7 @@ async function openRemote(it, onWlChange) {
   };
   const rows = requestRows(it).concat(id ? [wl, rate] : []);
   showMenu({ title: it.title, subtitle: (it.sub ? it.sub + '  ·  ' : '') + 'not in your library', items: rows.length ? rows : [{ label: 'Nothing to do here', run: () => {} }] });
-  if (id) onWatchlist(id).then(v => { on = v; relabel(wl, v ? 'Remove from Watchlist' : 'Add to Watchlist'); }, () => {});
+  if (id) onWatchlist(id).then(v => { on = v; relabel(wl, v ? 'Remove from Watchlist' : 'Add to Watchlist', null, v ? icons.bookmarkFilled : icons.bookmark); }, () => {});
   if (id) discoverRatings([id]).then(r => { rating = r[id] || 0; if (rating) relabel(rate, 'Your rating', starIcons(rating)); }, () => {});
 }
 
@@ -1019,6 +1020,12 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
       { icon: icons.list, label: 'Add to playlist…', run: () => addToPlaylistMenu(item) },
       { icon: icons.star, label: item.userRating ? 'Your rating' : 'Rate…', end: starIcons(item.userRating), run: () => rateMenu(item, act) },
     ];
+    const admin = isAdmin() && !isShared(item);
+    if ((item.type === 'artist' || item.type === 'album') && admin) {
+      state.push({ icon: icons.search, label: 'Fix match…', run: () => fixMatch(item, changed) });
+      state.push({ icon: icons.film, label: item.type === 'album' ? 'Change album art…' : 'Change artist photo…', run: () => router.push(ArtworkScreen(item, 'poster', { onDone: changed })) });
+      state.push({ icon: icons.film, label: 'Change background…', run: () => router.push(ArtworkScreen(item, 'background', { onDone: changed })) });
+    }
     if (playlist && item.playlistItemID) {
       state.push({ icon: icons.close, label: 'Remove from playlist', run: act(() => server.removeFromPlaylist(playlist.ratingKey, item.playlistItemID)) });
     }
@@ -1098,13 +1105,19 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   if (item.type !== 'season') {
     state.push({ icon: icons.star, label: item.userRating ? 'Your rating' : 'Rate…', end: starIcons(item.userRating), run: () => rateMenu(item, act) });
   }
-  if ((item.type === 'movie' || item.type === 'show') && admin) { // changes the library for everyone
+  if ((item.type === 'movie' || item.type === 'show' || item.type === 'artist' || item.type === 'album') && admin) { // changes the library for everyone
     state.push({ icon: icons.search, label: 'Fix match…', run: () => fixMatch(item, changed) });
   }
-  // Its poster and background, for everyone: the admin only.
-  if ((item.type === 'movie' || item.type === 'show' || item.type === 'season') && admin) {
-    state.push({ icon: icons.film, label: 'Change poster…', run: () => router.push(ArtworkScreen(item, 'poster', { onDone: changed })) });
-    if (item.type !== 'season') state.push({ icon: icons.film, label: 'Change background…', run: () => router.push(ArtworkScreen(item, 'background', { onDone: changed })) });
+  // Its poster, background, and logo, for everyone: the admin only.
+  if ((item.type === 'movie' || item.type === 'show' || item.type === 'season' || item.type === 'artist' || item.type === 'album') && admin) {
+    const artLabel = item.type === 'album' ? 'Change album art…' : item.type === 'artist' ? 'Change artist photo…' : 'Change poster…';
+    state.push({ icon: icons.film, label: artLabel, run: () => router.push(ArtworkScreen(item, 'poster', { onDone: changed })) });
+    if (item.type !== 'season') {
+      state.push({ icon: icons.film, label: 'Change background…', run: () => router.push(ArtworkScreen(item, 'background', { onDone: changed })) });
+      if (item.type === 'movie' || item.type === 'show') {
+        state.push({ icon: icons.film, label: 'Change logo…', run: () => router.push(ArtworkScreen(item, 'logo', { onDone: changed })) });
+      }
+    }
   }
   // Skipping for this show on this TV: its intro, credits and recaps, over Settings.
   if ((item.type === 'show' || item.type === 'season' || item.type === 'episode') && showKey(item)) {
@@ -1123,20 +1136,25 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   if (seerrEnabled() && item.type === 'show' && !isShared(item)) {
     state.push({ icon: icons.plusCircle, label: 'Request…', run: () => openRequest(item, onChange) });
   }
-  // Open at once; the watchlist row says Add until plex.tv answers (Add is
-  // idempotent, so acting on it early is harmless).
+  // Open at once using the local watchlist cache so there's no jarring flip;
+  // verify in the background and only relabel if the server disagrees.
   const id = discoverId(item);
   const what = item.type === 'episode' || item.type === 'season' ? 'show ' : '';
-  let on = false;
-  const wl = id && { icon: icons.bookmark, label: 'Add ' + what + 'to Watchlist', run: act(() => setWatchlisted(id, !on)) };
+  let on = !!isWatchlistedCached(id);
+  const wl = id && {
+    icon: on ? icons.bookmarkFilled : icons.bookmark,
+    label: (on ? 'Remove ' : 'Add ') + what + (on ? 'from Watchlist' : 'to Watchlist'),
+    run: act(() => setWatchlisted(id, !on)),
+  };
   if (wl) state.push(wl);
   const title = item.type === 'episode' ? item.grandparentTitle : item.title;
   const sub = item.type === 'episode' ? episodeLabel(item) + '  ' + episodeTitle(item) : item.type === 'season' ? item.title : item.year || '';
   showMenu({ title, subtitle: sub, items: nav.concat([null], state), focus });
   if (wl) {
     onWatchlist(id).then(yes => {
+      if (yes === on) return;
       on = yes;
-      if (on) relabel(wl, 'Remove ' + what + 'from Watchlist');
+      relabel(wl, (on ? 'Remove ' : 'Add ') + what + (on ? 'from Watchlist' : 'to Watchlist'), null, on ? icons.bookmarkFilled : icons.bookmark);
     }, () => {});
   }
 }

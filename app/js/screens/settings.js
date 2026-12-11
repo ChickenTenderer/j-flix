@@ -186,6 +186,7 @@ export function SettingsScreen() {
       tip(toggleRow('J-FLIX logo', 'homeLogo'), 'The J-FLIX wordmark at the start of the top bar.'),
       { heading: 'Rows' },
       tip({ label: 'Rows on Home', value: rowsLabel(), chevron: true, run: () => editRows() }, 'Order Home\'s rows, hide some, or add playlists as rows.'),
+      tip(cycleRow('Poster size', 'homeTileSize', { small: 'Small', medium: 'Medium', large: 'Large' }), 'How big the posters and wide pictures in Home\'s rows are.'),
       tip({ label: 'Additional Rows', value: smartRowsLabel(), preview: 'smartRows', chevron: true, run: () => editSmartRows() },
         'J-FLIX\'s own rows: Top 10 this week, Because you watched, moods, film series and Airing rows (Recently aired and Airing soon).'),
       tip(refreshRow(), 'How often Home loads its rows again while it\'s showing.'),
@@ -230,7 +231,9 @@ export function SettingsScreen() {
       { heading: 'Buttons' },
       tip(cycleRow('Button labels', 'buttonLabels', { always: 'Always', focused: 'On the focused button', never: 'Icons only' }), 'Play, Trailer, Watchlist and the rest as icons with their words; as icons, the focused one showing its words; or as icons only.'),
       { heading: 'Ratings and awards' },
-      tip(cycleRow('Rating logos', 'ratingLogos', { colour: 'Colour', mono: 'One colour' }), 'Rotten Tomatoes, IMDb and TMDB logos in their colours, or all in one.'),
+      tip({ label: 'Rating logos', value: pref('ratingLogos') === 'mono' ? 'One colour' : 'Colour', preview: 'ratingLogos',
+        toggle: true, run: () => { setPref('ratingLogos', pref('ratingLogos') === 'mono' ? 'colour' : 'mono'); build(); } },
+        'Rotten Tomatoes, IMDb and TMDB logos in their colours, or all in one.'),
       tip({ label: 'Ratings and Awards', value: ratingsLabel(), preview: 'ratingOrder', chevron: true, run: () => editRatings() },
         'Order Rotten Tomatoes, IMDb, TMDB and Awards (Oscars for films, Emmys for shows), and hide the ones you don\'t want.'),
       tip(toggleRow('Common Sense Media age', 'showAdvisory'), 'The age Common Sense Media recommends, with its one-line verdict.'),
@@ -288,6 +291,7 @@ export function SettingsScreen() {
       { heading: 'Music player' },
       tip(toggleRow('Waveform progress bar', 'musicWaveform'), 'Show the song\'s loudness as a waveform. Off: a plain bar.'),
       tip(cycleRow('Album art accent', 'musicArtAccent', MUSIC_ART_ACCENT), 'Tint the music player from the album cover: everything, text highlights only, the waveform only, or off (use J-FLIX\'s accent).'),
+      tip(toggleRow('Track info', 'musicTrackInfo'), 'Show the file type, bitrate and year in the music player.'),
     ]) },
     { name: 'Screensaver', icon: icons.saverTv, blurb: 'J-FLIX\'s own screensaver.', single: true, rows: () => [
       tip(Object.assign(screensaverRow(), { preview: 'screensaverLogo' }), 'How long J-FLIX waits without a key press before its screensaver.'),
@@ -845,7 +849,7 @@ export function SettingsScreen() {
   function trackRows(which) {
     const audio = which === 'audio';
     if (!tracks) {
-      if (!tracksFailed && !tracksLoading) tracksLoading = trackSettings().then(p => { tracks = p; if (el.isConnected) build(); }, () => { tracksFailed = true; if (el.isConnected) build(); });
+      if (!tracksFailed && !tracksLoading) tracksLoading = trackSettings().then(p => { tracks = p; if (el.isConnected) build(); }, e => { error('account subtitle settings failed', e); tracksFailed = true; if (el.isConnected) build(); });
       return [{ label: audio ? 'Audio language' : 'Subtitle language', value: tracksFailed ? 'Plex didn\u2019t answer' : 'Looking\u2026', run: () => {} }];
     }
     const ACCOUNT = ' Your Plex account\u2019s setting: all Plex apps use it.';
@@ -863,8 +867,11 @@ export function SettingsScreen() {
       const now = tracks[field] || '';
       showMenu({ title, oneLine: true, items: languageList(now).map(l => ({ label: l.name, on: l.tag === now, run: () => change(field, l.tag) })) });
     };
-    const modeRow = (label, field, map, help) => tip({ label, value: map[tracks[field]] || map[0],
-      run: () => pickValue(label, tracks[field], optionsOf(map), v => change(field, Number(v))), adjust: step(field, map) }, help + ACCOUNT);
+    const modeRow = (label, field, map, help, fallback = 0) => {
+      const cur = tracks[field] != null ? tracks[field] : fallback;
+      return tip({ label, value: map[cur] || map[fallback],
+        run: () => pickValue(label, cur, optionsOf(map), v => change(field, Number(v))), adjust: step(field, map) }, help + ACCOUNT);
+    };
     if (audio) {
       return [
         tip({ label: 'Audio language', value: tagName(tracks.defaultAudioLanguage), chevron: true, run: () => pickTag('defaultAudioLanguage', 'Audio language') },
@@ -874,7 +881,7 @@ export function SettingsScreen() {
     return [
       tip({ label: 'Subtitle language', value: tagName(tracks.defaultSubtitleLanguage), chevron: true, run: () => pickTag('defaultSubtitleLanguage', 'Subtitle language') },
         'The language subtitles are picked in.' + ACCOUNT),
-      modeRow('Subtitles', 'autoSelectSubtitle', SUBTITLE_MODES, 'When titles start with subtitles on, in your subtitle language.'),
+      modeRow('Subtitles', 'autoSelectSubtitle', SUBTITLE_MODES, 'When titles start with subtitles on, in your subtitle language.', 1),
       modeRow('SDH subtitles', 'defaultSubtitleAccessibility', SDH_MODES, 'Subtitles for the deaf and hard of hearing, with sounds like [door slams].'),
       modeRow('Forced subtitles', 'defaultSubtitleForced', FORCED_MODES, 'Short subtitles only for signs and lines in another language.'),
     ];

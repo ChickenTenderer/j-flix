@@ -622,13 +622,14 @@ export function createSettingPreview(parent) {
       const card = h('div', 'sp-card', el);
       h('div', 'sp-card-title', card).textContent = 'Spirited Away';
       const row = h('div', 'ratings sp-ratings', card);
-      const mono = pref('ratingLogos') === 'mono' ? ' class="mono"' : '';
+      const isMono = pref('ratingLogos') === 'mono';
+      const mono = isMono ? ' class="mono"' : '';
       const { order, hidden } = ratingConfig();
       const samples = {
         rt: '<span class="rating rating-rtFresh"><img' + mono + ' src="img/ratings/rtFresh.png" alt="">96%</span>',
         imdb: '<span class="rating rating-imdb"><img' + mono + ' src="img/ratings/imdb.png" alt="">8.6</span>',
         tmdb: '<span class="rating rating-tmdb"><img' + mono + ' src="img/ratings/tmdb.png" alt="">85%</span>',
-        oscars: '<span class="rating rating-oscar">' + icons.statuette + '×1</span>',
+        oscars: '<span class="rating rating-oscar">' + (isMono ? icons.statuetteMono : icons.statuette) + '×1</span>',
       };
       const html = order.filter(k => !hidden.includes(k)).map(k => samples[k]).join('');
       if (html) row.innerHTML = html;

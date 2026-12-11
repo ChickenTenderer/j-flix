@@ -19,21 +19,24 @@ function source(a) {
   return 'Plex';
 }
 
-// kind: 'poster' or 'background'. onDone runs after a change.
+// kind: 'poster', 'background', or 'logo'. onDone runs after a change.
 export function ArtworkScreen(item, kind, { onDone } = {}) {
   const poster = kind === 'poster';
-  const el = h('div', 'screen artwork');
+  const logo = kind === 'logo';
+  const el = h('div', 'screen artwork' + (logo ? ' artwork-logo' : ''));
   const head = h('div', 'art-head', el);
-  h('h1', 'art-title', head).textContent = poster ? 'Change poster' : 'Change background';
+  const isMusic = item.type === 'artist' || item.type === 'album';
+  const posterTitle = item.type === 'album' ? 'Change album art' : item.type === 'artist' ? 'Change artist photo' : 'Change poster';
+  h('h1', 'art-title', head).textContent = poster ? posterTitle : logo ? 'Change logo' : 'Change background';
   const sub = h('div', 'art-sub', head);
   const rowWrap = h('div', 'art-row', el);
   const status = h('div', 'art-status', el);
   const info = h('div', 'art-info', el);
   const infoSource = h('div', 'art-source', info);
   const infoHint = h('div', 'art-hint', info);
-  const size = poster ? { w: 240, h: 360 } : { w: 480, h: 270 };
+  const size = poster ? (isMusic ? { w: 300, h: 300 } : { w: 240, h: 360 }) : logo ? { w: 480, h: 200 } : { w: 480, h: 270 };
   info.style.top = (230 + size.h + 110) + 'px';
-  const name = item.type === 'season' ? (item.parentTitle || '') + '  ·  ' + (item.title || '') : item.title || '';
+  const name = (item.type === 'season' || item.type === 'album') ? (item.parentTitle || '') + '  ·  ' + (item.title || '') : item.title || '';
   setText(sub, name);
   setText(status, 'Loading…');
 
@@ -51,15 +54,15 @@ export function ArtworkScreen(item, kind, { onDone } = {}) {
 
   async function load() {
     try {
-      const all = await session.server.artwork(item.ratingKey, poster ? 'posters' : 'arts');
+      const all = await session.server.artwork(item.ratingKey, poster ? 'posters' : logo ? 'clearLogos' : 'arts');
       if (!alive) return;
       // The one in use first.
       list = all.filter(a => a.selected).concat(all.filter(a => !a.selected));
-      if (!list.length) { setText(status, 'Plex has no other ' + (poster ? 'posters' : 'backgrounds') + ' for this.'); return; }
+      if (!list.length) { setText(status, 'Plex has no other ' + (poster ? 'posters' : logo ? 'logos' : 'backgrounds') + ' for this.'); return; }
       setText(status, '');
       setText(sub, name + '  ·  ' + list.length + ' to choose from');
       // As tiles: a poster row draws thumb, a wide row art.
-      const items = list.map((a, i) => ({ ratingKey: 'art:' + i, type: 'artwork', title: source(a), thumb: a.thumb || a.key, art: a.thumb || a.key, artwork: a }));
+      const items = list.map((a, i) => ({ ratingKey: 'art:' + i, type: 'artwork', title: source(a), thumb: a.thumb || a.key, art: a.thumb || a.key, png: logo, artwork: a }));
       row = new Row({ kind: poster ? 'poster' : 'wide', size, items, onFocus: it => showInfo(it && it.artwork), onSelect: it => choose(it.artwork) });
       rowWrap.appendChild(row.el);
       row.setActive(true);
@@ -76,15 +79,25 @@ export function ArtworkScreen(item, kind, { onDone } = {}) {
     busy = true;
     showInfo(a);
     try {
-      await session.server.setArtwork(item.ratingKey, poster ? 'poster' : 'art', a);
+      const which = poster ? 'poster' : logo ? 'clearLogo' : 'art';
+      const bustKind = poster ? 'thumb' : logo ? 'clearLogo' : 'art';
+      session.server.bustArtwork(item.ratingKey, bustKind);
+      const newPath = await session.server.setArtwork(item.ratingKey, which, a);
       session.server.invalidate();
-      router.back();
-      if (onDone) {
-        onDone();
-        // A poster from TMDB or fanart.tv: Plex may still be fetching it as
-        // the page reloads, so it loads again a few seconds on.
-        setTimeout(() => { session.server.invalidate(); onDone(); }, 4000);
+      const fresh = await session.server.metadata(item.ratingKey).catch(() => null);
+      const updated = {};
+      if (fresh) {
+        if (poster && fresh.thumb) { item.thumb = fresh.thumb; updated.thumb = fresh.thumb; }
+        if (!poster && !logo && fresh.art) { item.art = fresh.art; updated.art = fresh.art; }
+        if (logo && fresh.Image) item.Image = fresh.Image;
+        if (!poster && !logo && fresh.UltraBlurColors) item.UltraBlurColors = fresh.UltraBlurColors;
+      } else if (typeof newPath === 'string' && newPath.trim().startsWith('/')) {
+        const clean = newPath.trim();
+        if (poster) { item.thumb = clean; updated.thumb = clean; }
+        else if (!logo) { item.art = clean; updated.art = clean; }
       }
+      session.server.bustArtwork(item.ratingKey, bustKind, updated);
+      router.back();
     } catch (e) {
       error('set artwork failed', e);
       busy = false;

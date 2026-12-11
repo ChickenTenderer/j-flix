@@ -7,8 +7,12 @@ import { request } from './client.js';
 import { session } from '../session.js';
 import { pref, setPref } from '../util/prefs.js';
 import { LANGUAGES } from '../player/tracks.js';
+import { warn } from '../util/log.js';
 
-const USER = 'https://clients.plex.tv/api/v2/user';
+// plex.tv keeps the profile (the same record getUser reads). clients.plex.tv
+// is what Plex's own apps call, and it often never answers from this TV.
+const USER = 'https://plex.tv/api/v2/user';
+const USER_FALLBACK = 'https://clients.plex.tv/api/v2/user';
 
 // Plex's values for the settings that aren't languages.
 export const SUBTITLE_MODES = { 0: 'Off', 1: 'When the audio is in another language', 2: 'Always' };
@@ -37,23 +41,46 @@ export function languageList(current) {
 
 let cache = null; // { token, profile }
 
+const PROFILE_KEYS = ['defaultAudioLanguage', 'defaultSubtitleLanguage', 'autoSelectSubtitle', 'defaultSubtitleAccessibility', 'defaultSubtitleForced'];
+
+function profileOf(user) {
+  if (!user) return null;
+  const p = user.profile && typeof user.profile === 'object' ? user.profile : user;
+  return PROFILE_KEYS.some(k => p[k] != null && p[k] !== '') ? p : null;
+}
+
+async function loadProfile(token) {
+  try {
+    const p = profileOf(await request(USER, { token }));
+    if (p) return p;
+  } catch (e) { warn('account settings: plex.tv failed', e.message); }
+  const p = profileOf(await request(USER_FALLBACK, { token }));
+  if (!p) throw new Error('no profile');
+  return p;
+}
+
 // { defaultAudioLanguage, defaultSubtitleLanguage, autoSelectSubtitle,
 //   defaultSubtitleAccessibility, defaultSubtitleForced, … }
 export async function trackSettings(fresh = false) {
   if (!session.token) throw new Error('not signed in');
   if (!fresh && cache && cache.token === session.token) return cache.profile;
   const token = session.token;
-  const user = await request(USER, { token });
-  cache = { token, profile: user.profile || {} };
-  followLanguage(cache.profile);
-  return cache.profile;
+  const profile = await loadProfile(token);
+  cache = { token, profile };
+  try { followLanguage(profile); } catch (e) { /* language list only */ }
+  return profile;
 }
 
 // The account's settings when already read (else null).
 export const cachedTrackSettings = () => (cache && cache.token === session.token ? cache.profile : null);
 
 export async function setTrackSetting(field, value) {
-  await request(USER + '/profile', { method: 'PUT', token: session.token, params: { [field]: value } });
+  const params = { [field]: value };
+  try {
+    await request(USER, { method: 'PUT', token: session.token, params });
+  } catch (e) {
+    await request(USER_FALLBACK + '/profile', { method: 'PUT', token: session.token, params });
+  }
   if (cache && cache.token === session.token) {
     cache.profile[field] = value;
     followLanguage(cache.profile);

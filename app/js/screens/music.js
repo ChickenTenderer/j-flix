@@ -167,6 +167,8 @@ export function MusicScreen(initial) {
         else router.push(MusicScreen({ ratingKey: item.parentRatingKey, type: 'artist', title: item.parentTitle, $srv: item.$srv }));
       });
     }
+    add(icons.dots, '', () => itemMenu(item, { onPage: true, onChange: load }));
+    buttons[buttons.length - 1].el.classList.add('btn-icon');
     buttonIndex = Math.max(0, Math.min(buttonIndex, buttons.length - 1));
     renderFocus();
   }
@@ -265,7 +267,12 @@ export function MusicScreen(initial) {
     el,
     name: 'music',
     ratingKey: initial.ratingKey,
-    onShow() { ambience.restore(); if (item.summary) renderButtons(); if (grid) grid.refresh(); },
+    onShow() {
+      ambience.restore();
+      renderHeader();
+      if (item.summary) renderButtons();
+      if (grid) grid.refresh();
+    },
     onKey(action) {
       if (!more.classList.contains('hidden')) {
         if (action === 'up' || action === 'down') moreText.scrollTop += action === 'down' ? 156 : -156;
@@ -296,7 +303,7 @@ export function MusicScreen(initial) {
           case 'down': grid.move(0, 1); return true;
           case 'enter': grid.select(); return true;
           case 'play': case 'playpause': if (cur) playMusic(cur); return true;
-          case 'menu': if (cur) itemMenu(cur); return true;
+          case 'menu': if (cur) itemMenu(cur, { onChange: () => { if (grid) grid.refresh(); } }); return true;
           case 'back': zone = 'buttons'; renderFocus(); return true;
         }
         return false;

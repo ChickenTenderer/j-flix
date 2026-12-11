@@ -16,7 +16,7 @@ import { clearArtistListened } from '../ui/tile.js';
 import { pref } from '../util/prefs.js';
 
 const TIMELINE_MS = 10000;
-const LOAD_TIMEOUT_MS = 4000;
+const LOAD_TIMEOUT_MS = 1800;
 const SEEK_STEP = 10; // seconds (for remote FF/RW keys)
 const SCRUB_STEP = 5; // seconds per press on the progress bar
 const SEEK_COMMIT_MS = 600;
@@ -336,6 +336,7 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
   let tracks = history.concat([initial], queue);
   let index = history.length;
   let playing = false;
+  let wantPlay = true;
   let repeat = 'off'; // 'off' | 'all' | 'one'
   let alive = true;
   let openGen = 0;
@@ -418,6 +419,23 @@ function artAccentMode() {
   return m || 'all';
 }
 
+  const artColorCache = new Map();
+
+  function trackDetails(t) {
+    if (!pref('musicTrackInfo') || !t) return '';
+    const m = t.Media && t.Media[0];
+    const p = m && m.Part && m.Part[0];
+    const codec = String((m && m.audioCodec) || (p && p.container) || '').toUpperCase();
+    const kbps = m && m.bitrate ? m.bitrate + ' kbps' : '';
+    const yr = t.year || t.parentYear || '';
+    return [codec, kbps, yr].filter(Boolean).join('  ·  ');
+  }
+
+  function setStatus(prefix) {
+    const infoText = trackDetails(current());
+    setText(statusEl, [prefix, infoText].filter(Boolean).join('  ·  '));
+  }
+
   function applyArtColor(rgb) {
     waveColor = rgb;
     const mode = artAccentMode();
@@ -425,7 +443,7 @@ function artAccentMode() {
     if (tintText && rgb) {
       el.style.setProperty('--accent', 'rgb(' + rgb.join(',') + ')');
       el.style.setProperty('--accent-rgb', rgb.join(','));
-    } else {
+    } else if (!tintText) {
       el.style.removeProperty('--accent');
       el.style.removeProperty('--accent-rgb');
     }
@@ -437,12 +455,30 @@ function artAccentMode() {
     setText(titleEl, t.title || '');
     fitText(titleEl, lyricsOpen ? 44 : 58, 30);
     setText(artistEl, t.originalTitle || t.grandparentTitle || '');
-    setText(albumEl, [t.parentTitle, t.year].filter(Boolean).join('  ·  '));
+    setText(albumEl, t.parentTitle || '');
     const thumb = t.thumb || t.parentThumb || t.grandparentThumb;
     const artUrl = thumb ? srv.image(thumb, 600, 600) : '';
+    const rawThumbUrl = thumb ? srv.url(thumb) : '';
     if (artUrl) artImg.src = artUrl;
     ambience.set(t.UltraBlurColors);
-    applyArtColor(artTint(t.UltraBlurColors));
+    const cachedRgb = thumb ? artColorCache.get(thumb) : null;
+    const initialRgb = cachedRgb || artTint(t.UltraBlurColors);
+    if (initialRgb) applyArtColor(initialRgb);
+    else if (artAccentMode() === 'all' || artAccentMode() === 'text') {
+      // Neutral light tint until album art colour is extracted so it never flashes the app accent.
+      el.style.setProperty('--accent', 'rgb(220,220,220)');
+      el.style.setProperty('--accent-rgb', '220,220,220');
+    } else {
+      applyArtColor(null);
+    }
+    if (artUrl && !cachedRgb) {
+      const gen = openGen;
+      extractArtColor(artUrl, rawThumbUrl).then(rgb => {
+        if (rgb && thumb) artColorCache.set(thumb, rgb);
+        if (!alive || gen !== openGen) return;
+        if (rgb) applyArtColor(rgb);
+      });
+    }
     const next = tracks[index + 1];
     setText(upNextEl, next ? 'Up next:  ' + next.title + (next.grandparentTitle ? '  ·  ' + next.grandparentTitle : '') : '');
   }
@@ -758,14 +794,16 @@ function artAccentMode() {
     const t = current();
     if (!alive || gen !== openGen || !t || triedTranscode) return;
     triedTranscode = true;
+    wantPlay = true;
     clearLoadTimer();
     warn('music direct play failed after ' + Math.round(performance.now() - loadStartedAt) + 'ms, falling back to transcode');
-    setText(statusEl, 'Transcoding…');
+    setStatus('Transcoding…');
     const srv = serverOf(t);
     const tUrl = srv.audioTranscodeUrl(t, { session: playSession });
     await srv.transcodeDecision(tUrl).catch(() => {});
     if (!alive || gen !== openGen) return;
     audio.src = tUrl;
+    audio.load();
     audio.play().catch(e => {
       if (!alive || gen !== openGen) return;
       warn('audio transcode play failed', e.message);
@@ -776,17 +814,14 @@ function artAccentMode() {
     clearLoadTimer();
     loadTimer = setTimeout(() => {
       loadTimer = 0;
-      if (!alive || gen !== openGen || playing || audio.readyState >= 3) return;
-      const elapsed = Math.round(performance.now() - loadStartedAt);
-      if (!retriedDirect && !triedTranscode) {
-        retriedDirect = true;
-        warn('music direct play stalled at ' + elapsed + 'ms (net=' + audio.networkState + ' ready=' + audio.readyState + '), retrying');
-        audio.src = directUrl;
-        audio.play().catch(e => warn('audio retry failed', e.message));
-        armLoadTimer(gen, directUrl);
+      if (!alive || gen !== openGen || playing) return;
+      if (audio.readyState >= 2) {
+        if (wantPlay && audio.paused) audio.play().catch(e => warn('audio resume failed', e.message));
         return;
       }
+      const elapsed = Math.round(performance.now() - loadStartedAt);
       if (!triedTranscode) {
+        warn('music direct play stalled at ' + elapsed + 'ms (net=' + audio.networkState + ' ready=' + audio.readyState + '), transcoding');
         fallbackTranscode(gen);
         return;
       }
@@ -961,6 +996,7 @@ function artAccentMode() {
   async function loadTrack(i) {
     if (!alive || i < 0 || i >= tracks.length) return;
     index = i;
+    wantPlay = true;
     const gen = ++openGen;
     playSession = uuid();
     triedTranscode = false;
@@ -1027,8 +1063,13 @@ function artAccentMode() {
   }
 
   function togglePlay() {
-    if (audio.paused) audio.play().catch(e => warn('audio play failed', e.message));
-    else audio.pause();
+    if (audio.paused) {
+      wantPlay = true;
+      audio.play().catch(e => warn('audio play failed', e.message));
+    } else {
+      wantPlay = false;
+      audio.pause();
+    }
   }
 
   function nextTrack() {
@@ -1065,6 +1106,7 @@ function artAccentMode() {
   audio.addEventListener('canplay', () => {
     if (!alive) return;
     clearLoadTimer();
+    if (wantPlay && audio.paused) audio.play().catch(e => warn('audio canplay play failed', e.message));
     loadExtras(openGen);
   });
   audio.addEventListener('stalled', () => {
@@ -1075,7 +1117,7 @@ function artAccentMode() {
     clearLoadTimer();
     if (!playing && loadStartedAt) log('music playing in ' + Math.round(performance.now() - loadStartedAt) + 'ms');
     playing = true;
-    setText(statusEl, triedTranscode ? 'Transcoding' : 'Direct Play');
+    setStatus(triedTranscode ? 'Transcoding' : 'Direct Play');
     renderControls();
     reportTimeline('playing');
     loadExtras(openGen);

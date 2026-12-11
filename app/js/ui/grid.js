@@ -5,6 +5,7 @@
 import { h, setTransform, toggleClass } from '../util/dom.js';
 import { createTile, fillTile, KINDS } from './tile.js';
 import { magnify } from './focusfx.js';
+import { setActiveItem } from '../plex/discover.js';
 import { holdJump } from '../input.js';
 
 const PAD = 40;
@@ -105,12 +106,14 @@ export class Grid {
   focusIndex(i) {
     this.index = Math.max(0, Math.min(this.total - 1, i));
     this.render();
+    if (this.active) setActiveItem(this.current());
     if (this.onFocus) this.onFocus(this.current(), this.index);
   }
 
   setActive(on) {
     if (this.active === on) return;
     this.active = on;
+    if (on) setActiveItem(this.current());
     this.render();
   }
 

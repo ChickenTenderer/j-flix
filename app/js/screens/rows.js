@@ -214,6 +214,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     onShow() {
       ambience.restore();
       if (topBar) topBar.show();
+      rows.forEach(r => r.render());
       if (titleEl) fitText(titleEl, 58, 36);
       if (art && !inTabs && !inTools && rows[rowIndex]) art.playTrailer(rows[rowIndex].current());
     },
@@ -251,12 +252,23 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       }
       switch (action) {
         case 'up':
-          if (rowIndex > 0) { if (info) { const d = row.top - rows[rowIndex - 1].top; stepDetails(info, d, -(d + DETAILS_H)); } rowIndex--; render(); return true; }
+          if (rowIndex > 0) {
+            if (info) { const d = row.top - rows[rowIndex - 1].top; stepDetails(info, d, -(d + DETAILS_H)); }
+            rowIndex--; render();
+            if (withHero && rows[rowIndex]) { clearTimeout(heroTimer); showHero(rows[rowIndex].current()); }
+            return true;
+          }
           if (libTabs) { inTabs = true; render(); return true; }
           if (tools.length) { inTools = true; render(); return true; }
           if (topBar) { inBar = true; render(); return true; }
           return false;
-        case 'down': if (rowIndex < rows.length - 1) { if (info) { const d = rows[rowIndex + 1].top - row.top; stepDetails(info, -(d + DETAILS_H), d); } rowIndex++; render(); } return true;
+        case 'down':
+          if (rowIndex < rows.length - 1) {
+            if (info) { const d = rows[rowIndex + 1].top - row.top; stepDetails(info, -(d + DETAILS_H), d); }
+            rowIndex++; render();
+            if (withHero && rows[rowIndex]) { clearTimeout(heroTimer); showHero(rows[rowIndex].current()); }
+          }
+          return true;
         case 'left': row.move(-1); return true;
         case 'right': row.move(1); return true;
         case 'enter': row.select(); return true;

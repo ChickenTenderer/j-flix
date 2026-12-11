@@ -53,6 +53,9 @@ export class HttpError extends Error {
   }
 }
 
+let unauthorizedHandler = null;
+export function onUnauthorized(fn) { unauthorizedHandler = fn; }
+
 export async function request(url, { method = 'GET', token, params, timeout = 15000, body, raw, headers: extra } = {}) {
   const headers = Object.assign({ Accept: 'application/json' }, identity(), extra);
   if (token) headers['X-Plex-Token'] = token;
@@ -61,7 +64,12 @@ export async function request(url, { method = 'GET', token, params, timeout = 15
   const full = withQuery(url, params);
   try {
     const res = await fetch(full, { method, headers, body, signal: ctrl ? ctrl.signal : undefined });
-    if (!res.ok) throw new HttpError(res.status, full);
+    if (!res.ok) {
+      if (res.status === 401 && token && unauthorizedHandler && /^https:\/\/([^/]+\.)?plex\.tv\//.test(url) && !/\/home\/users\/[^/]+\/switch/.test(url)) {
+        unauthorizedHandler(token);
+      }
+      throw new HttpError(res.status, full);
+    }
     if (raw) return res;
     const text = await res.text();
     return text ? JSON.parse(text) : {};

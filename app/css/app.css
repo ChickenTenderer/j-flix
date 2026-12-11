@@ -373,7 +373,8 @@ html.no-glow .ring { box-shadow: none; } /* Settings → Border glow off */
    until the fade ends (a square flash), so the photo is rounded itself. */
 .tile-person .tile-img { border-radius: 50%; }
 .row-person .ring { border-radius: 50%; }
-.tile-person .tile-ph { justify-content: center; align-items: center; padding: 12px; text-align: center; font-size: 24px; }
+.tile-person .tile-ph { justify-content: center; align-items: center; padding: 0; text-align: center; font-size: 24px; }
+.tile-person .tile-ph svg { width: 100%; height: 100%; display: block; }
 .tile-person .tile-cap, .tile-person .tile-sub { text-align: center; }
 .tile-badge.done { background: rgba(var(--bg-rgb), 0.78); color: var(--cream); }
 .tile-badge svg { display: block; width: 24px; height: 24px; margin: 6px -4px; }
@@ -740,7 +741,9 @@ html.btn-icons-only .detail-buttons .btn span { display: none; }
   position: absolute; left: 96px; top: 110px; width: 300px; height: 300px;
   border-radius: 50%; overflow: hidden; background: var(--raised);
 }
-.person-photo img { width: 300px; height: 300px; object-fit: cover; display: block; }
+.person-ph { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.person-ph svg { width: 100%; height: 100%; display: block; }
+.person-photo img { position: relative; width: 300px; height: 300px; object-fit: cover; display: block; }
 .person-text { position: absolute; left: 456px; top: 120px; width: calc(var(--W) - 560px); }
 .person-name { font: 700 calc(64px * var(--ts, 1)) / 1.1 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .person-bio {
@@ -1711,6 +1714,8 @@ html.no-anim .tile-frame, html.no-anim .tile-frame::before, html.no-anim .tile-f
 .art-title { margin: 0 0 10px; font: 700 58px/1.1 var(--display); color: var(--cream); }
 .art-sub { font: 500 24px var(--body); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .art-row { position: absolute; top: 230px; left: 0; width: var(--W); }
+.artwork-logo .tile-frame { background: #5a6372; }
+.artwork-logo .tile-img { object-fit: contain; padding: 24px; box-sizing: border-box; filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.35)); }
 .art-status { position: absolute; top: 260px; left: 96px; font: 500 28px var(--body); color: var(--dim); }
 .art-info { position: absolute; left: 96px; }
 .art-source { font: 600 26px var(--body); color: var(--cream); }

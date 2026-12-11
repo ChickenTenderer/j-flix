@@ -72,8 +72,8 @@ export function showMenu({ title, subtitle, items, onClose, start = 0, focus = n
 
   router.setModal({
     onKey(action) {
-      if (action === 'up') index = Math.max(0, index - 1);
-      else if (action === 'down') index = Math.min(rows.length - 1, index + 1);
+      if (action === 'up') index = rows.length ? (index - 1 + rows.length) % rows.length : 0;
+      else if (action === 'down') index = rows.length ? (index + 1) % rows.length : 0;
       else if (action === 'back' || action === 'menu') { close(); return; }
       else if ((action === 'left' || action === 'right') && rows[index] && rows[index].it.adjust) {
         rows[index].it.adjust(action === 'left' ? -1 : 1);
@@ -121,13 +121,18 @@ function placeUnder(overlay, box, anchor) {
 }
 
 // For rows whose wording is only known after a lookup (Add/Remove Watchlist).
-export function relabel(item, label, end) {
+export function relabel(item, label, end, icon) {
   item.label = label;
   if (item.labelEl) item.labelEl.textContent = label;
   if (end != null) {
     item.end = end;
     if (!item.endEl && item.rowEl) item.endEl = h('i', 'menu-end', item.rowEl);
     if (item.endEl) item.endEl.innerHTML = end;
+  }
+  if (icon && item.rowEl) {
+    item.icon = icon;
+    const svg = item.rowEl.firstElementChild;
+    if (svg && svg.tagName.toLowerCase() === 'svg') svg.outerHTML = icon;
   }
 }
 

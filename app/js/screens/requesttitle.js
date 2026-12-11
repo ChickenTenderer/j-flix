@@ -95,7 +95,15 @@ export function RequestTitleScreen(initial, { openItem }) {
     fitTitle(title, 70, 42);
     setText(sub, (t && t.tagline) || initial.tagline || '');
     setText(meta, metaText());
-    renderRatings(ratingsEl, { type: initial.type, Rating: ratings });
+    renderRatings(ratingsEl, {
+      type: initial.type,
+      guid: initial.guid,
+      Rating: ratings.length ? ratings : ((details && details.ratings) || []),
+      rating: details && details.rating,
+      audienceRating: details && details.audienceRating,
+      ratingImage: details && details.ratingImage,
+      audienceRatingImage: details && details.audienceRatingImage,
+    });
     setText(status, statusText());
     setText(summary, failed || (t && t.overview) || initial.summary || '');
     setText(seasonsEl, seasonsText());
@@ -187,6 +195,7 @@ export function RequestTitleScreen(initial, { openItem }) {
     if (!seerr.enabled()) {
       const d = await loadDetails(initial).catch(() => null);
       if (d) {
+        details = d;
         ['summary', 'tagline', 'year', 'art', 'thumb'].forEach(k => { if (d[k] && !initial[k]) initial[k] = d[k]; });
       }
       if (alive) render();
@@ -236,6 +245,7 @@ export function RequestTitleScreen(initial, { openItem }) {
     ]);
     if (!alive) return;
     details = d;
+    render();
     addShelf('Cast & Crew', 'person', (d && d.people) || [], openPerson);
     addShelf('Ratings & Reviews', 'review', reviews, panel.open);
     more.forEach(m => addShelf(m.title, 'poster', m.items, openTitle));

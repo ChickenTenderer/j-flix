@@ -6,7 +6,7 @@ import { serverOf, isShared } from '../session.js';
 import { serverColour, PEOPLE } from '../plex/shared.js';
 import { airLabel } from '../plex/airing.js';
 import { progress, episodeLabel, metaLine } from '../util/format.js';
-import { check, dots, bookmarkFilled, stack as stackIcon, collection as collectionIcon } from './icons.js';
+import { check, dots, bookmarkFilled, stack as stackIcon, collection as collectionIcon, personPlaceholder } from './icons.js';
 import { pref, prefsVersion } from '../util/prefs.js';
 import { W } from '../util/screen.js';
 
@@ -20,6 +20,16 @@ export const KINDS = {
   review: { w: 520, h: 236 },   // a text card: who, when, stars, the review
 };
 const LIST_POSTER = { w: 100, h: 150 };
+
+// Settings → Home → Rows → Poster size: scales Home's poster and wide rows only.
+// (Interface size still scales everything.) Keys match the setting's options.
+const HOME_TILE_SCALE = { small: 0.8, medium: 1, large: 1.2 };
+export function homeTileSize(kind) {
+  const base = KINDS[kind];
+  const scale = HOME_TILE_SCALE[pref('homeTileSize')] || 1;
+  if (!base || scale === 1 || (kind !== 'poster' && kind !== 'wide')) return base;
+  return { w: Math.round(base.w * scale), h: Math.round(base.h * scale) };
+}
 
 // size overrides the kind's (library grids size tiles to fit their column count).
 export function createTile(kind, { caption = false, size = KINDS[kind] } = {}) {
@@ -259,10 +269,12 @@ function applyBadge(tile, badge) {
 }
 
 export function fillTile(tile, item) {
-  // A settings change (prefsVersion) re-fills the same item.
-  if (tile.item === item && tile.gen === prefsVersion()) return;
+  const artVer = item && item.ratingKey ? serverOf(item).artworkVersion(item.ratingKey) : 0;
+  // A settings change (prefsVersion) or artwork change on this item re-fills it.
+  if (tile.item === item && tile.gen === prefsVersion() && tile.artVer === artVer) return;
   tile.item = item;
   tile.gen = prefsVersion();
+  tile.artVer = artVer;
   if (tile.kind === 'review') { fillReview(tile, item); return; }
   if (!item) {
     load(tile.img, '');
@@ -281,8 +293,15 @@ export function fillTile(tile, item) {
   // The web layer is 1920x1080, so tile size is exactly the pixels we need.
   // An unwatched episode's own picture (not its show's poster) blurred.
   const blurred = !!path && path === item.thumb && spoilerPicture(item);
-  load(tile.img, server ? server.image(path, tile.pic.w, tile.pic.h, blurred ? spoilerBlur(tile.pic.w) : undefined) : '');
-  setText(tile.ph, titleFor(item, kind));
+  const imgOpts = blurred ? spoilerBlur(tile.pic.w) : item.png ? { format: 'png' } : undefined;
+  load(tile.img, server ? server.image(path, tile.pic.w, tile.pic.h, imgOpts) : '');
+  if (kind === 'person') {
+    const phSvg = personPlaceholder(item);
+    if (tile.ph._svg !== phSvg) { tile.ph._svg = phSvg; tile.ph.innerHTML = phSvg; }
+  } else {
+    tile.ph._svg = '';
+    setText(tile.ph, titleFor(item, kind));
+  }
   mosaic(tile, item, server);
 
   const p = progress(item);

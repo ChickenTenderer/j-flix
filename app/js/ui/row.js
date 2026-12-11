@@ -10,6 +10,7 @@ import { W } from '../util/screen.js';
 import { magnify, magnifySpread } from './focusfx.js';
 import { pref } from '../util/prefs.js';
 import { holdJump } from '../input.js';
+import { setActiveItem } from '../plex/discover.js';
 
 const GAP = 28;
 const LEFT = 96;
@@ -108,12 +109,14 @@ export class Row {
   setActive(on) {
     this.active = on;
     toggleClass(this.el, 'active', on);
+    if (on) setActiveItem(this.current());
   }
 
   focusIndex(i) {
     if (!this.items.length) return;
     this.index = Math.max(0, Math.min(this.count() - 1, i));
     this.render();
+    if (this.active) setActiveItem(this.current());
     if (this.onFocus) this.onFocus(this.shown(), this);
   }
 
@@ -126,6 +129,7 @@ export class Row {
     if (next < 0 || next >= this.count() || next === this.index) return false;
     this.index = next;
     this.render();
+    if (this.active) setActiveItem(this.current());
     if (this.onFocus) this.onFocus(this.shown(), this);
     return true;
   }

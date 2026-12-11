@@ -16,7 +16,7 @@ import { playItem, playEpisodes, openPerson, itemMenu, selectEpisode, addToPlayl
 import { isAdmin } from '../homeUsers.js';
 import { enabled as seerrEnabled } from '../plex/seerr.js';
 import { openRequest, requestLabel } from '../ui/request.js';
-import { warm as warmDiscover, discoverId, onWatchlist, setWatchlisted, cachedDetails, loadDetails, reviewsFor, reviewComments, activity as activityOf, missing as missingIn, merged } from '../plex/discover.js';
+import { warm as warmDiscover, discoverId, onWatchlist, setWatchlisted, isWatchlistedCached, cachedDetails, loadDetails, reviewsFor, reviewComments, activity as activityOf, missing as missingIn, merged } from '../plex/discover.js';
 import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
 import { spoiler, ago, episodeTitle } from '../ui/tile.js';
@@ -84,7 +84,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   let cast = null;
   let shelves = [];         // [{ row, wrap }]: extras, collections, related; zones 'shelf0'…
   let shelvesFor = null;    // ratingKey the shelves were built for
-  let watchlisted = null;   // plex.tv Watchlist membership; null until known
+  let watchlisted = item.type !== 'episode' ? isWatchlistedCached(discoverId(item)) : null;   // plex.tv Watchlist membership; seeded from cache
   // The same title on your other servers ({ server, item }), for the version picker.
   let copies = [];
   let copiesFor = null;
@@ -343,7 +343,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (item.type === 'episode' && seasonInfo && seasonInfo.summary) add(icons.info, 'Season synopsis', openSeasonSynopsis);
     // More than one file for this title: pick which to play.
     const versions = isShowLike() ? [] : allVersions();
-    if (versions.length > 1) add(icons.film, versions.length + ' versions', pickVersion);
+    if (versions.length > 1) add(icons.stack, versions.length + ' versions', pickVersion);
     const trailer = item.type === 'movie' && item.Extras && (item.Extras.Metadata || []).find(x => x.subtype === 'trailer');
     if (trailer) add(icons.film, 'Trailer', () => playItem(trailer, { offset: 0 }));
     const wlId = item.type !== 'episode' && discoverId(item);
@@ -957,6 +957,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       if (shown && router.pushCount('player') !== plays) {
         srv.invalidate();
         load();
+      } else if (shown) {
+        renderHeader();
       }
       plays = router.pushCount('player');
       shown = true;

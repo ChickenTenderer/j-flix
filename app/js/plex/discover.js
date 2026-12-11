@@ -30,6 +30,76 @@ export async function credits(id) {
 // --- Watchlist (plex.tv, per account) -----------------------------------
 // Discover ids are the 24-hex tail of a plex:// guid.
 
+let wlSet = null;
+let wlUser = '';
+const wlKnown = new Map();   // id → boolean (confirmed this session)
+const wlPending = new Map(); // id → Promise<boolean> (in-flight lookup)
+let activeItem = null;
+
+function wlKey() {
+  return 'watchlist:' + ((session.user && session.user.uuid) || '');
+}
+
+function ensureWlCache() {
+  const u = (session.user && session.user.uuid) || '';
+  if (wlSet && wlUser === u) return wlSet;
+  wlUser = u;
+  wlKnown.clear();
+  wlPending.clear();
+  const saved = store.get(wlKey());
+  wlSet = Array.isArray(saved) ? new Set(saved) : null;
+  return wlSet;
+}
+
+function saveWlCache() {
+  if (!wlSet) return;
+  store.set(wlKey(), Array.from(wlSet));
+}
+
+export function setActiveItem(item) {
+  activeItem = item || null;
+}
+
+export function prefetchActiveWatchlist() {
+  if (!activeItem) return;
+  const id = discoverId(activeItem);
+  if (id && !wlKnown.has(id) && !wlPending.has(id)) onWatchlist(id).catch(() => {});
+}
+
+export function isWatchlistedCached(id) {
+  if (!id) return null;
+  ensureWlCache();
+  if (wlKnown.has(id)) return wlKnown.get(id);
+  return wlSet ? wlSet.has(id) : null;
+}
+
+function itemDiscoverId(w) {
+  return discoverId(w) || (w && /^[0-9a-f]{24}$/.test(w.ratingKey || '') ? w.ratingKey : null);
+}
+
+export async function warmWatchlist() {
+  if (!session.token) return;
+  const u = (session.user && session.user.uuid) || '';
+  try {
+    const ids = [];
+    let start = 0;
+    const page = 100;
+    while (start < 2000) {
+      const r = await watchlist(start, page);
+      const list = r.items || [];
+      list.forEach(w => { const id = itemDiscoverId(w); if (id) ids.push(id); });
+      if (list.length < page || (r.total != null && start + list.length >= r.total)) break;
+      start += list.length;
+    }
+    if (((session.user && session.user.uuid) || '') !== u) return;
+    wlUser = u;
+    wlSet = new Set(ids);
+    saveWlCache();
+  } catch (e) { /* offline or rate-limited: keep previous cache */ }
+}
+
+onUserChange(() => { wlSet = null; wlKnown.clear(); wlPending.clear(); if (session.token) warmWatchlist(); });
+
 export function discoverId(item) {
   const guid = item.type === 'episode' || item.type === 'season' ? (item.grandparentGuid || item.parentGuid) : item.guid;
   const m = /^plex:\/\/(movie|show|episode|season)\/([0-9a-f]{24})$/.exec(guid || '');
@@ -42,17 +112,40 @@ export async function watchlist(start, size) {
     params: { sort: 'watchlistedAt:desc', includeCollections: 1, includeExternalMedia: 1, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': size },
   });
   const mc = json.MediaContainer || {};
-  return { total: mc.totalSize != null ? mc.totalSize : mc.size, items: mc.Metadata || [] };
+  const items = mc.Metadata || [];
+  if (start === 0 && items.length) {
+    const s = ensureWlCache() || (wlSet = new Set());
+    items.forEach(w => { const id = itemDiscoverId(w); if (id) s.add(id); });
+    saveWlCache();
+  }
+  return { total: mc.totalSize != null ? mc.totalSize : mc.size, items };
 }
 
-export async function onWatchlist(id) {
-  const json = await request(DISCOVER + '/library/metadata/' + id + '/userState', { token: session.token });
-  const st = (json.MediaContainer || {}).UserState;
-  const state = Array.isArray(st) ? st[0] : st;
-  return !!(state && state.watchlistedAt);
+export function onWatchlist(id) {
+  ensureWlCache();
+  if (wlPending.has(id)) return wlPending.get(id);
+  const p = request(DISCOVER + '/library/metadata/' + id + '/userState', { token: session.token }).then(json => {
+    const st = (json.MediaContainer || {}).UserState;
+    const state = Array.isArray(st) ? st[0] : st;
+    const yes = !!(state && state.watchlistedAt);
+    wlKnown.set(id, yes);
+    const s = ensureWlCache() || (wlSet = new Set());
+    if (s.has(id) !== yes) {
+      if (yes) s.add(id); else s.delete(id);
+      saveWlCache();
+    }
+    return yes;
+  }).finally(() => wlPending.delete(id));
+  wlPending.set(id, p);
+  return p;
 }
 
 export function setWatchlisted(id, on) {
+  ensureWlCache();
+  wlKnown.set(id, !!on);
+  const s = wlSet || (wlSet = new Set());
+  if (on) s.add(id); else s.delete(id);
+  saveWlCache();
   return request(DISCOVER + '/actions/' + (on ? 'addToWatchlist' : 'removeFromWatchlist'), {
     method: 'PUT', token: session.token, params: { ratingKey: id },
   });
@@ -195,6 +288,8 @@ function readDetails(json, type) {
   return {
     summary: m.summary || '', tagline: m.tagline || '', year: m.year || null, released: m.originallyAvailableAt || '',
     art: m.art || pic(m, 'background'), thumb: m.thumb || pic(m, 'coverPoster'),
+    ratings: Array.isArray(m.Rating) ? m.Rating : [],
+    rating: m.rating, audienceRating: m.audienceRating, ratingImage: m.ratingImage, audienceRatingImage: m.audienceRatingImage,
     people: people(m.Role).concat(people(m.Director, 'Director'), people(m.Writer, 'Writer')),
     awards: awardList.length ? { kind: awardKind, wins: awardList.filter(a => a.isWinner).length, nominations: awardList.length } : null,
     critic,

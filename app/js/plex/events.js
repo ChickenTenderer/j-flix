@@ -84,6 +84,8 @@ let titleTimer = 0;
 let titlesSince = 0;
 function titleChanged(id) {
   if (!pref('homeRefresh')) return;
+  // Ignore Plex's echo timeline event for artwork we just changed in-place.
+  if (session.server && Date.now() - session.server.artworkVersion(id) < 15000) return;
   titles.add(id);
   if (!titlesSince) titlesSince = Date.now();
   clearTimeout(titleTimer);

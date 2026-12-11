@@ -31,8 +31,13 @@ export function PersonScreen(person) {
   const ambience = useAmbience();
   const body = h('div', 'person-body', el);
   const photoWrap = h('div', 'person-photo', body);
+  const photoPh = h('div', 'person-ph', photoWrap);
+  photoPh.innerHTML = icons.personPlaceholder(person);
   const photo = h('img', '', photoWrap);
   photo.alt = '';
+  photo.style.display = 'none';
+  photo.onload = () => { photo.style.display = ''; };
+  photo.onerror = () => { photo.style.display = 'none'; };
   const text = h('div', 'person-text', body);
   const nameEl = h('h1', 'person-name', text);
   nameEl.textContent = person.title;

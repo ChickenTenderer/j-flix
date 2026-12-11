@@ -42,6 +42,7 @@ const DEFAULTS = {
   previewTiles: 'wide',  // home-bar tiles: 'wide' (16:9 art) or 'poster' (2:3)
   previewRows: undefined, // home-bar rows: Home's row ids (platform/preview.js); unset: Continue Watching and recently added films and shows
   homeTrailers: 'off',   // Home and Recommended: 'on', 'muted' or 'off' (ui/trailer.js)
+  homeTileSize: 'medium', // Home's poster and wide rows: 'small', 'medium' or 'large' (ui/tile.js homeTileSize)
   heroCarousel: true,    // Home: the hero rotates through featured items until you move into the rows
   carouselSource: 'mixed', // what it shows: ui/carousel.js CAROUSEL_SOURCES
   carouselMinScore: 7,   // ...only titles the audience rated this high (out of 10; 0 any)
@@ -92,6 +93,7 @@ const DEFAULTS = {
   parentalRatings: ['MA 15+', 'R', 'R 18+', 'NC-17', 'TV-MA'], // content ratings that require the code
   musicWaveform: true,   // music player progress bar: loudness waveform coloured from album art (off: straight bar)
   musicArtAccent: 'all', // music player album art colour: 'all', 'text', 'waveform' or 'off' (use J-FLIX accent)
+  musicTrackInfo: true,  // music player: show file type, bitrate (kbps) and year
   pickUserAtStart: false, // Plex Home: "Who's watching?" when the app starts (off: the last user)
   buttonLabels: 'always', // title pages' buttons: 'always' icon and words, 'focused' (icons, words on the focused one) or 'never' (icons only)
   castShape: 'round',    // cast & crew photos: 'round' or 'rounded' (rounded square)

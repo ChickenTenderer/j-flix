@@ -80,13 +80,37 @@ export class Server {
     this.cache.clear();
   }
 
+  bustArtwork(ratingKey, kind, paths) {
+    if (!this._artBust) this._artBust = new Map();
+    if (!this._artPaths) this._artPaths = new Map();
+    if (ratingKey != null) {
+      const k = String(ratingKey);
+      const now = Date.now();
+      this._artBust.set(k + ':' + (kind || 'thumb'), now);
+      this._artBust.set(k, now);
+      if (paths) this._artPaths.set(k, Object.assign(this._artPaths.get(k) || {}, paths));
+    }
+  }
+
+  artworkVersion(ratingKey) {
+    return this._artBust && ratingKey != null ? (this._artBust.get(String(ratingKey)) || 0) : 0;
+  }
+
   // Posters/backdrops resized (and optionally blurred) by the server, so the TV
   // only ever downloads and decodes pixels it actually shows.
   image(path, width, height, { blur = 0, quality = 85, format = 'jpeg' } = {}) {
     if (!path) return '';
+    let urlPath = path;
+    let v;
+    const m = this._artBust && String(path).match(/\/library\/metadata\/(\d+)\/(thumb|art|clearLogo)\b/);
+    if (m) {
+      v = this._artBust.get(m[1] + ':' + m[2]);
+      const ov = this._artPaths && this._artPaths.get(m[1]);
+      if (ov && ov[m[2]]) urlPath = ov[m[2]];
+    }
     return withQuery(this.uri + '/photo/:/transcode', {
       width, height, minSize: 1, upscale: 1, blur: blur || undefined,
-      quality, format, url: path, 'X-Plex-Token': this.token,
+      quality, format, url: urlPath, _v: v || undefined, 'X-Plex-Token': this.token,
     });
   }
 
@@ -471,6 +495,13 @@ export class Server {
   setArtwork(ratingKey, which, art) {
     return request(this.uri + '/library/metadata/' + ratingKey + '/' + which, {
       method: 'PUT', token: this.token, params: { url: art.ratingKey || art.key }, raw: true, // answers with the path as text
+    });
+  }
+
+  // Ask Plex to refresh this item's metadata and artwork immediately.
+  refreshMetadata(ratingKey) {
+    return request(this.uri + '/library/metadata/' + ratingKey + '/refresh', {
+      method: 'PUT', token: this.token, raw: true,
     });
   }
 

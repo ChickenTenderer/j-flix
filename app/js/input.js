@@ -17,6 +17,8 @@ let lastNavAt = 0;
 let lastRun = 0; // when the last navigation key was applied
 let enterTimer = 0;
 let enterDown = false;
+let enterDownListener = null;
+export function onEnterDown(fn) { enterDownListener = fn; }
 // An arrow held down: since when (holdJump()).
 let holdAction = null;
 let holdStart = 0;
@@ -83,6 +85,7 @@ document.addEventListener('keydown', e => {
     // OK fires on release, or as 'menu' once held long enough.
     if (e.repeat || enterDown) return;
     enterDown = true;
+    if (enterDownListener) enterDownListener();
     enterTimer = setTimeout(() => {
       enterTimer = 0;
       if (handler) handler('menu');

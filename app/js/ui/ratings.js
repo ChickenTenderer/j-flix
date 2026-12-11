@@ -54,7 +54,9 @@ export function renderRatings(el, item) {
     if (src === 'oscars') {
       if (awards) {
         const isEmmy = awards.kind === 'emmy';
-        parts.push('<span class="rating ' + (isEmmy ? 'rating-emmy' : 'rating-oscar') + '" title="' + (isEmmy ? 'Emmys' : 'Oscars') + '">' + (isEmmy ? icons.emmy : icons.statuette) + awardText(awards) + '</span>');
+        const isMono = pref('ratingLogos') === 'mono';
+        const iconSvg = isEmmy ? (isMono ? icons.emmyMono : icons.emmy) : (isMono ? icons.statuetteMono : icons.statuette);
+        parts.push('<span class="rating ' + (isEmmy ? 'rating-emmy' : 'rating-oscar') + '" title="' + (isEmmy ? 'Emmys' : 'Oscars') + '">' + iconSvg + awardText(awards) + '</span>');
       }
     } else if (bySource[src]) {
       parts.push(...bySource[src]);

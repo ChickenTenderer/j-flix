@@ -273,6 +273,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   function filterQuery() {
     const q = {};
     for (const k in filters) {
+      if (k === 'duplicates') continue; // music duplicates are matched client-side
       const v = String(filters[k].value);
       // A comparison in the value ("<<5400000"): Plex has it in the key (duration<<=5400000).
       if (/^(<<|>>)/.test(v)) q[k + v.slice(0, 2)] = v.slice(2);
@@ -448,6 +449,32 @@ export function LibraryScreen(section, { collection = null, collections = false,
         }
         return { total: initial.length, items: initial };
       });
+    }
+    if (music && filters.duplicates) {
+      if (start > 0) return Promise.resolve({ total: items.length, items: [] });
+      const gen = generation;
+      const q = filterQuery();
+      const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const dupId = it => (musicType === 8 ? norm(it.title)
+        : musicType === 9 ? norm(it.parentTitle) + '\0' + norm(it.title)
+        : norm(it.grandparentTitle) + '\0' + norm(it.parentTitle) + '\0' + norm(it.title));
+      return (async () => {
+        const all = [];
+        let offset = 0, total = 1;
+        while (offset < total) {
+          const r = await server.items(section.key, offset, 2000, { sort, type: type(), unwatched, query: q, summary: listView() });
+          if (gen !== generation) return { total: 0, items: [] };
+          const batch = r.items || [];
+          all.push(...batch);
+          total = r.total || all.length;
+          if (!batch.length) break;
+          offset += batch.length;
+        }
+        const counts = new Map();
+        all.forEach(it => { const k = dupId(it); counts.set(k, (counts.get(k) || 0) + 1); });
+        const dups = all.filter(it => counts.get(dupId(it)) > 1 || (it.Media && it.Media.length > 1));
+        return { total: dups.length, items: dups };
+      })();
     }
     return server.items(section.key, start, size, { sort, type: type(), unwatched, query: filterQuery(), summary: listView() });
   }
@@ -807,6 +834,22 @@ export function LibraryScreen(section, { collection = null, collections = false,
       const cur = filters[x.key];
       items.push({ icon: FILTER_ICONS[x.key] || icons.filter, label: x.title + (cur ? '  ·  ' + cur.label.replace(x.title + ': ', '') : ''), on: !!cur, run: () => pickExtra(x) });
     });
+    // Duplicates only: movies use duplicate=1, TV uses episode.duplicate=1,
+    // and music matches duplicate entries client-side (Plex leaves separate
+    // album/artist/track entries unmerged).
+    const dupKey = movies ? 'duplicate' : music ? 'duplicates' : 'episode.duplicate';
+    const dupItem = { icon: icons.collection, label: '', stay: true };
+    const showDup = () => {
+      dupItem.on = !!filters[dupKey];
+      relabel(dupItem, 'Duplicates  ·  ' + (filters[dupKey] ? 'Only' : 'Any'));
+    };
+    dupItem.adjust = () => {
+      set(dupKey, filters[dupKey] ? null : { value: 1, label: 'Duplicates' });
+      showDup();
+    };
+    dupItem.run = dupItem.adjust;
+    showDup();
+    items.push(dupItem);
     // Clear all at the top, where it's quick to reach; the menu still opens on
     // Title (or the first filter in use), so OK on opening can't clear them.
     const clearable = Object.keys(filters).length > 0;
@@ -967,6 +1010,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       visible = true;
       ambience.restore();
       if (topBar) topBar.show();
+      if (grid) grid.refresh();
       if (builtWith !== prefsVersion()) {
         // Settings → Library changed the grid; a new default view applies unless
         // this library has its own.

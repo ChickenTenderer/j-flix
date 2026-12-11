@@ -1,7 +1,8 @@
 // A title's logo image, or its name in text when it has none, or when the
 // server can't deliver it (Plex sometimes lists a clearLogo whose file is
-// missing: a 404, which the TV draws as a broken picture). The logo stays
-// invisible until it has loaded; logos that failed once go straight to text.
+// missing: a 404, which the TV draws as a broken picture). Shows the title
+// text while an uncached logo loads so there's never an empty gap; logos that
+// failed once go straight to text.
 import { setText } from '../util/dom.js';
 
 const failed = new Set();
@@ -14,16 +15,24 @@ export function showLogo(img, title, src, text, fit) {
     setText(title, text);
     fit();
   };
-  if (!src || failed.has(src)) { asText(); return; }
-  img.style.display = '';
-  title.style.display = 'none';
-  if (img._src === src) return; // already showing (or loading) this one
+  const asLogo = () => {
+    title.style.display = 'none';
+    img.style.display = '';
+    img.style.visibility = '';
+  };
+  if (!src || failed.has(src)) { img._src = ''; asText(); return; }
+  if (img._src === src) {
+    if (img.complete && img.naturalWidth > 0) asLogo();
+    return;
+  }
   img._src = src;
-  img.style.visibility = 'hidden';
-  img.onload = () => { if (img._src === src) img.style.visibility = ''; };
+  // Keep text visible while the logo loads so slow responses don't leave a blank gap.
+  asText();
+  img.onload = () => { if (img._src === src) asLogo(); };
   img.onerror = () => {
     failed.add(src);
     if (img._src === src) { img._src = ''; asText(); }
   };
   img.src = src;
+  if (img.complete && img.naturalWidth > 0) asLogo();
 }

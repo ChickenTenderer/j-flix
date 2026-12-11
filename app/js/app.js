@@ -1,5 +1,7 @@
 // Boot: restore the session and go straight to Home when we can; otherwise sign in.
 import { trackSettings } from './plex/tracklangs.js';
+import { getUser } from './plex/auth.js';
+import { onUnauthorized } from './plex/client.js';
 import { cachedHomeUsers, loadHomeUsers } from './homeUsers.js';
 import { WhosWatchingScreen } from './screens/whoswatching.js';
 import { DEV, DEV_HOST, DEV_PLEX_URL, VERSION } from './config.js';
@@ -15,7 +17,8 @@ import { log, warn } from './util/log.js';
 import * as nav from './nav.js';
 import * as store from './util/store.js';
 import { applyTheme } from './ui/theme.js';
-import { warm as warmDiscover, warmAwards } from './plex/discover.js';
+import { warm as warmDiscover, warmAwards, warmWatchlist, prefetchActiveWatchlist } from './plex/discover.js';
+import { onEnterDown } from './input.js';
 import { readDeepLink } from './platform/preview.js';
 import { applyBadgeStyle, applyTextSize, pref, setPref } from './util/prefs.js';
 import { initScreensaver, wake, showScreensaver } from './ui/screensaver.js';
@@ -30,11 +33,30 @@ function goHome() {
 }
 
 function goLogin() {
-  router.reset(LoginScreen({ onDone: goHome }));
+  router.reset(LoginScreen({ onDone: start }));
 }
 
+onEnterDown(prefetchActiveWatchlist);
+
+// If plex.tv rejects the active account token (e.g. device was removed from
+// Authorized Devices), sign out and return to the login screen immediately.
+onUnauthorized(token => {
+  if (!session.token || session.token === 'lan-dev' || token !== session.token) return;
+  warn('plex.tv rejected token (401), signing out');
+  signOut();
+  goLogin();
+});
+
 async function verify() {
-  // Home already painted from cache; make sure the saved connection still works.
+  // Home already painted from cache; make sure the saved account token and
+  // server connection still work.
+  if (session.token && session.token !== 'lan-dev') {
+    try {
+      await getUser(session.token);
+    } catch (e) {
+      if (e.status === 401) { signOut(); goLogin(); return; }
+    }
+  }
   try {
     await session.server.get('/identity');
   } catch (e) {
@@ -109,6 +131,7 @@ function start() {
     connectShared().then(() => setTimeout(warmAwards, 4000));
     // Your Plex account's audio and subtitle language, for J-FLIX's own subtitle and caption picks.
     trackSettings().catch(() => {});
+    warmWatchlist();
     openDeepLink();
     if (!updateLooked) { updateLooked = true; notifyUpdate(); }
   } else {

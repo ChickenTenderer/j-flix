@@ -9,13 +9,14 @@ import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
 import { session, serverOf } from '../session.js';
 import { sharedHubs, mergeHubs, onSharedChange, sharedSections } from '../plex/shared.js';
 import { metaLine } from '../util/format.js';
-import { spoiler, spoilerTitle, episodeTitle } from '../ui/tile.js';
+import { spoiler, spoilerTitle, episodeTitle, homeTileSize } from '../ui/tile.js';
 import { blurSummary } from '../ui/spoilertext.js';
 import { renderRatings } from '../ui/ratings.js';
 import { isFast } from '../input.js';
 import * as store from '../util/store.js';
 import { pref, shuffleShows, prefsVersion } from '../util/prefs.js';
 import * as icons from '../ui/icons.js';
+import * as router from '../router.js';
 import { openItem, playItem, selectEpisode, openHub, itemMenu, removedFromContinueWatching } from '../nav.js';
 import { shelves, arrangeHubs, withShelfRows, shelvesVersion, slimHub } from '../util/shelves.js';
 import { smartRows, EARLY } from '../plex/smartrows.js';
@@ -226,6 +227,7 @@ export function HomeScreen() {
   }
 
   let hideWatched = pref('hideWatched') !== 'off';
+  let artRuns = router.pushCount('artwork');
   const watched = m => (m.type === 'show' || m.type === 'season' ? m.leafCount && m.viewedLeafCount >= m.leafCount : m.viewCount && !m.viewOffset);
 
   function setHubs(all) {
@@ -272,7 +274,7 @@ export function HomeScreen() {
         const row = new Row({
           // Posters by default, Continue Watching included (an episode shows its
           // show's poster, with the progress bar).
-          title: hb.title, kind, caption: kind === 'wide', items: hb.Metadata,
+          title: hb.title, kind, caption: kind === 'wide', items: hb.Metadata, size: homeTileSize(kind),
           onFocus: onFocusItem, onSelect: select, more,
         });
         row.hubId = hb.hubIdentifier;
@@ -433,6 +435,7 @@ export function HomeScreen() {
       ambience.restore();
       if (hideWatched !== (pref('hideWatched') !== 'off')) { hideWatched = pref('hideWatched') !== 'off'; load(); }
       if (sharedHomeWas !== pref('sharedOnHome')) { sharedHomeWas = pref('sharedOnHome'); load(); }
+      rows.forEach(r => r.render());
       bar.show(); // widths can't be measured while the screen was hidden
       renderNav();
       if (builtWith !== prefsVersion()) {
@@ -450,7 +453,11 @@ export function HomeScreen() {
       else armSlides();
       if (zone === 'rows' && rows[rowIndex]) hero.playTrailer(rows[rowIndex].shown());
       // Coming back from playback: progress and Continue Watching changed.
-      if (Date.now() - loadedAt > 5000 || builtShelves !== shelvesVersion()) load();
+      // Skip a full reload right after returning from the artwork picker so
+      // only the changed tile updates without flickering the hero/logo.
+      const fromArtwork = router.pushCount('artwork') !== artRuns;
+      artRuns = router.pushCount('artwork');
+      if (!fromArtwork && (Date.now() - loadedAt > 5000 || builtShelves !== shelvesVersion())) load();
     },
     onKey(action) {
       if (zone === 'nav') {
@@ -489,9 +496,17 @@ export function HomeScreen() {
           if (rowIndex === 0) { setZone(heroOn() ? 'hero' : 'nav'); return true; }
           // The old details tuck down behind their row; the new come down with theirs.
           stepDetails(info, rows[rowIndex - 1].height, -(rows[rowIndex - 1].height + DETAILS_H));
-          rowIndex--; renderRows(); onFocusItem(rows[rowIndex].shown()); return true;
+          rowIndex--; renderRows();
+          clearTimeout(heroTimer); heroTimer = 0; pendingHero = null;
+          showHero(rows[rowIndex].shown());
+          return true;
         case 'down':
-          if (rowIndex < rows.length - 1) { stepDetails(info, -(row.height + DETAILS_H), row.height); rowIndex++; renderRows(); onFocusItem(rows[rowIndex].shown()); }
+          if (rowIndex < rows.length - 1) {
+            stepDetails(info, -(row.height + DETAILS_H), row.height);
+            rowIndex++; renderRows();
+            clearTimeout(heroTimer); heroTimer = 0; pendingHero = null;
+            showHero(rows[rowIndex].shown());
+          }
           return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': if (row.current()) playItem(row.current()); return true;

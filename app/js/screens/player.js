@@ -1193,9 +1193,10 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // player: a text file beside the video, or a text track inside a file
   // playing directly (a converted stream would have to restart for it).
   let rewind = null; // { until }
+  let userDisabledSubs = false;
   function rewindSubs(until) {
     if (rewind) { rewind.until = Math.max(rewind.until, until); return; }
-    if (!pref('rewindSubs') || subStream || !part) return;
+    if (!pref('rewindSubs') || subStream || userDisabledSubs || !part) return;
     const audio = playedAudio() || audioStream;
     const lang = (audio && audio.languageCode) || pref('preferredLanguage');
     const subs = streamsOf(part, 3).filter(s => sameLang(s.languageCode, lang) && !isForced(s));
@@ -1946,7 +1947,10 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   async function choose(col, opt) {
     const server = srv();
-    if (col === 1) endRewindSubs(true); // your pick stands
+    if (col === 1) {
+      endRewindSubs(true); // your pick stands
+      userDisabledSubs = !opt.stream;
+    }
     if (col === 0) audioStream = opt.stream;
     else subStream = opt.stream;
     recordChoice(item); // this episode keeps it, whatever the show's choice
