@@ -6,10 +6,10 @@
 
 <p align="center">
   <b>A fast Plex client for Samsung TVs running Tizen 6.0 and newer.</b><br>
-  Opens in about a second, direct-plays your files, and fixes the annoying parts of watching Plex on a Samsung TV.
+  What the Plex app could've been within politics, budget constraints, and too many chefs in the kitchen.
 </p>
 
-J-FLIX is built on [Velox](https://github.com/SuperDOS/velox), which was built on [SamSUCKS](https://github.com/rfaile313/samsucks) by rfaile313. It talks directly to your own Plex Media Server, so your libraries, users, watch history, playlists, and collections are all right there, just faster and with a lot more control.
+J-FLIX is built on [Velox](https://github.com/SuperDOS/velox). It talks directly to your own Plex Media Server, so your libraries, users, watch history, playlists, and collections are all right there, just faster and with a lot more control (and it has fixed subtitles!)
 
 <img width="1750" height="974" alt="image" src="https://github.com/user-attachments/assets/6f846af0-357f-43b0-b9d6-9699ccb271c1" />
 
@@ -19,7 +19,7 @@ J-FLIX is built on [Velox](https://github.com/SuperDOS/velox), which was built o
 ## What you get
 
 ### 1. Subtitles that actually work
-Enabling subtitles on the official Samsung Plex app has a nasty habit of stalling playback or forcing your server to burn them into the video. J-FLIX reads embedded MKV text subtitles (SRT and ASS) and picture subtitles (PGS and VobSub) directly and draws them on its own layer, so your video keeps direct-playing. You can switch tracks mid-watch, tweak font look and sync, or search and download missing subtitles right from the player.
+WINNER WINNER CHICKEN DINNER! Enabling subtitles on the official Samsung Plex app has a nasty habit of stalling playback or forcing your server to burn them into the video. J-FLIX reads embedded MKV text subtitles (SRT and ASS) and picture subtitles (PGS and VobSub) directly and draws them on its own layer, so your video keeps direct-playing. You can switch tracks mid-watch, tweak font look and sync, or search and download missing subtitles right from the player.
 
 <img width="1747" height="974" alt="image" src="https://github.com/user-attachments/assets/7497a008-81ba-401e-89d9-1e7b0518ad00" />
 
