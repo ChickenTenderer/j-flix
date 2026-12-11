@@ -73,7 +73,8 @@ Older Samsung TVs from 2020 and 2021 run Tizen 6.0 (Chromium 76), which refuses 
 - **Smart rows and airing rows:** Toggleable rows for Top 10 this week, Because you watched, Moods, Film series, Recently aired, and Airing soon.
 - **Shuffle:** Random playback from unwatched or all movies, unwatched or all TV shows, or a mix of both.
 
-<img width="1749" height="972" alt="image" src="https://github.com/user-attachments/assets/cf7a4001-6589-4fd2-bae8-fb366fb10d87" />
+<img width="3500" height="1948" alt="image" src="https://github.com/user-attachments/assets/71c0ad1e-15d5-4bd8-b5be-bc07775a6f37" />
+
 
 ---
 
