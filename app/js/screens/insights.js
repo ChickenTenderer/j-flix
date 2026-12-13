@@ -29,7 +29,7 @@ const PRIOR_WINDOW = { week: 'the 7 days before', month: 'the 30 days before', q
 // single-series chart one hue.
 const INK = { films: '#338CED', episodes: '#E76624', tracks: '#9887EF', time: '#00A888', genres: '#9887EF', decades: '#D28E05', studios: '#E24D8B', hours: '#0AAC23' };
 const PAGE_TOP = 240;
-const PAGE_H = 800;      // leaves ~40px at the bottom so the next page peeks in
+const PAGE_H = 820;      // leaves ~20px at the bottom so the next page peeks in
 const PAGE_W = W - 192;  // full usable width inside the 96px page margins
 const PAGE = 1000;       // history entries per request
 const MOST = 20000;      // and no more than this many (as Diary)

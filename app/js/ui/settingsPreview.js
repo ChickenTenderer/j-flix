@@ -972,8 +972,9 @@ export function createSettingPreview(parent) {
       const feat = media.items.find(x => x.art) || media.items[0];
       h('div', 'sp-osd-title', osd).textContent = (feat && feat.title) || 'Spirited Away';
       if (pref('streamTags')) {
-        const tags = h('div', 'sp-osd-tags', osd);
-        ['4K', 'HDR10', 'EAC3 5.1'].forEach(t => h('span', 'sp-tag', tags).textContent = t);
+        const bot = h('div', 'sp-osd sp-osd-bot', box);
+        const tags = h('div', 'sp-osd-tags', bot);
+        ['4K HDR', 'English · EAC3 5.1', 'CC · English'].forEach(t => h('span', 'sp-tag', tags).textContent = t);
       }
       return;
     }

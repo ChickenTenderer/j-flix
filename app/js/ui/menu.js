@@ -17,7 +17,7 @@ import * as icons from './icons.js';
 // oneLine: long labels end in "…" instead of wrapping (a list of names).
 // fit: the box as wide as its longest row needs, on one line (up to most of
 // the screen), instead of the usual width.
-export function showMenu({ title, subtitle, items, onClose, start = 0, focus = null, anchor = null, oneLine = false, fit = false }) {
+export function showMenu({ title, subtitle, items, onClose, start = 0, focus = null, anchor = null, above = false, oneLine = false, fit = false }) {
   const el = h('div', 'menu-overlay', document.body);
   const box = h('div', 'menu-box' + (oneLine || fit ? ' menu-oneline' : '') + (fit ? ' menu-fit' : ''), el);
   const titleEl = h('div', 'menu-title', box);
@@ -30,10 +30,13 @@ export function showMenu({ title, subtitle, items, onClose, start = 0, focus = n
   const more = h('div', 'menu-more hidden', box);
   more.textContent = '▼  More';
   const rows = [];
+  let hasIcons = false;
   items.forEach(it => {
     if (!it) { h('div', 'menu-sep', track); return; }
     const row = h('div', 'menu-row', track);
-    row.innerHTML = it.icon || (it.stay ? (it.on ? icons.check : icons.uncheck) : icons.arrowRight);
+    const glyph = it.icon != null ? it.icon : (it.stay ? (it.on ? icons.check : icons.uncheck) : '');
+    if (glyph) hasIcons = true;
+    row.innerHTML = glyph;
     if (it.on) row.classList.add('on');
     if (it.adjust) row.classList.add('menu-adjust');
     if (it.className) row.className += ' ' + it.className;
@@ -44,12 +47,20 @@ export function showMenu({ title, subtitle, items, onClose, start = 0, focus = n
     if (it.end) (it.endEl = h('i', 'menu-end', row)).innerHTML = it.end;
     rows.push({ el: row, it });
   });
-  if (anchor) placeUnder(el, box, anchor);
+  if (!hasIcons) box.classList.add('menu-no-icons');
+  if (anchor) (above ? placeAbove : placeUnder)(el, box, anchor);
   loopText(titleEl); // a title too long for the box scrolls round
   const on = items.filter(Boolean).findIndex(it => it.on);
   let index = focus != null ? focus : on >= 0 ? on : start;
   const render = () => {
-    rows.forEach((r, i) => toggleClass(r.el, 'focus', i === index));
+    rows.forEach((r, i) => {
+      toggleClass(r.el, 'focus', i === index);
+      if (oneLine && i !== index && r.it.labelEl && r.it.labelEl.classList.contains('mq-loop')) {
+        r.it.labelEl.classList.remove('mq-loop');
+        r.it.labelEl.textContent = r.it.label;
+      }
+    });
+    if (oneLine && rows[index] && rows[index].it.labelEl) loopText(rows[index].it.labelEl);
     const focused = rows[index] && rows[index].el;
     const room = clip.clientHeight;
     const y = focused ? Math.max(0, Math.min(focused.offsetTop + focused.offsetHeight / 2 - room / 2, track.offsetHeight - room)) : 0;
@@ -118,6 +129,18 @@ function placeUnder(overlay, box, anchor) {
     box.style.right = Math.max(40, Math.round(overlay.offsetWidth - (a.right - o.left) * k)) + 'px';
   }
   box.style.top = Math.round(Math.min(top, overlay.offsetHeight - box.offsetHeight - 40)) + 'px';
+}
+
+// Bottom just above the anchor, right edge lined up with the anchor's right edge.
+function placeAbove(overlay, box, anchor) {
+  const o = overlay.getBoundingClientRect();
+  const a = anchor.getBoundingClientRect();
+  if (!o.width || !a.width) return;
+  const k = overlay.offsetWidth / o.width;
+  box.style.transform = 'none';
+  box.style.right = Math.max(40, Math.round(overlay.offsetWidth - (a.right - o.left) * k)) + 'px';
+  box.style.top = 'auto';
+  box.style.bottom = Math.round(Math.max(40, overlay.offsetHeight - (a.top - o.top) * k + 16)) + 'px';
 }
 
 // For rows whose wording is only known after a lookup (Add/Remove Watchlist).

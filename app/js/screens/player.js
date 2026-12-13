@@ -25,9 +25,10 @@ import { W } from '../util/screen.js';
 import { stopTheme } from '../ui/themeMusic.js';
 import { lastKeyAt } from '../ui/screensaver.js';
 import { PersonScreen } from './person.js';
-import { showMenu } from '../ui/menu.js';
+import { showMenu, relabel } from '../ui/menu.js';
 import { introDbMarkers } from '../plex/introdb.js';
 import { applyTrackChoice, recordChoice, sameLang, isForced } from '../player/tracks.js';
+import { cachedTrackSettings } from '../plex/tracklangs.js';
 import { PictureSubs, embeddedSource, sidecarSource } from '../player/picturesubs.js';
 import { TextSubs, openTextTrack } from '../player/mkvtext.js';
 import { skipMode } from '../player/showskip.js';
@@ -64,13 +65,6 @@ const OSD_HIDE_MS = 4000;
 const SEEK_COMMIT_MS = 900;
 const TIMELINE_MS = 10000;
 
-// Sleep timer (Options): minutes, or 'end' for the end of this video. It
-// outlives one player screen (autoplay replaces the screen each episode),
-// so it lives here. Counts while playing; then a 30 s card, then stop.
-const SLEEP_STEPS = [0, 15, 30, 45, 60, 90, 'end'];
-const SLEEP_WARN_S = 30;
-let sleep = { step: 0, at: 0 };
-const sleepEnd = () => SLEEP_STEPS[sleep.step] === 'end';
 // Passout protection by episodes: how many autoplayed in a row since the
 // last key press. Lives here because autoplay replaces the player screen.
 let autoRun = { count: 0, keyAt: -1 };
@@ -82,16 +76,6 @@ const MARKER_PREFS = { intro: 'introSkip', credits: 'credits', recap: 'recapSkip
 // No credits mark: the up-next card this long before the end.
 const UPNEXT_LEAD = 30000;
 const SKIP_LABELS = { intro: 'Skip Intro', credits: 'Skip Credits', recap: 'Skip Recap', commercial: 'Skip Ad' };
-
-function setSleep(step) {
-  const v = SLEEP_STEPS[step];
-  sleep = { step, at: typeof v === 'number' && v ? Date.now() + v * 60000 : 0 };
-}
-function sleepLabel() {
-  if (sleepEnd()) return 'At the end of this video';
-  if (!sleep.at) return 'Off';
-  return Math.max(1, Math.ceil((sleep.at - Date.now()) / 60000)) + ' min left';
-}
 
 function streamsOf(part, type) {
   return (part && part.Stream || []).filter(s => s.streamType === type);
@@ -205,8 +189,6 @@ function subtitleLabel(s) {
 // pre-roll video) before the movie (Settings → Playback → Cinema trailers).
 // afterTrailers: the movie after its trailers (they're not fetched again).
 export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 0, preroll = null, afterTrailers = false } = {}) {
-  // Dev builds: tests set the sleep timer as the options panel does (a step of SLEEP_STEPS).
-  if (DEV && window.__ss) window.__ss.setSleep = setSleep;
   const el = h('div', 'screen player');
   const stage = h('div', 'player-stage', el);
   const subs = h('div', 'subs', el);
@@ -237,7 +219,6 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   osdLogo.style.display = 'none';
   const osdTitle = h('div', 'osd-title', osdText);
   const osdSub = h('div', 'osd-sub', osdText);
-  const osdTags = h('div', 'osd-tags hidden', osdText); // Settings → Stream tags
   const osdSummary = h('div', 'osd-summary', osdText);
   // Settings → Playback → Cast when paused: who's starring, under the title
   // while paused; ▲ from the seek bar focuses a face, OK
@@ -266,19 +247,21 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // else Settings → Playback's; commercials always Settings'.
   const markerMode = type => (type === 'commercial' ? pref(MARKER_PREFS[type]) : skipMode(item, type));
   const CONTROLS = [
-    { group: 'left', icon: icons.subtitles, name: 'Audio & Subtitles', run: () => openPanel() },
     { group: 'mid', icon: icons.skip(-1, back), run: () => jumpBy(-back * 1000) },
     { group: 'mid', pause: true, run: () => togglePause() },
     { group: 'mid', icon: icons.skip(1, forward), run: () => jumpBy(forward * 1000) },
     { group: 'right', icon: icons.list, name: 'Play queue', run: () => openQueue(), hidden: true },
+    { group: 'right', icon: icons.audio, name: 'Audio', run: () => openAudio() },
+    { group: 'right', icon: icons.subtitles, name: 'Subtitles', run: () => openSubtitles() },
     { group: 'right', icon: icons.gear, name: 'Options', run: () => openOptions() },
   ];
-  const PLAY_CTL = 2;
+  const PLAY_CTL = 1;
   const controls = h('div', 'osd-controls', osdBottom);
   const chaptersHint = h('div', 'osd-chapters-hint hidden', osdBottom);
   chaptersHint.innerHTML = '<span>Chapters</span><span class="osd-chapters-arrow">▼</span>';
   const groups = {};
   ['left', 'mid', 'right'].forEach(g => { groups[g] = h('div', 'osd-ctl-' + g, controls); });
+  const osdTags = h('div', 'osd-tags hidden', groups.left);
   const ctlEls = CONTROLS.map(c => {
     const b = h('div', 'osd-ctl', groups[c.group]);
     if (c.icon) b.innerHTML = c.icon;
@@ -287,8 +270,12 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     return b;
   });
   const QUEUE_CTL = CONTROLS.findIndex(c => c.name === 'Play queue');
-  // Chapter marks on the seek bar, and the chapter strip.
-  const ticks = h('div', 'osd-ticks', bar);
+  const AUDIO_CTL = CONTROLS.findIndex(c => c.name === 'Audio');
+  const SUB_CTL = CONTROLS.findIndex(c => c.name === 'Subtitles');
+  const OPT_CTL = CONTROLS.findIndex(c => c.name === 'Options');
+  // Chapter marks on the seek bar (under the knob), and the chapter strip.
+  const ticks = h('div', 'osd-ticks');
+  bar.insertBefore(ticks, knob);
   // Intro, recap, credits and ads as shaded stretches of the bar (under the knob).
   const marks = h('div', 'osd-marks');
   bar.insertBefore(marks, knob);
@@ -302,8 +289,6 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   const panel = h('div', 'tracks hidden', el);
   const upnext = h('div', 'upnext hidden', el);
-  const sleepCard = h('div', 'upnext sleep-card hidden', el);
-  let sleepTimer = 0;
   const skipBtn = h('div', 'skip hidden', el);
   const errorEl = h('div', 'player-error hidden', el);
   // Stopped from the server (Plex dashboard → Stop): its own card, with the
@@ -365,7 +350,6 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       if (!started) return;
       position = base + ms;
       if (rewind && position >= rewind.until) endRewindSubs();
-      if (sleep.at && Date.now() >= sleep.at && !sleepTimer) sleepCountdown();
       if (seekTarget == null) {
         renderProgress(position);
         updateSkip(position);
@@ -425,6 +409,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
 
   function renderControls() {
     ctlEls.forEach((c, i) => toggleClass(c, 'focus', i === ctlIndex));
+    toggleClass(bar, 'focus', ctlIndex < 0 && castIndex < 0);
     const icon = paused ? icons.play : icons.pause;
     const pe = ctlEls[PLAY_CTL];
     if (pe._icon !== icon) { pe._icon = icon; pe.innerHTML = icon; }
@@ -514,7 +499,6 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     cast = pref('castOnPause') ? (item.Role || []).slice(0, 10) : [];
     osdCast.innerHTML = '';
     if (!cast.length) return;
-    h('div', 'osd-cast-head', osdCast).textContent = 'Starring';
     const list = h('div', 'osd-cast-list', osdCast);
     cast.forEach((r, i) => {
       const p = h('div', 'osd-person', list);
@@ -532,6 +516,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     castIndex = cast.length ? Math.max(-1, Math.min(cast.length - 1, i)) : -1;
     cast.forEach((r, j) => toggleClass(r._el, 'focus', j === castIndex));
     toggleClass(osdCast, 'picking', castIndex >= 0);
+    toggleClass(bar, 'focus', ctlIndex < 0 && castIndex < 0);
   }
   function pickCast() {
     const r = cast[castIndex];
@@ -618,7 +603,6 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     closeChapters();
     closeQueue();
     hideUpnext();
-    if (sleepTimer) cancelSleep();
     toggleClass(skipBtn, 'hidden', true);
     stoppedByServer = true;
     stoppedEl.innerHTML = '';
@@ -1073,7 +1057,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       partStart = 0;
       rewind = null;
       // Your audio and subtitles for the show or movie, else its library's rule.
-      await applyTrackChoice(item, part).catch(e => warn('track choice failed', e));
+      await applyTrackChoice(item, part, cachedTrackSettings()).catch(e => warn('track choice failed', e));
       if (!alive) return;
       const audios = streamsOf(part, 2);
       audioStream = audios.find(s => s.selected) || audios[0] || null;
@@ -1348,7 +1332,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         closeChapters();
         goToChapter(chapterIndex);
         return true;
-      case 'back': case 'up': closeChapters(); showOsd(); return true;
+      case 'back': case 'up': closeChapters(); ctlIndex = PLAY_CTL; showOsd(); return true;
     }
     return true;
   }
@@ -1549,31 +1533,87 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   let panelHeads = [];
   let searchToken = 0;
 
-  function openPanel(col) {
+  function osdResume() {
+    if (!el.classList.contains('osd-on')) return;
+    renderControls();
+    showOsd();
+  }
+
+  function openAudio() {
+    clearTimeout(osdTimer);
     const audios = streamsOf(part, 2);
+    showMenu({
+      title: 'Audio',
+      anchor: ctlEls[AUDIO_CTL],
+      above: true,
+      oneLine: true,
+      items: audios.map(s => ({
+        label: s.displayTitle || s.language || 'Track',
+        icon: '',
+        on: s === audioStream,
+        run: () => choose(0, { stream: s }),
+      })),
+      onClose: osdResume,
+    });
+  }
+
+  function openSubtitles() {
+    clearTimeout(osdTimer);
     const texts = streamsOf(part, 3);
-    panelMode = 'tracks';
-    searchToken++;
-    panelHeads = [{ name: 'Audio', icon: icons.audio }, { name: 'Subtitles', icon: icons.subtitles }];
-    panelLists = [
-      audios.map(s => ({ label: s.displayTitle || s.language || 'Track', stream: s, on: s === audioStream })),
-      [{ label: 'Off', stream: null, on: !subStream }]
-        .concat(texts.map(s => ({ label: subtitleLabel(s), stream: s, on: s === subStream })))
-        .concat([{ label: 'Search subtitles…', search: true }]),
-    ];
-    panelIndex = panelLists.map(l => Math.max(0, l.findIndex(x => x.on)));
-    panelCol = col || 0;
-    showPanel();
+    showMenu({
+      title: 'Subtitles',
+      anchor: ctlEls[SUB_CTL],
+      above: true,
+      oneLine: true,
+      items: [{ label: 'Off', icon: '', on: !subStream, run: () => choose(1, { stream: null }) }]
+        .concat(texts.map(s => ({
+          label: subtitleLabel(s),
+          icon: '',
+          on: s === subStream,
+          run: () => choose(1, { stream: s }),
+        })))
+        .concat([{ label: 'Search subtitles…', icon: '', run: () => openSearch() }]),
+      onClose: osdResume,
+    });
   }
 
   function openOptions() {
-    panelMode = 'options';
+    clearTimeout(osdTimer);
     searchToken++;
-    panelHeads = [{ name: 'Options', icon: icons.gear }];
-    panelLists = [optionRows()];
-    panelIndex = [1];
-    panelCol = 0;
-    showPanel();
+    const rows = optionRows();
+    const items = [];
+    const mapped = [];
+    const refresh = () => {
+      const fresh = optionRows().filter(r => !r.heading);
+      mapped.forEach((it, i) => {
+        if (fresh[i]) relabel(it, it.label, fresh[i].value || '');
+      });
+    };
+    rows.forEach(r => {
+      if (r.heading) {
+        if (items.length) items.push(null);
+        return;
+      }
+      const it = r.pick
+        ? { label: r.label, icon: '', end: r.value || '', run: () => r.pick() }
+        : {
+          label: r.label,
+          icon: '',
+          end: r.value || '',
+          stay: true,
+          adjust: dir => { r.step(dir); refresh(); },
+          run: () => { if (r.reset) r.reset(); else r.step(1); refresh(); },
+        };
+      items.push(it);
+      mapped.push(it);
+    });
+    showMenu({
+      title: 'Options',
+      anchor: ctlEls[OPT_CTL],
+      above: true,
+      items,
+      onClose: osdResume,
+    });
   }
 
   function showPanel() {
@@ -1582,7 +1622,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     // Subtitles move into the space left of the panel.
     toggleClass(el, 'side-on', true);
     toggleClass(el, 'side-wide', panelMode !== 'options' && panelMode !== 'fonts');
-    hideOsd();
+    clearTimeout(osdTimer);
   }
 
   // Options: quality, subtitle look and sync. OK changes the value in place
@@ -1602,12 +1642,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       { label: 'Quality', value: limitNow().label, pick: pickQuality },
       { label: 'File info', value: '', pick: () => showFileInfo(item) },
       { label: 'Playback info', value: store.get('playbackInfo', false) ? 'On' : 'Off', step: () => setInfo(!store.get('playbackInfo', false)) },
-      // Fit / Stretch, saved as the default too (Settings → Playback → Display).
-      { label: 'Sleep timer', value: sleepLabel(), step: dir => setSleep((sleep.step + dir + SLEEP_STEPS.length) % SLEEP_STEPS.length) },
       // Original / 5.1 / Stereo: reopens at the same spot (saved as the default too).
       { label: 'Audio channels', value: AUDIO_CHANNELS[pref('audioChannels')] || 'Original', step: dir => setChannels(dir) },
-      { label: 'Display', value: pref('displayMode') === 'stretch' ? 'Stretch' : 'Fit',
-        step: () => { setPref('displayMode', pref('displayMode') === 'stretch' ? 'fit' : 'stretch'); player.setDisplay(pref('displayMode')); } },
       { heading: 'Subtitles' },
       sub('Size', SUB_SIZES[subStyle.size][0], look('size', SUB_SIZES)),
       sub('Colour', SUB_COLOURS[subStyle.colour][0], look('colour', SUB_COLOURS)),
@@ -1704,8 +1740,12 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         audio = { text: aName({ codec: t.audioCodec, channels: t.audioChannels }), conv: aName(audioStream) };
       }
     }
+    const audioLang = audioStream && audioStream.language ? audioStream.language + ' · ' : '';
+    if (audio.text) audio = Object.assign({}, audio, { text: audioLang + audio.text });
+    const subLang = subStream ? (subStream.language || subStream.displayTitle || 'On') : 'Off';
+    const subTag = { text: 'CC · ' + subLang };
     osdTags.innerHTML = '';
-    [video, audio].forEach(x => {
+    [video, audio, subTag].forEach(x => {
       if (!x.text) return;
       const tag = h('span', 'osd-tag' + (x.conv ? ' conv' : ''), osdTags);
       tag.textContent = x.text + (x.conv ? '  ·  converted from ' + x.conv : '');
@@ -1769,6 +1809,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const current = quality === CONVERT ? CONVERT : fits ? 'original' : limit.kbps;
     const choice = (id, label) => ({
       label,
+      icon: '',
       on: id === current,
       run: () => {
         if (id === current && id !== CONVERT) return;
@@ -1777,8 +1818,11 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     });
     showMenu({
       title: 'Quality',
+      anchor: ctlEls[OPT_CTL],
+      above: true,
       items: [choice('original', originalLabel(media)), choice(CONVERT, streamLimit(CONVERT, srv().uri, convertKbps).label)]
         .concat(rungsFor(media).map(q => choice(q.id, q.label))),
+      onClose: osdResume,
     });
   }
 
@@ -1813,7 +1857,9 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const keys = Object.keys(AUDIO_CHANNELS);
     setPref('audioChannels', keys[(keys.indexOf(String(pref('audioChannels'))) + dir + keys.length) % keys.length]);
     if (!alive || !started) return;
-    mode = decideMode();
+    const next = decideMode();
+    if (next === 'direct' && mode === 'direct') return;
+    mode = next;
     triedFallback = false;
     open(position).catch(e => failed(e.message));
   }
@@ -1824,6 +1870,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     toggleClass(el, 'side-on', false);
     toggleClass(el, 'side-wide', false);
     previewSubs(false);
+    osdResume();
   }
 
   // The TV's language and English first, then the file's languages, then the rest.
@@ -1841,32 +1888,52 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   }
 
   function openSearch() {
-    panelMode = 'search';
-    panelHeads = [{ name: 'Language', icon: icons.subtitles }, { name: 'Download', icon: icons.search }];
-    panelLists = [searchLanguages().map(l => ({ label: l.name, lang: l.code })), [{ label: 'Choose a language', status: true }]];
-    panelIndex = [0, 0];
-    panelCol = 0;
-    renderPanel();
+    clearTimeout(osdTimer);
+    showMenu({
+      title: 'Search subtitles',
+      anchor: ctlEls[SUB_CTL],
+      above: true,
+      oneLine: true,
+      items: searchLanguages().map(l => ({ label: l.name, icon: '', run: () => runSearch(l) })),
+      onClose: osdResume,
+    });
   }
 
-  async function runSearch(opt) {
+  async function runSearch(lang) {
     const token = ++searchToken;
-    panelLists[0].forEach(o => { o.on = o === opt; });
-    panelLists[1] = [{ label: 'Searching…', status: true }];
-    panelIndex[1] = 0;
-    renderPanel();
+    clearTimeout(osdTimer);
+    const loading = showMenu({
+      title: 'Subtitles · ' + lang.name,
+      anchor: ctlEls[SUB_CTL],
+      above: true,
+      oneLine: true,
+      items: [{ label: 'Searching…', stay: true, run: () => {} }],
+      onClose: () => { searchToken++; if (el.classList.contains('osd-on')) showOsd(); },
+    });
     let results = null;
     try {
-      results = await srv().searchSubtitles(item.ratingKey, opt.lang);
+      results = await srv().searchSubtitles(item.ratingKey, lang.code);
     } catch (e) {
       warn('subtitle search failed', e.message);
     }
     if (token !== searchToken) return;
-    panelLists[1] = !results ? [{ label: 'Search failed', status: true }]
-      : !results.length ? [{ label: 'Nothing found', status: true }]
-      : results.map(r => ({ label: (r.hearingImpaired ? '[SDH]  ' : '') + (r.title || r.displayTitle), result: r }));
-    if (results && results.length) panelCol = 1;
-    renderPanel();
+    loading.close();
+    clearTimeout(osdTimer);
+    const items = !results ? [{ label: 'Search failed', icon: '', run: () => openSearch() }]
+      : !results.length ? [{ label: 'Nothing found', icon: '', run: () => openSearch() }]
+      : results.map(r => ({
+        label: (r.hearingImpaired ? '[SDH]  ' : '') + (r.title || r.displayTitle),
+        icon: '',
+        run: () => download({ result: r }),
+      }));
+    showMenu({
+      title: 'Subtitles · ' + lang.name,
+      anchor: ctlEls[SUB_CTL],
+      above: true,
+      oneLine: true,
+      items,
+      onClose: osdResume,
+    });
   }
 
   // The server downloads the file and adds it to the part as an external
@@ -1875,7 +1942,15 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const token = ++searchToken;
     const server = srv();
     const before = streamsOf(part, 3).map(s => s.id);
-    setText(panel.querySelector('.tracks-opt.focus'), 'Downloading…');
+    clearTimeout(osdTimer);
+    const busy = showMenu({
+      title: 'Subtitles',
+      anchor: ctlEls[SUB_CTL],
+      above: true,
+      oneLine: true,
+      items: [{ label: 'Downloading…', icon: '', stay: true, run: () => {} }],
+      onClose: () => { searchToken++; if (el.classList.contains('osd-on')) showOsd(); },
+    });
     try {
       await server.downloadSubtitle(item.ratingKey, opt.result);
       let added = null;
@@ -1888,14 +1963,22 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       }
       if (token !== searchToken || !alive) return;
       if (!added) throw new Error('the new subtitle never appeared');
+      busy.close();
       log('subtitle downloaded', added.displayTitle, added.title || '');
       choose(1, { stream: added });
     } catch (e) {
       warn('subtitle download failed', e.message);
       if (token !== searchToken) return;
-      panelLists[1] = [{ label: 'Download failed', status: true }];
-      panelIndex[1] = 0;
-      renderPanel();
+      busy.close();
+      clearTimeout(osdTimer);
+      showMenu({
+        title: 'Subtitles',
+        anchor: ctlEls[SUB_CTL],
+        above: true,
+        oneLine: true,
+        items: [{ label: 'Download failed', icon: '', run: () => openSubtitles() }],
+        onClose: osdResume,
+      });
     }
   }
 
@@ -1953,6 +2036,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     }
     if (col === 0) audioStream = opt.stream;
     else subStream = opt.stream;
+    renderTags();
     recordChoice(item); // this episode keeps it, whatever the show's choice
     server.selectStreams(part.id, {
       audioStreamID: audioStream ? audioStream.id : undefined,
@@ -1979,7 +2063,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   function panelKey(action) {
     if (panelMode === 'fonts') return fontsKey(action);
     if (action === 'back') {
-      if (panelMode === 'search') openPanel();
+      if (panelMode === 'search') { closePanel(); openSubtitles(); }
       else closePanel();
       return true;
     }
@@ -2137,56 +2221,15 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     hideUpnext();
     if (preroll) { nextPreroll(false); return; }
     if (!queue.length && item.type !== 'episode') { exit(); return; }
-    if (sleepEnd()) { exit(); return; } // Sleep timer: at the end of this video
     showUpnext(true);
   }
 
   function playNext() {
     clearInterval(upnextTimer);
-    if (sleepEnd()) { exit(); return; }
     router.replace(PlayerScreen(nextItem, { offset: 0, queue: queue.slice(1) }));
   }
 
-  // The sleep timer ran out: pause and count down on a card; OK keeps
-  // watching (timer off), Back stops now.
-  function sleepCountdown() {
-    if (!paused) togglePause();
-    closePanel();
-    if (!chapterStrip.classList.contains('hidden')) closeChapters();
-    closeQueue();
-    hideOsd();
-    let left = SLEEP_WARN_S;
-    sleepCard.innerHTML = '';
-    const text = h('div', 'upnext-text', sleepCard);
-    const label = h('div', 'upnext-label', text);
-    h('div', 'upnext-title', text).textContent = 'Sleep timer';
-    h('div', 'upnext-hint', text).textContent = 'OK to keep watching · Back to stop now';
-    const fill = h('i', '', h('div', 'upnext-bar', sleepCard));
-    const render = () => {
-      setText(label, 'Stopping in ' + left);
-      setTransform(fill, 'scaleX(' + ((SLEEP_WARN_S - left) / SLEEP_WARN_S).toFixed(3) + ')');
-    };
-    render();
-    toggleClass(sleepCard, 'hidden', false);
-    sleepTimer = setInterval(() => {
-      left--;
-      render();
-      if (left <= 0) exit();
-    }, 1000);
-  }
-
-  function cancelSleep() {
-    clearInterval(sleepTimer);
-    sleepTimer = 0;
-    toggleClass(sleepCard, 'hidden', true);
-    setSleep(0);
-  }
-
   function exit() {
-    // Leaving the player ends the sleep timer (autoplay doesn't come through here).
-    clearInterval(sleepTimer);
-    sleepTimer = 0;
-    setSleep(0);
     router.back();
   }
 
@@ -2205,7 +2248,6 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     clearInterval(textTimer);
     textSubs.stop();
     stopSubStream();
-    clearInterval(sleepTimer);
     player.destroy();
     if (burned !== undefined) srv().stopTranscode(playSession);
     document.documentElement.classList.remove('playing');
@@ -2236,11 +2278,6 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     onKey(action) {
       if (stoppedByServer) {
         if (action === 'enter' || action === 'back' || action === 'stop') exit();
-        return true;
-      }
-      if (sleepTimer) {
-        if (action === 'enter') { cancelSleep(); if (paused) togglePause(); return true; }
-        if (action === 'back' || action === 'stop') { exit(); return true; }
         return true;
       }
       if (upnextState === 'end') {

@@ -6,7 +6,7 @@ import { serverOf, isShared } from '../session.js';
 import { serverColour, PEOPLE } from '../plex/shared.js';
 import { airLabel } from '../plex/airing.js';
 import { progress, episodeLabel, metaLine } from '../util/format.js';
-import { check, dots, bookmarkFilled, stack as stackIcon, collection as collectionIcon, personPlaceholder } from './icons.js';
+import { check, dots, bookmarkFilled, stack as stackIcon, collection as collectionIcon, personPlaceholder, film as filmIcon, tv as tvIcon, music as musicIcon } from './icons.js';
 import { pref, prefsVersion } from '../util/prefs.js';
 import { W } from '../util/screen.js';
 
@@ -15,7 +15,7 @@ export const KINDS = {
   wide: { w: 400, h: 225 },
   grid: { w: 216, h: 324 },
   episode: { w: 384, h: 216 },
-  person: { w: 180, h: 180 },
+  person: { w: 210, h: 210 },
   list: { w: W - 192, h: 150 }, // library list view: a small poster, then title, details and summary (clear of the A–Z rail)
   review: { w: 520, h: 236 },   // a text card: who, when, stars, the review
 };
@@ -41,6 +41,8 @@ export function createTile(kind, { caption = false, size = KINDS[kind] } = {}) {
   frame.style.height = pic.h + 'px';
   const img = h('img', 'tile-img', frame);
   const ph = h('div', 'tile-ph', frame);
+  const phIcon = kind === 'person' ? null : h('div', 'tile-ph-icon', ph);
+  const phText = kind === 'person' ? null : h('div', 'tile-ph-text', ph);
   img.alt = '';
   const badges = h('div', 'tile-badges', frame);
   const badge = h('div', 'tile-badge', badges);
@@ -65,7 +67,7 @@ export function createTile(kind, { caption = false, size = KINDS[kind] } = {}) {
     sub = h('div', 'tile-sub', el);
     sub.style.width = size.w + 'px';
   }
-  return { el, frame, img, ph, badges, badge, ep, bar, fill, cap, sub, text, kind, size, pic, item: null, gen: -1 };
+  return { el, frame, img, ph, phIcon, phText, badges, badge, ep, bar, fill, cap, sub, text, kind, size, pic, item: null, gen: -1 };
 }
 
 function artFor(item, kind) {
@@ -299,8 +301,10 @@ export function fillTile(tile, item) {
     const phSvg = personPlaceholder(item);
     if (tile.ph._svg !== phSvg) { tile.ph._svg = phSvg; tile.ph.innerHTML = phSvg; }
   } else {
-    tile.ph._svg = '';
-    setText(tile.ph, titleFor(item, kind));
+    const phSvg = item.type === 'show' || item.type === 'season' || item.type === 'episode' ? tvIcon
+      : item.type === 'artist' || item.type === 'album' || item.type === 'track' ? musicIcon : filmIcon;
+    if (tile.phIcon && tile.phIcon._svg !== phSvg) { tile.phIcon._svg = phSvg; tile.phIcon.innerHTML = phSvg; }
+    setText(tile.phText || tile.ph, titleFor(item, kind));
   }
   mosaic(tile, item, server);
 
@@ -368,7 +372,7 @@ export function fillTile(tile, item) {
   if (kind === 'list') {
     setText(tile.cap, titleFor(item, kind));
     setText(tile.sub, item.type === 'collection' ? (item.childCount || 0) + ' items'
-      : item.sub != null ? [item.sub, metaLine(item)].filter(Boolean).join('  ·  ') : metaLine(item));
+      : item.sub != null ? [item.sub, metaLine(item)].filter(Boolean).join('\u00a0\u00a0\u00a0') : metaLine(item));
     setText(tile.text, spoiler(item) ? '' : item.summary || '');
   } else if (tile.cap) {
     setText(tile.cap, kind === 'episode' ? episodeTitle(item) : titleFor(item, kind));

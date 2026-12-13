@@ -4,6 +4,8 @@ import { h, setText, setTransform, toggleClass, fitText } from '../util/dom.js';
 import { Row } from '../ui/row.js';
 import { pickCarousel, notInterested } from '../ui/carousel.js';
 import { showLogo } from '../ui/logo.js';
+import { prefetch } from '../ui/images.js';
+import { loadDetails } from '../plex/discover.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
 import { session, serverOf } from '../session.js';
@@ -28,7 +30,7 @@ import { publishPreview } from '../platform/preview.js';
 import { TopNav } from '../ui/topnav.js';
 import { showMenu } from '../ui/menu.js';
 
-const ROWS_TOP = 600;
+const ROWS_TOP = 516;
 
 export function heroArtPath(item) {
   if (item.type === 'episode' || item.type === 'season') return item.grandparentArt || item.art;
@@ -93,6 +95,7 @@ export function HomeScreen() {
   let visible = true; // this screen is on top (not behind another screen or playback)
   let heroTimer = 0;
   let artTimer = 0;
+  let warmTimer = 0;
   let reportedPaint = false;
 
   let builtShelves = shelvesVersion();
@@ -120,9 +123,9 @@ export function HomeScreen() {
     // Under the show's logo: which episode, or which season (with its episode count).
     // (A hidden title: the line already says S2 · E5.)
     const which = item.type === 'episode' ? (spoilerTitle(item) ? '' : episodeTitle(item))
-      : item.type === 'season' ? item.title + (item.leafCount ? '  ·  ' + item.leafCount + (item.leafCount === 1 ? ' episode' : ' episodes') : '') : '';
+      : item.type === 'season' ? item.title + (item.leafCount ? '\u00a0\u00a0\u00a0' + item.leafCount + (item.leafCount === 1 ? ' episode' : ' episodes') : '') : '';
     const rest = metaLine(item, { score: false });
-    setText(heroMeta, which && rest ? which + '  ·  ' + rest : which || rest);
+    setText(heroMeta, which && rest ? which + '\u00a0\u00a0\u00a0' + rest : which || rest);
     renderRatings(heroRatings, item);
     setText(heroSummary, item.summary || '');
     // A season without a summary of its own gets its show's.
@@ -142,6 +145,28 @@ export function HomeScreen() {
       hero.set(url);
     }, Math.max(isFast() ? 350 : 120, stepping));
     hero.playTrailer(visible && zone === 'rows' ? item : null);
+    // Warm the logo and backdrop for immediate neighbours after focus settles.
+    clearTimeout(warmTimer);
+    warmTimer = setTimeout(() => {
+      if (dead || !visible || isFast()) return;
+      if (zone === 'hero') { if (heroItem) loadDetails(heroItem).catch(() => {}); return; }
+      if (zone !== 'rows') return;
+      const cur = rows[rowIndex];
+      if (!cur) return;
+      // The focused title's plex.tv record, so its advisory and ratings are ready for OK.
+      if (cur.current()) loadDetails(cur.current()).catch(() => {});
+      const near = [cur.items[cur.index - 1], cur.items[cur.index + 1], rows[rowIndex + 1] && rows[rowIndex + 1].current()].filter(Boolean);
+      const urls = [];
+      near.forEach(it => {
+        const s = serverOf(it);
+        if (!s) return;
+        const lp = clearLogo(it);
+        if (lp) urls.push(s.image(lp, 640, 200, { format: 'png' }));
+        const ap = heroArtPath(it);
+        if (ap) urls.push(s.image(ap, 1344, 756));
+      });
+      if (urls.length) prefetch(urls);
+    }, 260);
   }
 
   let pendingHero = null;
@@ -266,15 +291,19 @@ export function HomeScreen() {
           else openItem(item);
         };
         const kind = kindFor(hb);
+        const isMusic = /^(artist|album|track)$/.test(hb.type || '')
+          || (hb.Metadata && hb.Metadata.length && hb.Metadata.every(m => m && /^(artist|album|track)$/.test(m.type || '')));
+        const baseSize = homeTileSize(kind);
+        const tileSize = isMusic && kind === 'poster' ? { w: baseSize.w, h: baseSize.w } : baseSize;
         const menu = item => itemMenu(item, { continueWatching: resumable, onChange: load });
         // Plex says there's more than the row holds: a View all tile at the end.
         const more = hb.more && hb.key
-          ? { onSelect: () => openHub({ title: hb.title, key: hb.key, $srv: hb.$srv }, { select, menu, play: item => playItem(item) }) }
+          ? { onSelect: () => openHub({ title: hb.title, key: hb.key, $srv: hb.$srv }, { select, menu, play: item => playItem(item), square: isMusic }) }
           : null;
         const row = new Row({
           // Posters by default, Continue Watching included (an episode shows its
           // show's poster, with the progress bar).
-          title: hb.title, kind, caption: kind === 'wide', items: hb.Metadata, size: homeTileSize(kind),
+          title: hb.title, kind, caption: kind === 'wide', items: hb.Metadata, size: tileSize,
           onFocus: onFocusItem, onSelect: select, more,
         });
         row.hubId = hb.hubIdentifier;

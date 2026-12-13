@@ -2,6 +2,8 @@
 import { h, setText, setTransform, fitText, toggleClass } from '../util/dom.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { showLogo } from '../ui/logo.js';
+import { prefetch } from '../ui/images.js';
+import { loadDetails } from '../plex/discover.js';
 import { renderRatings } from '../ui/ratings.js';
 import { spoiler, spoilerTitle, episodeTitle } from '../ui/tile.js';
 import { blurSummary } from '../ui/spoilertext.js';
@@ -19,7 +21,7 @@ import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
 import { TopNav, sectionBarId } from '../ui/topnav.js';
 
 const TOP = 200;
-const HERO_TOP = 600; // as Home's rows
+const HERO_TOP = 516; // as Home's rows
 
 // load(): Promise<[{ title, items, wide?, continueWatching?, onSelect?, onMenu? }]>
 // tabs: a library (section) whose tabs go across the top instead of the
@@ -47,6 +49,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
   let heroItem = null;
   let heroTimer = 0;
   let artTimer = 0;
+  let warmTimer = 0;
 
   // The focused title, as Home shows it.
   function showHero(item) {
@@ -58,7 +61,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       item.type === 'episode' ? item.grandparentTitle : item.title, () => fitText(heroTitle, 64, 40));
     const which = item.type === 'episode' && !spoilerTitle(item) ? episodeTitle(item) : '';
     const rest = metaLine(item, { score: false });
-    setText(heroMeta, which && rest ? which + '  ·  ' + rest : which || rest);
+    setText(heroMeta, which && rest ? which + '\u00a0\u00a0\u00a0' + rest : which || rest);
     renderRatings(heroRatings, item);
     setText(heroSummary, item.summary || '');
     blurSummary(heroSummaryWrap, heroSummary, spoiler(item) && !!item.summary);
@@ -74,6 +77,24 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       art.set(url);
     }, Math.max(isFast() ? 350 : 120, stepping));
     art.playTrailer(item);
+    clearTimeout(warmTimer);
+    warmTimer = setTimeout(() => {
+      if (!alive || !visible || isFast() || !rows[rowIndex]) return;
+      const cur = rows[rowIndex].row;
+      if (cur.current()) loadDetails(cur.current()).catch(() => {});
+      const next = rows[rowIndex + 1] && rows[rowIndex + 1].row;
+      const near = [cur.items[cur.index - 1], cur.items[cur.index + 1], next && next.current()].filter(Boolean);
+      const urls = [];
+      near.forEach(it => {
+        const s = serverOf(it);
+        if (!s) return;
+        const lp = clearLogo(it);
+        if (lp) urls.push(s.image(lp, 640, 200, { format: 'png' }));
+        const ap = heroArtPath(it);
+        if (ap) urls.push(s.image(ap, 1344, 756));
+      });
+      if (urls.length) prefetch(urls);
+    }, 260);
   }
   function onFocusItem(it) {
     if (!it) return;
@@ -117,8 +138,10 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
   const clip = h('div', 'rows-clip', el);
   // With the hero the clip is the whole screen: rows above the focused one
   // go on up past its details and off the top (ui/stepinfo.js).
-  const base = withHero ? HERO_TOP : 0;
-  const clipTop = withHero ? 0 : (tools.length && !libTabs ? 228 : TOP);
+  // Without the hero, leave 16px inside the clip so focus-magnify's lifted row
+  // title (-14px) is never clipped at the top edge.
+  const base = withHero ? HERO_TOP : 16;
+  const clipTop = withHero ? 0 : (tools.length && !libTabs ? 216 : TOP - 16);
   clip.style.top = clipTop + 'px';
   if (tools.length && !libTabs) status.style.top = '280px';
   const body = h('div', 'rows-body', clip);

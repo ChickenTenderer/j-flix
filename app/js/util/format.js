@@ -86,7 +86,7 @@ export function metaLine(item, { score = true, edition: withEdition = true, year
     parts.push(duration(item.duration));
   }
   if (score && item.audienceRating) parts.push('★ ' + Number(item.audienceRating).toFixed(1));
-  return parts.join('  ·  ');
+  return parts.join('\u00a0\u00a0\u00a0');
 }
 
 const percent = v => Math.round(v * 10) + '%';

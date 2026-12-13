@@ -74,7 +74,7 @@ export function RequestTitleScreen(initial, { openItem }) {
     parts.push(initial.type === 'movie' ? 'Movie' : 'TV show');
     if (t && t.ref.type === 'tv' && t.seasons.length) parts.push(t.seasons.length + (t.seasons.length === 1 ? ' season' : ' seasons'));
     if (t && t.runtime > 0) parts.push(duration(t.runtime * 60000));
-    return parts.concat(((t && t.genres) || []).slice(0, 3)).join('  ·  ');
+    return parts.concat(((t && t.genres) || []).slice(0, 3)).join('\u00a0\u00a0\u00a0');
   }
 
   function statusText() {

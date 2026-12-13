@@ -77,7 +77,7 @@ export const cachedTrackSettings = () => (cache && cache.token === session.token
 export async function setTrackSetting(field, value) {
   const params = { [field]: value };
   try {
-    await request(USER, { method: 'PUT', token: session.token, params });
+    await request(USER + '/profile', { method: 'PUT', token: session.token, params });
   } catch (e) {
     await request(USER_FALLBACK + '/profile', { method: 'PUT', token: session.token, params });
   }

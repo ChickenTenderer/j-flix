@@ -15,11 +15,13 @@ import { setActiveItem } from '../plex/discover.js';
 const GAP = 28;
 const LEFT = 96;
 const RIGHT = 96;   // the last tile stops this far from the right edge
+const MUSIC_TYPES = { artist: 1, album: 1, track: 1 };
+const isMusicRow = list => list && list.length && list.every(it => it && MUSIC_TYPES[it.type]);
 
 export class Row {
-  constructor({ title, kind = 'poster', size = KINDS[kind], items = [], caption = false, onFocus, onSelect, more = null }) {
+  constructor({ title, kind = 'poster', size, items = [], caption = false, onFocus, onSelect, more = null }) {
     this.kind = kind;
-    this.size = size; // the kind's tile size unless given (Fix match uses bigger posters)
+    this.size = size || (kind === 'poster' && isMusicRow(items) ? { w: 240, h: 240 } : KINDS[kind]); // square for music artists/albums/tracks
     this.step = this.size.w + GAP;
     this.items = items;
     this.index = 0;
@@ -47,7 +49,7 @@ export class Row {
     // Pop and Magnify grow the focused poster 10%: room under it, or it
     // reaches the next row's title.
     const grows = pref('focusStyle') === 'pop' || pref('focusStyle') === 'magnify';
-    this.height = (title ? 64 : 0) + this.size.h + this.captionH + 24 + (grows ? 20 : 0);
+    this.height = (title ? 52 : 0) + this.size.h + this.captionH + 40 + (grows ? 20 : 0);
 
     // Enough tiles to cover the screen edge to edge, plus one on each side.
     this.poolSize = Math.ceil(W / this.step) + 3;

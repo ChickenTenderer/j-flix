@@ -24,7 +24,7 @@ import { metaLine, duration, clock } from '../util/format.js';
 import * as store from '../util/store.js';
 import { pref, prefsVersion, SPACING, hidesWatched, isWatched } from '../util/prefs.js';
 import { onLibraryChange, onTitleChange } from '../plex/events.js';
-import { cachedAwards, loadAwards, cachedCriticRating, loadCriticRating } from '../plex/discover.js';
+import { cachedAwards, loadAwards, cachedCriticRating, loadCriticRating, warmDetails } from '../plex/discover.js';
 
 const PAGE = 140;
 // Server filters offered under Filter, in this order (unwatched has its own button;
@@ -238,6 +238,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
         }
       }
       lightRail();
+      warmDetails(item);
       if (!item) { setFocusLine(focusInfo, ''); return; }
       setFocusLine(focusInfo, item.title, item.type === 'collectionGroup' ? item.childCount + ' collections' : item.type === 'collection' ? (item.childCount || 0) + ' ' + (item.subtype === 'show' ? 'shows' : 'movies') : metaLine(item, { year: false, seasons: false }));
       ambience.set(item.UltraBlurColors);
@@ -273,7 +274,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   function filterQuery() {
     const q = {};
     for (const k in filters) {
-      if (k === 'duplicates') continue; // music duplicates are matched client-side
+      if (k === 'duplicates' || k === 'title') continue; // matched client-side
       const v = String(filters[k].value);
       // A comparison in the value ("<<5400000"): Plex has it in the key (duration<<=5400000).
       if (/^(<<|>>)/.test(v)) q[k + v.slice(0, 2)] = v.slice(2);
@@ -281,6 +282,10 @@ export function LibraryScreen(section, { collection = null, collections = false,
     }
     return q;
   }
+  const titleMatch = () => {
+    const needle = filters.title && String(filters.title.value || '').trim().toLowerCase();
+    return needle ? it => String(it.title || '').toLowerCase().indexOf(needle) >= 0 : null;
+  };
   const filterLabels = () => Object.keys(filters).map(k => filters[k].label).join(', ');
   function countText(total) {
     const labels = filterLabels();
@@ -342,7 +347,8 @@ export function LibraryScreen(section, { collection = null, collections = false,
       const desc = sort === 'awards:desc';
       return server.items(section.key, 0, 2000, { sort: 'titleSort', type: type(), unwatched, query: filterQuery(), summary: listView() }).then(r => {
         if (gen !== generation) return { total: 0, items: [] };
-        const list = r.items || [];
+        const tm = titleMatch();
+        const list = tm ? (r.items || []).filter(tm) : (r.items || []);
         const scores = new Map();
         const labels = new Map();
         const scoreOf = a => (a ? (a.wins || 0) * 1000 + (a.nominations || 0) : 0);
@@ -400,7 +406,8 @@ export function LibraryScreen(section, { collection = null, collections = false,
       const desc = /:desc\b/.test(sort);
       return server.items(section.key, 0, 2000, { sort: 'titleSort', type: type(), unwatched, query: filterQuery(), summary: listView() }).then(r => {
         if (gen !== generation) return { total: 0, items: [] };
-        const list = r.items || [];
+        const tm = titleMatch();
+        const list = tm ? (r.items || []).filter(tm) : (r.items || []);
         const scores = new Map();
         const missing = [];
         list.forEach(it => {
@@ -450,16 +457,17 @@ export function LibraryScreen(section, { collection = null, collections = false,
         return { total: initial.length, items: initial };
       });
     }
-    if (music && filters.duplicates) {
+    if ((music && filters.duplicates) || filters.title) {
       if (start > 0) return Promise.resolve({ total: items.length, items: [] });
       const gen = generation;
       const q = filterQuery();
+      const tm = titleMatch();
       const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const dupId = it => (musicType === 8 ? norm(it.title)
-        : musicType === 9 ? norm(it.parentTitle) + '\0' + norm(it.title)
+        : musicType === 9 ? norm(it.parentTitle) + '\0' + norm(it.title) + '\0' + (it.year || '')
         : norm(it.grandparentTitle) + '\0' + norm(it.parentTitle) + '\0' + norm(it.title));
       return (async () => {
-        const all = [];
+        let all = [];
         let offset = 0, total = 1;
         while (offset < total) {
           const r = await server.items(section.key, offset, 2000, { sort, type: type(), unwatched, query: q, summary: listView() });
@@ -470,10 +478,13 @@ export function LibraryScreen(section, { collection = null, collections = false,
           if (!batch.length) break;
           offset += batch.length;
         }
-        const counts = new Map();
-        all.forEach(it => { const k = dupId(it); counts.set(k, (counts.get(k) || 0) + 1); });
-        const dups = all.filter(it => counts.get(dupId(it)) > 1 || (it.Media && it.Media.length > 1));
-        return { total: dups.length, items: dups };
+        if (tm) all = all.filter(tm);
+        if (music && filters.duplicates) {
+          const counts = new Map();
+          all.forEach(it => { const k = dupId(it); counts.set(k, (counts.get(k) || 0) + 1); });
+          all = all.filter(it => counts.get(dupId(it)) > 1 || (it.Media && it.Media.length > 1));
+        }
+        return { total: all.length, items: all };
       })();
     }
     return server.items(section.key, start, size, { sort, type: type(), unwatched, query: filterQuery(), summary: listView() });
@@ -687,19 +698,11 @@ export function LibraryScreen(section, { collection = null, collections = false,
       tools[tools.length - 1].make = true;
     }
     if (whole) {
-      if (music) {
-        add(icons.music, musicKind().label, openMusicTypes);
-      } else {
-        add(unwatched ? icons.check : icons.uncheck, 'Unwatched', () => {
-          unwatched = !unwatched;
-          store.set('unwatched:' + sk, unwatched);
-          reload();
-        });
-      }
+      if (music) add(icons.music, musicKind().label, openMusicTypes);
       const cleanLabel = sortLabel.replace(/\s*[↑↓]$/, '');
       const dirArrow = sort === 'random' ? '' : /:desc\b/.test(sort) ? icons.arrowDown : icons.arrowUp;
       add(sortIcon(sort, movies), cleanLabel, openSorts, dirArrow);
-      const n = Object.keys(filters).length;
+      const n = Object.keys(filters).length + (!music && unwatched ? 1 : 0);
       add(icons.filter, n ? 'Filters (' + n + ')' : 'Filter', openFilters);
       add(listView() ? icons.gridView : icons.list, listView() ? 'Grid' : 'List', () => {
         view = listView() ? 'grid' : 'list';
@@ -828,6 +831,21 @@ export function LibraryScreen(section, { collection = null, collections = false,
         });
       }
     });
+    if (!music) {
+      const unwatchedItem = {
+        icon: icons.eyeOff,
+        label: 'Unwatched',
+        on: unwatched,
+        run: () => {
+          unwatched = !unwatched;
+          store.set('unwatched:' + sk, unwatched);
+          dirty = false;
+          applyFilters();
+        },
+      };
+      const yearIdx = filterKinds.findIndex(d => d.filter === 'year');
+      items.splice(yearIdx >= 0 ? yearIdx + 2 : Math.min(2, items.length), 0, unwatchedItem);
+    }
     // Ratings, runtime and (TV) episode resolution, which the server's own
     // list leaves out: Plex's >>= and <<= comparisons.
     extraFilters().forEach(x => {
@@ -838,23 +856,26 @@ export function LibraryScreen(section, { collection = null, collections = false,
     // and music matches duplicate entries client-side (Plex leaves separate
     // album/artist/track entries unmerged).
     const dupKey = movies ? 'duplicate' : music ? 'duplicates' : 'episode.duplicate';
-    const dupItem = { icon: icons.collection, label: '', stay: true };
-    const showDup = () => {
-      dupItem.on = !!filters[dupKey];
-      relabel(dupItem, 'Duplicates  ·  ' + (filters[dupKey] ? 'Only' : 'Any'));
-    };
-    dupItem.adjust = () => {
-      set(dupKey, filters[dupKey] ? null : { value: 1, label: 'Duplicates' });
-      showDup();
-    };
-    dupItem.run = dupItem.adjust;
-    showDup();
-    items.push(dupItem);
+    items.push({
+      icon: icons.collection,
+      label: 'Duplicates',
+      on: !!filters[dupKey],
+      run: () => {
+        if (filters[dupKey]) delete filters[dupKey];
+        else filters[dupKey] = { value: 1, label: 'Duplicates' };
+        dirty = false;
+        applyFilters();
+      },
+    });
     // Clear all at the top, where it's quick to reach; the menu still opens on
     // Title (or the first filter in use), so OK on opening can't clear them.
-    const clearable = Object.keys(filters).length > 0;
+    const clearable = Object.keys(filters).length > 0 || (!music && unwatched);
     if (clearable) {
-      items.unshift({ icon: icons.close, label: 'Clear all filters', run: () => { filters = {}; applyFilters(); } }, null); // runs after the menu closed
+      items.unshift({ icon: icons.close, label: 'Clear all filters', run: () => {
+        filters = {};
+        if (!music && unwatched) { unwatched = false; store.set('unwatched:' + sk, false); }
+        applyFilters();
+      } }, null); // runs after the menu closed
     }
     showMenu({ title: 'Filter ' + sectionLabel(section), subtitle: 'Back to apply', items, start: clearable ? 1 : 0,
       onClose: () => { if (dirty) { dirty = false; applyFilters(); } } });

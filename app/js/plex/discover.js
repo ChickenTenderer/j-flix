@@ -4,6 +4,7 @@ import { request } from './client.js';
 import { session, onUserChange } from '../session.js';
 import { pref } from '../util/prefs.js';
 import * as store from '../util/store.js';
+import { isFast } from '../input.js';
 
 const DISCOVER = 'https://discover.provider.plex.tv';
 let warmed = false;
@@ -16,14 +17,16 @@ export function warm() {
   fetch(DISCOVER + '/identity').catch(() => {});
 }
 
+const personId = id => String(id || '').replace(/^\/library\/people\//, '');
+
 export async function person(id) {
-  const json = await request(DISCOVER + '/library/people/' + id, { token: session.token });
+  const json = await request(DISCOVER + '/library/people/' + personId(id), { token: session.token });
   return ((json.MediaContainer || {}).Metadata || [])[0] || null;
 }
 
 // [{ type: 'actor' | 'director' | 'appeared' | ..., title, Credit: [{ role, Metadata }] }]
 export async function credits(id) {
-  const json = await request(DISCOVER + '/library/people/' + id + '/credits', { token: session.token });
+  const json = await request(DISCOVER + '/library/people/' + personId(id) + '/credits', { token: session.token });
   return (json.MediaContainer || {}).CreditGroup || [];
 }
 
@@ -104,6 +107,49 @@ export function discoverId(item) {
   const guid = item.type === 'episode' || item.type === 'season' ? (item.grandparentGuid || item.parentGuid) : item.guid;
   const m = /^plex:\/\/(movie|show|episode|season)\/([0-9a-f]{24})$/.exec(guid || '');
   return m ? m[2] : null;
+}
+
+// Global search on Plex Discover: movies, shows, and people not necessarily on
+// any of your Plex servers.
+export async function search(query, limit = 15) {
+  if (!session.token || !query) return { titles: [], people: [] };
+  const json = await request(DISCOVER + '/library/search', {
+    token: session.token,
+    params: { query, limit, searchTypes: 'movies,tv,people', searchProviders: 'discover', includeMetadata: 1 },
+  });
+  const titles = [];
+  const people = [];
+  const seenT = new Set();
+  const seenP = new Set();
+  const groups = (json && json.MediaContainer && json.MediaContainer.SearchResults) || [];
+  for (const g of groups) {
+    for (const r of (g.SearchResult || [])) {
+      const m = r.Metadata;
+      if (m && (m.type === 'movie' || m.type === 'show') && m.ratingKey && !seenT.has(m.ratingKey)) {
+        seenT.add(m.ratingKey);
+        titles.push({
+          type: m.type, title: m.title, year: m.year, thumb: m.thumb, art: m.art, summary: m.summary,
+          guid: m.guid || 'plex://' + m.type + '/' + m.ratingKey,
+          ratingKey: 'discover:' + m.ratingKey,
+          sub: m.year ? String(m.year) : '',
+          remote: true,
+        });
+      }
+      const p = r.Directory || (m && m.type === 'person' ? m : null);
+      if (p && (p.type === 'person' || (p.key && p.key.indexOf('/library/people/') === 0))) {
+        const name = p.tag || p.title;
+        if (!name || seenP.has(name.toLowerCase())) continue;
+        seenP.add(name.toLowerCase());
+        const id = p.id || p.ratingKey || (p.key || '').split('/').pop();
+        people.push({
+          type: 'person', title: name, sub: p.role || 'Person', thumb: p.thumb,
+          tagKey: p.key || ('/library/people/' + id),
+          ratingKey: 'person:discover:' + id,
+        });
+      }
+    }
+  }
+  return { titles, people };
 }
 
 export async function watchlist(start, size) {
@@ -311,6 +357,18 @@ export function cachedDetails(item) {
   return v && typeof v.then === 'function' ? undefined : v;
 }
 
+export async function metadata(id) {
+  if (!id || !session.token) return null;
+  const json = await request(DISCOVER + '/library/metadata/' + id, { token: session.token, params: { includeReviews: 1 } });
+  const m = json && json.MediaContainer && json.MediaContainer.Metadata && json.MediaContainer.Metadata[0];
+  if (!m) return null;
+  const d = readDetails(json, m.type);
+  detailCache.set(id, d);
+  saveAward(id, d.awards);
+  saveCritic(id, d.critic);
+  return Object.assign({}, m, { remote: true, missing: true, ratingKey: 'discover:' + (m.ratingKey || id) });
+}
+
 export function loadDetails(item) {
   const id = detailId(item);
   if (!id) return Promise.resolve(null);
@@ -324,6 +382,15 @@ export function loadDetails(item) {
     }, () => { detailCache.set(id, null); return null; }));
   }
   return Promise.resolve(detailCache.get(id));
+}
+
+// The focused title's record, once focus has rested on it: its advisory, ratings
+// and awards are ready before OK is pressed. A move cancels the wait.
+let warmTimer = 0;
+export function warmDetails(item) {
+  clearTimeout(warmTimer);
+  if (!item || !detailId(item)) return;
+  warmTimer = setTimeout(() => { if (!isFast()) loadDetails(item).catch(() => {}); }, 260);
 }
 
 // A film's Oscars or a show's Emmys, from memory or the persistent disk cache.

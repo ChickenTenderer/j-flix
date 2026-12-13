@@ -1,12 +1,13 @@
 // Search across the server. Focusing the input brings up Samsung's on-screen
 // keyboard; results update as you type.
 import { enabled as seerrEnabled, search as seerrSearch } from '../plex/seerr.js';
+import { search as discoverSearch, discoverId } from '../plex/discover.js';
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { Row } from '../ui/row.js';
 import { session } from '../session.js';
 import { searchAll } from '../plex/shared.js';
 import { openItem, playItem, itemMenu, openPerson } from '../nav.js';
-import { error } from '../util/log.js';
+import { error, warn } from '../util/log.js';
 import * as icons from '../ui/icons.js';
 import { useAmbience } from '../ui/backdrop.js';
 import * as store from '../util/store.js';
@@ -94,7 +95,7 @@ export function SearchScreen() {
   icon.innerHTML = icons.search;
   const input = h('input', 'search-input', bar);
   input.type = 'text';
-  input.placeholder = 'Search movies, shows and people';
+  input.placeholder = 'Search movies, shows, music and people';
   input.setAttribute('autocomplete', 'off');
   const status = h('div', 'search-status', el);
   const clip = h('div', 'search-rows', el);
@@ -112,22 +113,41 @@ export function SearchScreen() {
     if (q.length < 2) { setRows(recentHubs()); setText(status, ''); return; }
     setText(status, 'Searching…');
     try {
-      // Seerr (Settings → Library → Requests): what isn't in the library, as
-      // a last row once it answers.
-      const outside = seerrEnabled() ? seerrSearch(q).catch(() => []) : null;
+      // Plex Discover (movies, shows, people not on your servers) and Seerr
+      // (Settings → Library → Requests), merged in once they answer.
+      const outside = seerrEnabled() ? seerrSearch(q).catch(() => []) : Promise.resolve([]);
+      const disc = discoverSearch(q).catch(e => { warn('discover search failed', e.message || e); return { titles: [], people: [] }; });
       const hubs = await searchAll(q); // your server and the shared ones
       if (gen !== generation) return;
       setRows(hubs);
-      setText(status, hubs.length ? '' : outside ? 'Asking Seerr…' : 'Nothing found for “' + q + '”');
-      const more = outside ? await outside : [];
+      setText(status, hubs.length ? '' : 'Searching beyond your servers…');
+      const [more, d] = await Promise.all([outside, disc]);
       if (gen !== generation) return;
-      if (more.length) {
+      // Deduplicate Discover titles against what is already on your servers or in Seerr.
+      const haveGuid = new Set();
+      const haveTitle = new Set();
+      hubs.forEach(hb => (hb.Metadata || []).forEach(it => {
+        const id = discoverId(it);
+        if (id) haveGuid.add(id);
+        if (it.title) haveTitle.add(it.title.toLowerCase() + ':' + (it.year || ''));
+      }));
+      more.forEach(it => { if (it.title) haveTitle.add(it.title.toLowerCase() + ':' + (it.year || '')); });
+      const extraTitles = more.concat((d.titles || []).filter(it => {
+        const id = discoverId(it);
+        if (id && haveGuid.has(id)) return false;
+        return !haveTitle.has((it.title || '').toLowerCase() + ':' + (it.year || ''));
+      }));
+      const extraPeople = (d.people || []);
+      const combined = hubs.slice();
+      if (extraTitles.length) combined.push({ title: 'Not in your library', type: 'mixed', Metadata: extraTitles, outside: true });
+      if (extraPeople.length) combined.push({ title: 'People', type: 'actor', Metadata: extraPeople, discoverPeople: true });
+      if (extraTitles.length || extraPeople.length) {
         const at = rowIndex;
-        setRows(hubs.concat([{ title: 'Not in your library', type: 'mixed', Metadata: more, outside: true }]));
+        setRows(combined);
         rowIndex = Math.min(at, rows.length - 1);
         render();
       }
-      setText(status, hubs.length || more.length ? '' : 'Nothing found for “' + q + '”');
+      setText(status, combined.length ? '' : 'Nothing found for “' + q + '”');
     } catch (e) {
       error('search failed', e);
       setText(status, 'Search failed');
@@ -165,10 +185,12 @@ export function SearchScreen() {
     const people = [];
     hubs.filter(hb => hb.type === 'actor' || hb.type === 'director').forEach(hb => {
       (hb.Metadata || hb.Directory || []).forEach(p => {
-        if (seen.has(p.tag)) return;
-        seen.add(p.tag);
+        const name = p.tag || p.title;
+        if (!name || seen.has(name.toLowerCase())) return;
+        seen.add(name.toLowerCase());
+        if (hb.discoverPeople) { people.push(p); return; }
         const role = hb.type === 'director' ? 'Director' : 'Actor';
-        people.push({ type: 'person', title: p.tag, sub: role, thumb: p.thumb, tagKey: p.tagKey, filter: p.filter,
+        people.push({ type: 'person', title: name, sub: role, thumb: p.thumb, tagKey: p.tagKey, filter: p.filter,
           ratingKey: 'person:' + p.id + ':' + role.toLowerCase() });
       });
     });
@@ -177,17 +199,19 @@ export function SearchScreen() {
 
   function recentHubs() {
     const list = store.get(recentKey(), []);
-    const titles = list.filter(x => x.type !== 'person');
+    const titles = list.filter(x => x.type !== 'person' && !MUSIC_TYPES[x.type]);
+    const music = list.filter(x => MUSIC_TYPES[x.type]);
     const people = list.filter(x => x.type === 'person');
     const words = store.get(queryKey(), []);
     return [].concat(words.length || list.length ? [{ title: 'Recent searches', type: 'words', words, recent: true }] : [],
       titles.length ? [{ title: 'Recently searched', type: 'recent', Metadata: titles }] : [],
+      music.length ? [{ title: 'Recently searched music', type: 'recent', square: true, Metadata: music }] : [],
       people.length ? [{ title: 'Recently searched people', type: 'person', Metadata: people, recent: true }] : []);
   }
 
   function setRows(hubs) {
     track.innerHTML = '';
-    let y = 0;
+    let y = 16;
     rows = (hubs.some(hb => hb.recent || hb.type === 'recent') ? hubs : withPeople(hubs)).map(hub => {
       if (hub.type === 'words') {
         const row = new WordRow({
@@ -211,7 +235,7 @@ export function SearchScreen() {
       }
       const row = new Row({
         title: hub.title, kind: hub.type === 'episode' ? 'episode' : 'poster',
-        size: MUSIC_TYPES[hub.type] ? { w: 240, h: 240 } : undefined,
+        size: MUSIC_TYPES[hub.type] || hub.square ? { w: 240, h: 240 } : undefined,
         caption: true, items: hub.Metadata, onSelect: item => { remember(item); rememberQuery(query); openItem(item); },
       });
       setTransform(row.el, 'translateY(' + y + 'px)');
@@ -227,7 +251,7 @@ export function SearchScreen() {
   function render() {
     rows.forEach((r, i) => r.setActive(i === rowIndex));
     el.classList.toggle('in-input', rowIndex < 0);
-    const y = rowIndex > 0 ? rows[rowIndex].y : 0;
+    const y = rowIndex > 0 ? rows[rowIndex].y - 16 : 0;
     setTransform(track, 'translateY(' + (-y) + 'px)');
   }
 

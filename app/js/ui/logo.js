@@ -9,13 +9,16 @@ const failed = new Set();
 
 // fit(): sizes the title text once it's shown (fitText needs it on screen).
 export function showLogo(img, title, src, text, fit) {
+  clearTimeout(img._t);
   const asText = () => {
+    clearTimeout(img._t);
     img.style.display = 'none';
     title.style.display = '';
     setText(title, text);
     fit();
   };
   const asLogo = () => {
+    clearTimeout(img._t);
     title.style.display = 'none';
     img.style.display = '';
     img.style.visibility = '';
@@ -26,8 +29,11 @@ export function showLogo(img, title, src, text, fit) {
     return;
   }
   img._src = src;
-  // Keep text visible while the logo loads so slow responses don't leave a blank gap.
-  asText();
+  // Wait briefly for the logo before falling back to text so cached/fast logos
+  // never flicker plain text first.
+  title.style.display = 'none';
+  img.style.visibility = 'hidden';
+  img._t = setTimeout(() => { if (img._src === src) asText(); }, 250);
   img.onload = () => { if (img._src === src) asLogo(); };
   img.onerror = () => {
     failed.add(src);

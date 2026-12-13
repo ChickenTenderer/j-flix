@@ -222,7 +222,9 @@ export function openMergedLibrary(title, sections) {
 
 // A row's View all: the whole hub as a grid.
 export function openHub(hub, actions) {
-  router.push(HubScreen(hub, actions));
+  const isMusic = hub && (/^(artist|album|track)$/.test(hub.type || '')
+    || (hub.Metadata && hub.Metadata.length && hub.Metadata.every(m => m && /^(artist|album|track)$/.test(m.type || ''))));
+  router.push(HubScreen(hub, Object.assign({ square: !!isMusic }, actions)));
 }
 
 // A library's own hubs (what the official app calls Recommended).
@@ -997,6 +999,25 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
       { icon: icons.info, label: item.type === 'episode' ? 'Go to episode' : 'Go to season', run: () => openItem(item) },
       { icon: icons.plusCircle, label: 'Request…', run: () => openRequest(item, onChange) },
     ] });
+    return;
+  }
+  if (item && item.remote && (item.type === 'movie' || item.type === 'show')) {
+    const id = discoverId(item);
+    const rows = [];
+    if (!onPage) rows.push({ icon: icons.info, label: 'View details', run: () => openItem(item) });
+    if (seerrEnabled()) rows.push({ icon: icons.plusCircle, label: 'Request…', run: () => openRequest(item, onChange) });
+    let wl = null;
+    if (id) {
+      let on = !!isWatchlistedCached(id);
+      wl = {
+        icon: on ? icons.bookmarkFilled : icons.bookmark,
+        label: on ? 'Remove from Watchlist' : 'Add to Watchlist',
+        run: () => setWatchlisted(id, !on).then(() => { if (onChange) onChange(); }, e => error('watchlist failed', e)),
+      };
+      rows.push(wl);
+    }
+    showMenu({ title: item.title || '', subtitle: (item.year ? item.year + '  ·  ' : '') + 'not in your library', items: rows });
+    if (id && wl) onWatchlist(id).then(v => { relabel(wl, v ? 'Remove from Watchlist' : 'Add to Watchlist', null, v ? icons.bookmarkFilled : icons.bookmark); }, () => {});
     return;
   }
   if (!item || item.remote || item.missing || item.type === 'person' || item.type === 'review') return;

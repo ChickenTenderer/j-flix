@@ -8,7 +8,7 @@ import { pref } from './prefs.js';
 
 // The icons, in their usual order.
 export const NAV_ICONS = [
-  ['explore', 'Explore'], ['watchlist', 'Watchlist'], ['collections', 'Collections'], ['playlists', 'Playlists'],
+  ['explore', 'Explore'], ['watchlist', 'Watchlist'], ['playlists', 'Playlists'],
   ['shuffle', 'Shuffle'], ['insights', 'Insights'], ['search', 'Search'], ['settings', 'Settings'],
 ];
 export const UNHIDEABLE = { settings: 1 };

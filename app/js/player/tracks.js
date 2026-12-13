@@ -15,7 +15,9 @@ export const LANGUAGES = [
 ];
 // The two-letter form (a stream's languageTag), for languages Plex hasn't a 639-2 code for.
 export const toTag = code => { const l = LANGUAGES.find(x => sameLang(x[0], code)); return l ? l[2] : ''; };
-const streamIs = (s, lang) => sameLang(s.languageCode, lang) || (!!s.languageTag && String(s.languageTag).split('-')[0].toLowerCase() === toTag(lang));
+// A plex.tv tag (en, or eng) as the ISO 639-2 code streams carry (eng); unlisted ones stay as they are.
+const langOf = tag => { const t = String(tag || '').split('-')[0].toLowerCase(); const l = LANGUAGES.find(x => x[2] === t); return l ? l[0] : t; };
+const streamIs = (s, lang) => sameLang(s.languageCode, lang) || (!!s.languageTag && String(s.languageTag).split('-')[0].toLowerCase() === (toTag(lang) || String(lang).toLowerCase()));
 
 // The same language whichever ISO 639-2 form Plex used (ger/deu…).
 const BIBLIOGRAPHIC = {
@@ -65,7 +67,7 @@ const notCommentary = s => !/commentary/i.test(s.displayTitle || '');
 
 // You picked a track for this episode yourself: the show's choice leaves it be.
 export function recordChoice(item) {
-  if (item.type === 'episode' && item.ratingKey) store.set('trackPick:' + who(serverOf(item)) + item.ratingKey, 1);
+  if ((item.type === 'episode' || item.type === 'movie') && item.ratingKey) store.set('trackPick:' + who(serverOf(item)) + item.ratingKey, 1);
 }
 
 // The audio and subtitle languages in a show (from its first episode,
@@ -87,36 +89,93 @@ export async function showLanguages(item) {
   return { audio: langs(2), subtitles: langs(3) };
 }
 
-// Before an episode plays: its tracks as the show's choice has them, unless
-// you picked its own; saved on the server (so a conversion uses them) and
-// marked selected in the part.
-export async function applyTrackChoice(item, part) {
-  if (!part || item.type !== 'episode') return false;
-  const want = showTracks(item);
-  if (!want.audio && !want.subtitle) return false;
-  if (store.get('trackPick:' + who(serverOf(item)) + item.ratingKey, null)) return false;
+// Plex's subtitle rules from your account (Settings → Audio & subtitles on
+// plex.tv), for a title with no choice of yours. Auto-select: 0 Off, 1 with
+// foreign audio (not your audio language), 2 always. Then the language, and
+// the SDH and forced preferences. Returns the stream to select: its id, 0 for
+// none, or null to leave the server's pick.
+function accountSubtitle(subs, acct, audio) {
+  const cur = subs.find(s => s.selected);
+  const lang = langOf(acct.defaultSubtitleLanguage || acct.defaultAudioLanguage);
+  const home = langOf(acct.defaultAudioLanguage || acct.defaultSubtitleLanguage);
+  const foreign = !!audio && !!home && !streamIs(audio, home);
+  const wanted = !!lang && (acct.autoSelectSubtitle === 2 || (acct.autoSelectSubtitle === 1 && foreign));
+  const forced = acct.defaultSubtitleForced;
+  const sdh = acct.defaultSubtitleAccessibility;
+  const fits = s => (forced === 2 ? isForced(s) : forced === 3 ? !isForced(s) : true)
+    && (sdh === 2 ? isSDH(s) : sdh === 3 ? !isSDH(s) : true);
+  const fRank = s => (forced === 1 ? (isForced(s) ? 0 : 1) : forced === 0 ? (isForced(s) ? 1 : 0) : 0);
+  const sRank = s => (sdh === 1 ? (isSDH(s) ? 0 : 1) : sdh === 0 ? (isSDH(s) ? 1 : 0) : 0);
+  const cands = wanted ? subs.filter(s => streamIs(s, lang) && fits(s)).sort((a, b) => fRank(a) - fRank(b) || sRank(a) - sRank(b)) : [];
+  if (!cands.length) return cur ? 0 : null;
+  return cands[0] === cur ? null : cands[0].id;
+}
+
+// Which audio and subtitle streams will play for this title: your own pick
+// (recordChoice), else the show's choice (episodes), else your Plex account's
+// settings (acct), else the server's selected streams.
+export function resolveTracks(item, part, acct) {
+  const streams = (part && part.Stream) || [];
+  const audios = streams.filter(s => s.streamType === 2);
+  const subs = streams.filter(s => s.streamType === 3);
+  const curAudio = audios.find(s => s.selected) || audios[0] || null;
+  const curSub = subs.find(s => s.selected) || null;
+  const picked = !!(item.ratingKey && store.get('trackPick:' + who(serverOf(item)) + item.ratingKey, null));
+  if (picked || (item.type !== 'episode' && item.type !== 'movie')) return { audio: curAudio, sub: curSub, picked };
+  const show = item.type === 'episode' ? showTracks(item) : { audio: '', subtitle: '' };
+  const wantAudio = show.audio || (acct ? langOf(acct.defaultAudioLanguage) : '');
+  let audio = curAudio;
+  if (wantAudio && !(curAudio && streamIs(curAudio, wantAudio))) {
+    const pick = audios.find(s => streamIs(s, wantAudio) && notCommentary(s));
+    if (pick) audio = pick;
+  }
+  let sub = curSub;
+  if (show.subtitle === 'off') {
+    sub = null;
+  } else if (show.subtitle) {
+    const full = subs.filter(s => streamIs(s, show.subtitle) && !isForced(s));
+    const pick = full.find(s => !isSDH(s)) || full[0];
+    if (pick) sub = pick;
+  } else if (acct) {
+    const id = accountSubtitle(subs, acct, audio);
+    if (id === 0) sub = null;
+    else if (id != null) sub = subs.find(s => s.id === id) || curSub;
+  }
+  return { audio, sub, picked };
+}
+
+// Whether a subtitle track in the user's preferred language is available when
+// subtitles are off by default (e.g. "French available" or "English forced available").
+export function availableSubtitleLabel(subs, acct) {
+  if (!acct || !subs.length) return 'Subtitles off';
+  const lang = langOf(acct.defaultSubtitleLanguage || acct.defaultAudioLanguage);
+  if (!lang) return 'Subtitles off';
+  const matches = subs.filter(s => streamIs(s, lang));
+  if (!matches.length) return 'Subtitles off';
+  const name = languageName(lang);
+  if (acct.defaultSubtitleForced === 2 && matches.some(isForced)) return name + ' forced available';
+  return name + ' available';
+}
+
+// Before a title plays: its audio and subtitles as the show's choice has them
+// (episodes), else as your Plex account's settings do; saved on the server (so
+// a conversion uses them) and marked selected in the part. Your own pick
+// (recordChoice) stands. acct: cachedTrackSettings(), or null before they load.
+export async function applyTrackChoice(item, part, acct) {
+  if (!part || (item.type !== 'episode' && item.type !== 'movie')) return false;
   const streams = part.Stream || [];
   const audios = streams.filter(s => s.streamType === 2);
   const subs = streams.filter(s => s.streamType === 3);
-  const cur = audios.find(s => s.selected) || audios[0];
-  let audioId = null;
-  if (want.audio && !(cur && streamIs(cur, want.audio))) {
-    const pick = audios.find(s => streamIs(s, want.audio) && notCommentary(s));
-    if (pick) audioId = pick.id;
-  }
-  const curSub = subs.find(s => s.selected);
-  let subId = null;
-  if (want.subtitle === 'off') {
-    if (curSub) subId = 0;
-  } else if (want.subtitle) {
-    const full = subs.filter(s => streamIs(s, want.subtitle) && !isForced(s));
-    const pick = full.find(s => !isSDH(s)) || full[0];
-    if (pick && pick !== curSub) subId = pick.id;
-  }
+  const curAudio = audios.find(s => s.selected) || audios[0] || null;
+  const curSub = subs.find(s => s.selected) || null;
+  const { audio, sub, picked } = resolveTracks(item, part, acct);
+  if (picked) return false;
+  const audioId = audio && audio !== curAudio ? audio.id : null;
+  const subId = sub !== curSub ? (sub ? sub.id : 0) : null;
   if (audioId == null && subId == null) return false;
   await serverOf(item).selectStreams(part.id, { audioStreamID: audioId, subtitleStreamID: subId });
   if (audioId != null) audios.forEach(s => { s.selected = s.id === audioId; });
   if (subId != null) subs.forEach(s => { s.selected = s.id === subId; });
-  log('tracks: ' + (item.title || '') + ' by the show\'s choice (audio ' + (audioId != null ? audioId : '-') + ', subtitles ' + (subId != null ? subId : '-') + ')');
+  log('tracks: ' + (item.title || '') + ' by your choice or your account (audio ' + (audioId != null ? audioId : '-') + ', subtitles ' + (subId != null ? subId : '-') + ')');
   return true;
 }

@@ -27,7 +27,15 @@ function age(from, to) {
 
 // person: { title, thumb, tagKey, filter ('actor=123'), sub (role) }
 export function PersonScreen(person) {
-  const el = h('div', 'screen person');
+  const el = h('div', 'screen person loading');
+  let revealedPage = false;
+  function revealPage() {
+    if (revealedPage) return;
+    revealedPage = true;
+    clearTimeout(revealTimer);
+    el.classList.remove('loading');
+  }
+  const revealTimer = setTimeout(revealPage, 300);
   const ambience = useAmbience();
   const body = h('div', 'person-body', el);
   const photoWrap = h('div', 'person-photo', body);
@@ -68,11 +76,22 @@ export function PersonScreen(person) {
   setPhoto(person.thumb);
 
   // What's in the library comes from this server's own tag filter (actor=,
-  // director=, writer=), across every movie and show library.
+  // director=, writer=), across every movie and show library. When opened from
+  // a Discover title (no local filter), look up the person's local tag first.
   async function libraryItems() {
-    if (!person.filter) return [];
-    const [key, value] = person.filter.split('=');
     const server = session.server;
+    let filter = person.filter;
+    if (!filter && person.title) {
+      const hubs = await server.search(person.title).catch(() => []);
+      const name = person.title.toLowerCase();
+      for (const hb of hubs) {
+        if (hb.type !== 'actor' && hb.type !== 'director' && hb.type !== 'writer') continue;
+        const hit = (hb.Metadata || hb.Directory || []).find(p => p.tag && p.tag.toLowerCase() === name && p.filter);
+        if (hit) { filter = hit.filter; break; }
+      }
+    }
+    if (!filter) return [];
+    const [key, value] = filter.split('=');
     const sections = (await server.sections()).filter(s => s.type === 'movie' || s.type === 'show');
     const lists = await Promise.all(sections.map(s =>
       server.get('/library/sections/' + s.key + '/all', { [key]: value }).then(mc => mc.Metadata || []).catch(() => [])));
@@ -104,8 +123,8 @@ export function PersonScreen(person) {
     if (!items.length) return;
     const row = new Row({
       title, kind: 'poster', caption: true, items,
-      // Not in the library: its Seerr page, to request it.
-      onSelect: it => { if (!it.remote) openItem(it); else openRequestTitle(it); },
+      // Both library and Discover titles open DetailScreen (remote ones load from Discover).
+      onSelect: openItem,
     });
     // Rows are absolutely positioned: stack them by hand.
     row.top = rows.reduce((y, r) => y + r.height + 20, 0);
@@ -151,6 +170,7 @@ export function PersonScreen(person) {
       const local = await libraryP;
       if (!alive) return;
       addRow('In your library', local);
+      revealPage();
       const groups = await creditsP;
       if (!alive) return;
       addRow('Filmography', filmography(groups, local));
@@ -162,6 +182,7 @@ export function PersonScreen(person) {
       error('person load failed', e);
       setText(summary, 'Couldn\'t load ' + person.title + '.');
       toggleClass(bio, 'ready', true);
+      revealPage();
     }
   }
   load();

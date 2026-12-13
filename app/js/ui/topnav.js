@@ -87,7 +87,6 @@ export function TopNav(parent, { current = 'home' } = {}) {
         .concat(all.length > inline.length ? [{ label: 'Pinned', id: 'shelves' }] : []) }] : [])
       .concat([{ navId: 'explore', items: [{ label: 'Explore', id: 'explore', icon: icons.compass }] }])
       .concat([{ navId: 'watchlist', items: [{ label: 'Watchlist', id: 'watchlist', icon: icons.bookmark }] }])
-      .concat(collectionSections.length ? [{ navId: 'collections', items: [{ label: 'Collections', id: 'collections', icon: icons.collection }] }] : [])
       .concat(hasPlaylists ? [{ navId: 'playlists', items: [{ label: 'Playlists', id: 'playlists', icon: icons.list }] }] : [])
       .concat(list.some(s => s.type === 'movie' || s.type === 'show') ? [{ navId: 'shuffle', items: [{ label: 'Shuffle', id: 'shuffle', icon: icons.shuffle }] }] : [])
       // The watch history is the server owner's to read.
@@ -274,7 +273,6 @@ export function TopNav(parent, { current = 'home' } = {}) {
       showMenu({ title: n.label, anchor: n.el, oneLine: true, items: menuItems });
     }
     else if (n.id === 'playlists') from(() => openPlaylists());
-    else if (n.id === 'collections') from(() => openAllCollections(collectionSections));
     else if (n.id === 'shuffle') from(() => homeShuffle(sections.filter(s => s.type === 'movie' || s.type === 'show')));
     else if (n.id === 'watchlist') from(() => openWatchlist());
     else if (n.id === 'explore') from(() => openExplore());

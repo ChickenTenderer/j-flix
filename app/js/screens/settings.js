@@ -129,7 +129,7 @@ export function SettingsScreen() {
       tip(cycleRow('Display', 'displayMode', DISPLAYS), 'Fit shows the whole picture with bars if needed. Stretch fills the screen.'),
       tip({ label: 'Playback info', value: store.get('playbackInfo', false) ? 'On' : 'Off', preview: 'playbackInfo', toggle: true, run: () => { store.set('playbackInfo', !store.get('playbackInfo', false)); build(); } },
         'A box in the player with the file, the stream and what\'s being converted.'),
-      tip(toggleRow('Stream tags', 'streamTags'), 'Tags under the title in the player\u2019s controls: the picture and sound playing, and when Plex converts one, what it plays as and what it was.'),
+      tip(toggleRow('Stream tags', 'streamTags'), 'Tags at the bottom left of the player\u2019s controls: the picture, sound and subtitles playing, and when Plex converts one, what it plays as and what it was.'),
       { heading: 'Audio' },
       ...trackRows('audio'),
       tip(cycleRow('Audio channels', 'audioChannels', AUDIO_CHANNELS), 'The most channels sent to the TV. More than this is mixed down by Plex.'),
@@ -507,8 +507,9 @@ export function SettingsScreen() {
       tip({ label: 'Corner gradient', value: pref('themeGradient') ? 'On' : 'Off', preview: 'theme', toggle: true,
         run: () => { setPref('themeGradient', !pref('themeGradient')); refreshAmbience(); build(); } },
         'A subtle lighter glow in the top-left corner over the theme colour. On by default; off on OLED for true black.'),
-      // ◀▶ picks a swatch (live preview), OK lists them.
-      { label: 'Accent colour', value: accentName(), preview: 'theme', swatches: accents(), run: () => pickValue('Accent colour', accentIndex(), accents().map((a, i) => [i, a.name]), v => setAccent(v)),
+      // ◀▶ or OK cycles through swatches directly (live preview, no menu).
+      { label: 'Accent colour', value: accentName(), preview: 'theme', swatches: accents(),
+        run: () => { setAccent(accentIndex() + 1); build(); },
         adjust: dir => { setAccent(accentIndex() + dir); build(); } },
     ];
     if (themeId() !== 'custom') {
@@ -892,7 +893,7 @@ export function SettingsScreen() {
     if (!barSections) barSections = await session.server.sections().catch(() => []);
     const entries = barSections.map(s => ({ navId: 'section:' + s.key, title: s.title }))
       .concat([{ navId: 'shelves', title: 'Pinned' }])
-      .concat(NAV_ICONS.map(([id, title]) => ({ navId: id, title: title + (id === 'collections' || id === 'playlists' ? '  (when there are any)' : '') })));
+      .concat(NAV_ICONS.map(([id, title]) => ({ navId: id, title: title + (id === 'playlists' ? '  (when there are any)' : '') })));
     const list = arrangeNav(entries, { keepHidden: true });
     const ids = list.map(e => e.navId);
     let menu = null;

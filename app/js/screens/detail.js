@@ -5,27 +5,26 @@ import { h, setText, setTransform, toggleClass, fitTitle } from '../util/dom.js'
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { Row } from '../ui/row.js';
 import { session, serverOf } from '../session.js';
-import { otherCopies, serverDot, setWatchedEverywhere } from '../plex/shared.js';
-import { logLibraryWatched, unwatchLibrary } from '../ui/watchlog.js';
+import { otherCopies, serverDot } from '../plex/shared.js';
 import { metaLine, clock, episodeLabel, mediaFlags, duration, edition } from '../util/format.js';
 import { clearLogo } from './home.js';
 import { renderRatings } from '../ui/ratings.js';
 import * as icons from '../ui/icons.js';
 import * as router from '../router.js';
-import { playItem, playEpisodes, openPerson, itemMenu, selectEpisode, addToPlaylistMenu, addToCollectionMenu, collectionTarget } from '../nav.js';
-import { isAdmin } from '../homeUsers.js';
+import { playItem, playEpisodes, openPerson, itemMenu, selectEpisode } from '../nav.js';
 import { enabled as seerrEnabled } from '../plex/seerr.js';
 import { openRequest, requestLabel } from '../ui/request.js';
-import { warm as warmDiscover, discoverId, onWatchlist, setWatchlisted, isWatchlistedCached, cachedDetails, loadDetails, reviewsFor, reviewComments, activity as activityOf, missing as missingIn, merged } from '../plex/discover.js';
+import { warm as warmDiscover, discoverId, onWatchlist, setWatchlisted, isWatchlistedCached, cachedDetails, loadDetails, metadata as discoverMetadata, related as discoverRelated, reviewsFor, reviewComments, activity as activityOf, missing as missingIn, merged } from '../plex/discover.js';
 import { error } from '../util/log.js';
 import { playTheme, leaveTheme } from '../ui/themeMusic.js';
 import { spoiler, ago, episodeTitle } from '../ui/tile.js';
 import { blurSummary } from '../ui/spoilertext.js';
 import { showMenu } from '../ui/menu.js';
+import * as store from '../util/store.js';
 import { pref, hidesWatched, isWatched, originalTitleMode } from '../util/prefs.js';
 import { latinTitle, cachedLatin } from '../plex/latin.js';
 import { H } from '../util/screen.js';
-import { recordChoice, showTracks, setShowTracks, showLanguages, languageName } from '../player/tracks.js';
+import { recordChoice, showTracks, setShowTracks, showLanguages, languageName, resolveTracks, availableSubtitleLabel, isForced } from '../player/tracks.js';
 import { trackSettings, cachedTrackSettings, tagName } from '../plex/tracklangs.js';
 import { onTitleChange } from '../plex/events.js';
 import { fixStills } from '../plex/stills.js';
@@ -33,7 +32,16 @@ import { fixStills } from '../plex/stills.js';
 const SHIFT = 400; // how far the body slides up to reveal seasons/episodes
 
 export function DetailScreen(initial, { autoplay = false } = {}) {
-  const el = h('div', 'screen detail');
+  const el = h('div', 'screen detail loading');
+  // Hold the body briefly (up to 300ms) so full metadata and logo land before painting.
+  let revealedPage = false;
+  function revealPage() {
+    if (revealedPage) return;
+    revealedPage = true;
+    clearTimeout(revealTimer);
+    el.classList.remove('loading');
+  }
+  const revealTimer = setTimeout(revealPage, 500);
   // All of it is someone else's (its episodes, its related titles): no dot on each tile.
   if (serverOf(initial) !== session.server) el.classList.add('shared-lib');
   const ambience = useAmbience(initial.UltraBlurColors);
@@ -47,7 +55,6 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   const metaRow = h('div', 'detail-meta', body);
   const meta = h('span', '', metaRow);
   const ratingsEl = h('span', 'ratings', metaRow);
-  const flagsEl = h('div', 'detail-flags', body);
   const tags = h('div', 'detail-tags', body);
   const advisoryEl = h('div', 'detail-advisory', body); // Common Sense Media, from plex.tv
   // The summary, blurred for an unwatched episode when spoilers are hidden,
@@ -57,9 +64,9 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   const reveal = h('div', 'btn reveal-btn', summaryWrap);
   reveal.innerHTML = icons.eyeOff;
   h('span', '', reveal).textContent = 'Reveal summary';
-  const buttonsEl = h('div', 'detail-buttons', body);
-  // Who has been active with it, as one button (Plex's "Activity by you and …").
-  const activityEl = h('div', 'btn detail-activity', body);
+  const actionsEl = h('div', 'detail-actions', body);
+  const buttonsEl = h('div', 'detail-buttons', actionsEl);
+  const flagsEl = h('div', 'detail-flags', actionsEl);
   const seasonsEl = h('div', 'detail-seasons', body);
   const episodesWrap = h('div', 'detail-episodes', body);
   const castWrap = h('div', 'detail-cast', body);
@@ -96,6 +103,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   let revealed = false; // Show summary pressed (spoilers hidden)
   let acts = [];         // you and friends with this title (Plex's activity feed)
   let actsFor = null;
+  let actAnimate = false;
 
   const isShowLike = () => item.type === 'show';
 
@@ -157,9 +165,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       h('span', '', f).textContent = c.text;
     });
     const genres = (item.Genre || []).slice(0, 3).map(g => g.tag);
-    const people = (item.Director || []).slice(0, 1).map(d => 'Directed by ' + d.tag)
-      .concat((item.Role || []).length ? ['Starring ' + item.Role.slice(0, 3).map(r => r.tag).join(', ')] : []);
-    setText(tags, genres.concat(people).join('   ·   '));
+    const people = (item.Director || []).slice(0, 1).map(d => 'Directed by ' + d.tag);
+    setText(tags, genres.concat(people).join('\u00a0\u00a0\u00a0'));
     renderAdvisory();
     // Settings → Title pages → Hide spoilers: an unwatched episode's summary is
     // blurred until Show summary is pressed.
@@ -174,7 +181,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   // From the title's plex.tv record: Common Sense Media's age under the tags,
   // and a Reviews button when Rotten Tomatoes critics are quoted.
   function renderAdvisory() {
-    if (item.missing) { setText(advisoryEl, ''); return; }
+    if (item.missing && !item.remote) { advisoryEl.innerHTML = ''; return; }
     const d = cachedDetails(item);
     if (d === undefined) {
       const was = item;
@@ -247,34 +254,39 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const seen = {};
     return acts.filter(a => !seen[a.name] && (seen[a.name] = true));
   }
-  // "you and anna", "you, anna and 2 more".
+  // "You & Anna", "You +2" for the compact button on the action row.
   function names(list) {
-    const n = list.map(a => (me(a.name) ? 'you' : a.name));
-    n.sort((a, b) => (b === 'you') - (a === 'you'));
-    if (n.length <= 2) return n.join(' and ');
-    return n[0] + ', ' + n[1] + ' and ' + (n.length - 2) + ' more';
+    const n = list.map(a => (me(a.name) ? 'You' : a.name));
+    n.sort((a, b) => (b === 'You') - (a === 'You'));
+    if (n.length <= 2) return n.join(' & ');
+    return n[0] + ' +' + (n.length - 1);
   }
   const hasActivity = () => acts.length > 0 && pref('showActivity') && item.type !== 'episode' && actsFor === item.ratingKey;
-
-  function renderActivity() {
-    activityEl.innerHTML = '';
-    activityEl.style.display = hasActivity() ? '' : 'none';
-    if (!hasActivity()) { if (zone === 'activity') zone = 'buttons'; return; }
-    const ps = people();
-    const faces = h('div', 'act-faces', activityEl);
-    ps.slice(0, 3).forEach(p => face(faces, p.name, p.avatar, 'act-face'));
-    h('span', '', activityEl).textContent = 'Activity by ' + names(ps);
-  }
 
   function loadActivity() {
     if (!pref('showActivity') || (item.type !== 'movie' && item.type !== 'show') || actsFor === item.ratingKey) return;
     const key = item.ratingKey;
-    activityOf(item).then(a => {
+    activityOf(item).then(async a => {
       if (!alive || item.ratingKey !== key) return;
+      // Preload & decode the up-to-3 avatars before showing the button so
+      // initials never flash before the profile pictures appear.
+      const seen = {};
+      const avatars = a.filter(x => !seen[x.name] && (seen[x.name] = true)).slice(0, 3).map(x => x.avatar).filter(Boolean);
+      if (avatars.length) {
+        const waitAll = Promise.all(avatars.map(url => new Promise(done => {
+          const im = new Image();
+          im.onload = () => (im.decode ? im.decode().then(done, done) : done());
+          im.onerror = done;
+          im.src = url;
+        })));
+        await Promise.race([waitAll, new Promise(r => setTimeout(r, 600))]);
+        if (!alive || item.ratingKey !== key) return;
+      }
       acts = a;
       actsFor = key;
-      renderActivity();
-      renderFocus();
+      actAnimate = revealedPage && a.length > 0;
+      renderButtons();
+      actAnimate = false;
     }, () => {});
   }
 
@@ -290,7 +302,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   function target() {
     // What Play acts on: the item itself, or for a show the next episode.
-    if (item.missing) return null; // not in the library
+    if (item.missing || item.remote) return null; // not in the library
     if (!isShowLike()) return item;
     if (item.onDeck) return item.onDeck;
     if (!episodes) return null;
@@ -303,6 +315,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   let reqFor = null;
   function wantsRequest() {
     if (!seerrEnabled()) return false;
+    if (item.remote) return item.type === 'movie' || item.type === 'show';
     if (item.type === 'episode') return !!item.missing;
     return item.type === 'show' && (seasons.some(s => s.missing) || !!(episodes && episodes.items.some(e => e.missing)));
   }
@@ -315,6 +328,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   function renderButtons() {
     if (reqFor !== item) { reqLabel = ''; if (wantsRequest()) setTimeout(refreshRequest, 0); reqFor = item; }
+    clearTimeout(btnAnimTimer);
+    buttonsEl.classList.remove('animating');
     buttonsEl.innerHTML = '';
     buttons = [];
     const t = target();
@@ -326,13 +341,17 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     };
     if (t) {
       const prefix = isShowLike() ? episodeLabel(t) + '  ' : '';
+      const startPlay = () => {
+        if (!isShowLike() && allVersions().length > 1) pickVersion(0);
+        else playItem(t, { offset: 0 });
+      };
       if (t.viewOffset) {
         const left = t.duration ? duration(t.duration - t.viewOffset) : '';
         add(t.duration ? icons.resume(t.viewOffset / t.duration) : icons.play,
-          prefix + 'Resume' + (left ? ' · ' + left + ' left' : ' ' + clock(t.viewOffset)), () => playItem(t, { offset: t.viewOffset }));
-        add(icons.restart, 'From the start', () => playItem(t, { offset: 0 }));
+          prefix + 'Resume' + (left ? ' · ' + left + ' left' : ' ' + clock(t.viewOffset)), () => resumeTarget(t));
+        add(icons.restart, 'From the start', startPlay);
       } else {
-        add(icons.play, isShowLike() ? 'Play ' + prefix : 'Play', () => playItem(t, { offset: 0 }));
+        add(icons.play, isShowLike() ? 'Play ' + prefix : 'Play', startPlay);
       }
     }
     if (item.type === 'show') {
@@ -341,35 +360,28 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     }
     if (!hidden() && summary.scrollHeight > summary.clientHeight + 2) add(icons.info, 'Synopsis', openMore);
     if (item.type === 'episode' && seasonInfo && seasonInfo.summary) add(icons.info, 'Season synopsis', openSeasonSynopsis);
-    // More than one file for this title: pick which to play.
-    const versions = isShowLike() ? [] : allVersions();
-    if (versions.length > 1) add(icons.stack, versions.length + ' versions', pickVersion);
     const trailer = item.type === 'movie' && item.Extras && (item.Extras.Metadata || []).find(x => x.subtype === 'trailer');
     if (trailer) add(icons.film, 'Trailer', () => playItem(trailer, { offset: 0 }));
     const wlId = item.type !== 'episode' && discoverId(item);
-    if (wlId && !item.missing) {
+    if (wlId && (!item.missing || item.remote)) {
       add(watchlisted ? icons.bookmarkFilled : icons.bookmark, watchlisted ? 'On Watchlist' : 'Watchlist', () => {
         const next = !watchlisted;
         setWatchlisted(wlId, next).then(() => { watchlisted = next; renderButtons(); }, e => error('watchlist failed', e));
       });
     }
-    // Add to a playlist or (admins) a collection, without holding OK.
-    const colTarget = isAdmin() && srv === session.server ? collectionTarget(item) : null;
-    if ((item.type === 'movie' || item.type === 'show' || item.type === 'episode') && !item.missing) {
-      add(icons.list, 'Add to…', () => {
-        const el = buttons[buttonIndex] && buttons[buttonIndex].el;
-        showMenu({ title: 'Add to', subtitle: item.title, anchor: el, items: [
-          { icon: icons.list, label: 'Playlist…', run: () => addToPlaylistMenu(item) },
-        ].concat(colTarget ? [{ icon: icons.collection, label: colTarget === item ? 'Collection…' : 'Collection (the show)…', run: () => addToCollectionMenu(colTarget) }] : []) });
-      });
-    }
-    const watched = isShowLike() ? item.viewedLeafCount >= item.leafCount : !!item.viewCount;
-    if (!item.missing) add(watched ? icons.check : icons.uncheck, watched ? 'Watched' : 'Mark watched', toggleWatched);
     // Seerr: a missing episode (its season, or alone through Sonarr), or a
     // show with missing seasons or episodes.
     if (wantsRequest()) add(icons.plusCircle, reqLabel || 'Request', () => openRequest(item, refreshRequest));
     if (item.type === 'episode' && item.grandparentRatingKey) {
       add(icons.tv, 'Go to show', () => router.push(DetailScreen({ ratingKey: item.grandparentRatingKey, type: 'show', title: item.grandparentTitle, $srv: item.$srv })));
+    }
+    if (hasActivity()) {
+      const ps = people();
+      const b = h('div', 'btn btn-activity' + (actAnimate ? ' btn-enter' : ''), buttonsEl);
+      const faces = h('div', 'act-faces', b);
+      ps.slice(0, 3).forEach(p => face(faces, p.name, p.avatar, 'act-face'));
+      h('span', '', b).textContent = names(ps);
+      buttons.push({ el: b, run: openActivity });
     }
     // ⋯: everything else (the same menu as holding OK), with audio and
     // subtitles first.
@@ -378,7 +390,22 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       buttons[buttons.length - 1].el.classList.add('btn-icon');
     }
     buttonIndex = Math.max(0, Math.min(buttonIndex, buttons.length - 1));
+    measureButtons();
     renderFocus();
+  }
+
+  let btnAnimTimer = 0;
+  function animateButtons() {
+    clearTimeout(btnAnimTimer);
+    buttonsEl.classList.add('animating');
+    btnAnimTimer = setTimeout(() => { buttonsEl.classList.remove('animating'); }, 180);
+  }
+
+  function measureButtons() {
+    buttons.forEach(b => {
+      const sp = b.el.querySelector('span');
+      if (sp && sp.scrollWidth) sp.style.setProperty('--w', sp.scrollWidth + 'px');
+    });
   }
 
   // The file's selected audio and subtitle streams (as Plex stores them per
@@ -396,16 +423,22 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const m = /\(([^)]*)\)\s*$/.exec(s.displayTitle || '');
     return m ? ' (' + m[1] + ')' : s.codec ? ' (' + s.codec.toUpperCase() + ')' : '';
   }
+  function subChipText(sub, subs, acct) {
+    if (sub) {
+      const name = chipName(sub);
+      return isForced(sub) && !/forced/i.test(name) ? name.replace(/\s*(\([^)]*\))$/, ' Forced $1') : name;
+    }
+    return availableSubtitleLabel(subs, acct);
+  }
   function streamChips() {
     const part = playablePart();
     if (!part) return [];
-    const audios = streamsOf(part, 2);
     const subs = streamsOf(part, 3);
-    const a = audios.find(s => s.selected) || audios[0];
-    const sub = subs.find(s => s.selected);
+    const acct = cachedTrackSettings();
+    const { audio: a, sub } = resolveTracks(item, part, acct);
     const out = [];
     if (a) out.push({ icon: icons.audio, text: chipName(a) });
-    if (subs.length) out.push({ icon: icons.subtitles, text: sub ? chipName(sub) : 'Subtitles off' });
+    if (subs.length) out.push({ icon: icons.subtitles, text: subChipText(sub, subs, acct) });
     return out;
   }
 
@@ -435,10 +468,11 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const part = playablePart();
     if (!part) return [];
     const out = [];
-    const chips = streamChips();
     const audios = streamsOf(part, 2);
-    if (audios.length > 1) out.push({ icon: icons.audio, label: 'Audio: ' + chips[0].text, run: () => pickStream(2) });
-    if (streamsOf(part, 3).length) out.push({ icon: icons.subtitles, label: 'Subtitles: ' + chips[chips.length - 1].text.replace('Subtitles off', 'Off'), run: () => pickStream(3) });
+    const subs = streamsOf(part, 3);
+    const { audio, sub } = resolveTracks(item, part, cachedTrackSettings());
+    if (audios.length > 1 && audio) out.push({ icon: icons.audio, label: 'Audio: ' + chipName(audio), run: () => pickStream(2) });
+    if (subs.length) out.push({ icon: icons.subtitles, label: 'Subtitles: ' + (sub ? chipName(sub) : 'Off'), run: () => pickStream(3) });
     return out;
   }
 
@@ -508,14 +542,13 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   function renderFocus() {
     toggleClass(reveal, 'focus', zone === 'summary');
-    toggleClass(activityEl, 'focus', zone === 'activity');
     buttons.forEach((b, i) => toggleClass(b.el, 'focus', zone === 'buttons' && i === buttonIndex));
     if (seasonRow) seasonRow.setActive(zone === 'seasons');
     if (episodes && episodes.row) episodes.row.setActive(zone === 'episodes');
     if (cast) cast.setActive(zone === 'cast');
     shelves.forEach((sh, i) => sh.row.setActive(zone === 'shelf' + i));
     setTransform(body, 'translateY(' + (-shiftFor(zone)) + 'px)');
-    toggleClass(el, 'shifted', zone !== 'buttons' && zone !== 'summary' && zone !== 'activity' && !(zone === 'episodes' && item.type === 'episode'));
+    toggleClass(el, 'shifted', zone !== 'buttons' && zone !== 'summary' && !(zone === 'episodes' && item.type === 'episode'));
   }
 
   // "4K · Dolby Vision · HEVC · MKV · 58.1 Mbps · 7.1 · 61.2 GB", plus the
@@ -542,22 +575,37 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     return own.concat(...copies.map(c => c.item.Media.map((m, i) => ({ it: c.item, m, i }))));
   }
 
-  // A copy elsewhere plays from there, at the place shown here (each server
-  // keeps its own progress; this one's is what the page says).
-  function pickVersion() {
-    const offset = item.viewOffset || 0;
+  // Resume uses the server/version you last picked for this title, without prompting.
+  function resumeTarget(t) {
+    const saved = !isShowLike() && store.get('playCopy:' + t.ratingKey, null);
+    if (saved) {
+      const match = allVersions().find(v => serverOf(v.it).id === saved.srv && v.i === saved.mediaIndex)
+        || allVersions().find(v => serverOf(v.it).id === saved.srv);
+      if (match) { playItem(match.it, { offset: t.viewOffset, mediaIndex: match.i }); return; }
+    }
+    playItem(t, { offset: t.viewOffset });
+  }
+
+  // A copy elsewhere plays from there; remembers which server/version you picked for Resume.
+  function pickVersion(offset = 0) {
     const all = allVersions();
+    const multiServer = new Set(all.map(v => serverOf(v.it).id)).size > 1;
     showMenu({
-      title: 'Play version',
+      title: multiServer ? 'Play from' : 'Play version',
       subtitle: offset ? 'Resumes at ' + clock(offset) : '',
-      // A copy on someone else's server ends with its people icon in their
-      // colour; the box is as wide as the longest version's details.
-      items: all.map(v => ({
-        icon: icons.play,
-        end: serverOf(v.it) !== session.server ? serverDot(serverOf(v.it)) : undefined,
-        label: versionLabel(v.m, v.it.Media),
-        run: () => playItem(v.it, { offset, mediaIndex: v.i }),
-      })),
+      items: all.map(v => {
+        const s = serverOf(v.it);
+        const srvName = s === session.server ? s.name : (s.owner || s.name);
+        return {
+          icon: icons.play,
+          end: s !== session.server ? serverDot(s) : undefined,
+          label: (multiServer ? srvName + '  ·  ' : '') + versionLabel(v.m, v.it.Media),
+          run: () => {
+            store.set('playCopy:' + item.ratingKey, { srv: s.id, mediaIndex: v.i });
+            playItem(v.it, { offset, mediaIndex: v.i });
+          },
+        };
+      }),
       fit: true,
     });
   }
@@ -599,7 +647,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   // Seasons slide up by SHIFT; the rows under them further, by however far
   // below the first row they sit.
   function shiftFor(z) {
-    if (z === 'buttons' || z === 'summary' || z === 'activity') return 0;
+    if (z === 'buttons' || z === 'summary') return 0;
     // An episode's strip: only as far up as it takes to show it whole.
     if (z === 'episodes' && item.type === 'episode') return Math.max(0, body.offsetTop + episodesWrap.offsetTop + episodes.row.height - (H - 70));
     const wrap = z === 'episodes' && seasonRow ? episodesWrap : z === 'cast' ? castWrap : z.indexOf('shelf') === 0 ? shelves[+z.slice(5)].wrap : null;
@@ -624,6 +672,29 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     wrap.appendChild(row.el);
     wrap.style.height = row.height + 'px';
     shelves.push({ row, wrap });
+  }
+
+  async function loadRemoteShelves() {
+    if (shelvesFor === item.ratingKey || item.type === 'episode') return;
+    shelvesFor = item.ratingKey;
+    const [simHubs, reviews] = await Promise.all([
+      discoverRelated(item).catch(() => []),
+      loadReviews().catch(() => []),
+    ]);
+    if (!alive || shelvesFor !== item.ratingKey) return;
+    shelvesEl.innerHTML = '';
+    shelves = [];
+    const add = (title, items, kind = 'poster', onSelect = it => router.push(DetailScreen(it))) => {
+      if (!items || !items.length) return;
+      const wrap = h('div', 'detail-shelf', shelvesEl);
+      const row = new Row({ title, kind, caption: true, items, onSelect });
+      wrap.appendChild(row.el);
+      wrap.style.height = row.height + 'px';
+      shelves.push({ row, wrap });
+    };
+    simHubs.forEach(hb => add(hb.title, hb.items));
+    if (reviews.length) add('Reviews', reviews, 'review', openReview);
+    renderFocus();
   }
 
   async function loadShelves() {
@@ -654,7 +725,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   // Cast first, then directors and writers, like the official app.
   function renderCast() {
     const tag = (list, role) => (list || []).map(p => ({
-      type: 'person', title: p.tag, sub: role || p.role || '', thumb: p.thumb, tagKey: p.tagKey,
+      type: 'person', title: p.tag, sub: role || p.role || '', thumb: p.thumb, tagKey: p.tagKey || p.id,
       filter: p.filter, ratingKey: 'person:' + p.id + ':' + (role || 'actor'),
     }));
     const people = tag(item.Role).concat(tag(item.Director, 'Director'), tag(item.Writer, 'Writer'));
@@ -809,7 +880,6 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     lookForCopies();
     renderHeader();
     renderCast();
-    renderActivity();
     renderButtons();
   }
 
@@ -833,15 +903,17 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
           renderHeader();
           setText(summary, 'No episodes found.');
           renderButtons();
+          revealPage();
           return;
         }
       }
-      if (item.missing) {
+      if (item.missing && !item.remote) {
         // An episode that isn't in the library: what Discover says, its
         // season's other episodes, and the way to the show.
         renderHeader();
         renderCast();
         renderButtons();
+        revealPage();
         await loadSiblings(preloadedKids);
         renderButtons();
         return;
@@ -849,20 +921,46 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       let key = item.ratingKey;
       let preferSeason = null;
       if (item.type === 'season') { preferSeason = item.ratingKey; key = item.parentRatingKey; }
-      const full = await srv.metadata(key, { extras: true });
-      if (!alive || !full) return;
+      // Start plex.tv details early if initial already has a guid; after full
+      // metadata lands, wait on loadDetails(full) (which reuses the same
+      // in-flight promise if started early, or starts it now if initial lacked guid).
+      loadDetails(item).catch(() => null);
+      const full = item.remote
+        ? await discoverMetadata(discoverId(item) || String(item.ratingKey || '').replace(/^discover:/, ''))
+        : await srv.metadata(key, { extras: true });
+      if (!alive) return;
+      if (!full) { setText(summary, 'Couldn\'t load details.'); revealPage(); return; }
       item = full;
+      const detailsP = loadDetails(item).catch(() => null);
       lookForCopies();
       if (visible) playTheme(item);
       renderHeader();
       renderCast();
-      renderActivity();
+      renderButtons();
+      const logoP = new Promise(done => {
+        if (logo.src && !logo.complete) {
+          logo.addEventListener('load', done, { once: true });
+          logo.addEventListener('error', done, { once: true });
+        } else {
+          done();
+        }
+      });
+      Promise.all([logoP, detailsP]).then(() => {
+        if (!alive) return;
+        renderAdvisory();
+        renderButtons();
+        revealPage();
+      });
       loadActivity();
       // Extras, collections and related rows after the page has painted.
-      setTimeout(() => { if (alive) loadShelves().catch(e => error('detail shelves failed', e)); }, 400);
+      setTimeout(() => {
+        if (!alive) return;
+        if (item.remote) loadRemoteShelves().catch(e => error('remote shelves failed', e));
+        else loadShelves().catch(e => error('detail shelves failed', e));
+      }, 400);
       const wlId = item.type !== 'episode' && discoverId(item);
       if (wlId && watchlisted == null) onWatchlist(wlId).then(on => { watchlisted = on; if (alive) renderButtons(); }, () => {});
-      if (isShowLike()) {
+      if (isShowLike() && !item.remote) {
         seasons = (await srv.children(item.ratingKey)).filter(s => s.type === 'season');
         // Specials (season 0) after the last season rather than before the first.
         seasons = seasons.filter(s => s.index > 0).concat(seasons.filter(s => !(s.index > 0)));
@@ -888,34 +986,13 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     } catch (e) {
       error('detail load failed', e);
       setText(summary, 'Couldn\'t load details.');
-    }
-  }
-
-  async function toggleWatched() {
-    const server = srv;
-    const watched = isShowLike() ? item.viewedLeafCount >= item.leafCount : !!item.viewCount;
-    // A film: on the day you pick (then rated), or out of your plex.tv watch
-    // history too when unwatched (ui/watchlog.js).
-    if (item.type === 'movie') {
-      const reload = () => { server.invalidate(); load().catch(e => error('reload failed', e)); };
-      if (watched) unwatchLibrary(item, reload); else logLibraryWatched(item, reload);
-      return;
-    }
-    try {
-      // Every copy on your other servers too (the ones this page found).
-      const known = copiesFor === item ? copies.map(c => ({ server: c.server, ratingKey: c.item.ratingKey })) : null;
-      await setWatchedEverywhere(item, !watched, known);
-      server.invalidate();
-      await load();
-    } catch (e) {
-      error('toggle watched failed', e);
+      revealPage();
     }
   }
 
   if (item.type !== 'season') {
     if (item.title) renderHeader();
     renderButtons();
-    renderActivity();
   }
   load();
 
@@ -931,7 +1008,6 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   function moveZone(dir) {
     const order = ['buttons'];
-    if (hasActivity()) order.push('activity');
     if (seasonRow) order.push('seasons');
     if (episodes && episodes.row) order.push('episodes');
     if (cast && castWrap.style.display !== 'none') order.push('cast');
@@ -952,6 +1028,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       if (item.ratingKey && (item.theme || item.grandparentTheme || shown)) playTheme(item);
       ambience.restore();
       if (title.style.display !== 'none') fitTitle(title, 70, 42);
+      measureButtons();
       // Back from the player (maybe via a season page): refresh resume
       // points and watched state.
       if (shown && router.pushCount('player') !== plays) {
@@ -994,12 +1071,12 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         return true;
       }
       if (zone === 'buttons') {
-        if (action === 'left') { buttonIndex = Math.max(0, buttonIndex - 1); renderFocus(); return true; }
-        if (action === 'right') { buttonIndex = Math.min(buttons.length - 1, buttonIndex + 1); renderFocus(); return true; }
+        if (action === 'left' || action === 'right') {
+          const next = Math.max(0, Math.min(buttons.length - 1, buttonIndex + (action === 'right' ? 1 : -1)));
+          if (next !== buttonIndex) { buttonIndex = next; animateButtons(); renderFocus(); }
+          return true;
+        }
         if (action === 'enter' && buttons[buttonIndex]) { buttons[buttonIndex].run(); return true; }
-      } else if (zone === 'activity') {
-        if (action === 'enter') { openActivity(); return true; }
-        if (action === 'left' || action === 'right') return true;
       } else if (zone === 'seasons') {
         if (action === 'left' || action === 'right') { seasonRow.move(action === 'right' ? 1 : -1); return true; }
         if (action === 'enter') { seasonRow.select(); return true; }
