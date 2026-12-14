@@ -154,7 +154,9 @@ export function HubScreen(hub, { select, menu, play, tools = [], tabs: tabSectio
     onKey(action) {
       if (inBar) {
         if (topBar.onKey(action)) return true;
-        if (topBar.isSide && (action === 'right' || action === 'up' || action === 'down')) { inBar = false; renderTools(); return true; }
+        if (topBar.isSide && action === 'right') { inBar = false; renderTools(); return true; }
+        if (topBar.isSide && action === 'up') { inBar = false; inTabs = !!libTabs; inTools = !libTabs && !!tools.length; renderTools(); return true; }
+        if (topBar.isSide && action === 'down') { inBar = false; inTabs = false; inTools = false; renderTools(); return true; }
         if (!topBar.isSide && action === 'down') { inBar = false; inTabs = true; renderTools(); return true; }
         return action !== 'back';
       }
@@ -193,7 +195,7 @@ export function HubScreen(hub, { select, menu, play, tools = [], tabs: tabSectio
         case 'down': grid.move(0, 1); return true;
         case 'enter': grid.select(); return true;
         case 'play': case 'playpause': if (item && play) play(item); return true;
-        case 'menu': if (item && menu) menu(item, reload); return true;
+        case 'menu': if (item && menu) menu(item, reload, grid.currentEl()); return true;
       }
       return false;
     },

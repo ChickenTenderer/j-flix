@@ -17,7 +17,7 @@ import * as icons from './icons.js';
 // oneLine: long labels end in "…" instead of wrapping (a list of names).
 // fit: the box as wide as its longest row needs, on one line (up to most of
 // the screen), instead of the usual width.
-export function showMenu({ title, subtitle, items, onClose, start = 0, focus = null, anchor = null, above = false, oneLine = false, fit = false }) {
+export function showMenu({ title, subtitle, items, onClose, start = 0, focus = null, anchor = null, above = false, beside = false, oneLine = false, fit = false }) {
   const el = h('div', 'menu-overlay', document.body);
   const box = h('div', 'menu-box' + (oneLine || fit ? ' menu-oneline' : '') + (fit ? ' menu-fit' : ''), el);
   const titleEl = h('div', 'menu-title', box);
@@ -48,7 +48,7 @@ export function showMenu({ title, subtitle, items, onClose, start = 0, focus = n
     rows.push({ el: row, it });
   });
   if (!hasIcons) box.classList.add('menu-no-icons');
-  if (anchor) (above ? placeAbove : placeUnder)(el, box, anchor);
+  if (anchor) (beside ? placeBeside : above ? placeAbove : placeUnder)(el, box, anchor);
   loopText(titleEl); // a title too long for the box scrolls round
   const on = items.filter(Boolean).findIndex(it => it.on);
   let index = focus != null ? focus : on >= 0 ? on : start;
@@ -141,6 +141,25 @@ function placeAbove(overlay, box, anchor) {
   box.style.right = Math.max(40, Math.round(overlay.offsetWidth - (a.right - o.left) * k)) + 'px';
   box.style.top = 'auto';
   box.style.bottom = Math.round(Math.max(40, overlay.offsetHeight - (a.top - o.top) * k + 16)) + 'px';
+}
+
+// Top aligned with the anchor's top, sitting beside it (right if on the left
+// half of the screen, left otherwise).
+function placeBeside(overlay, box, anchor) {
+  const o = overlay.getBoundingClientRect();
+  const a = anchor.getBoundingClientRect();
+  if (!o.width || !a.width) return;
+  const k = overlay.offsetWidth / o.width;
+  const top = (a.top - o.top) * k;
+  box.style.transform = 'none';
+  if ((a.left + a.right) / 2 - o.left < o.width / 2) {
+    box.style.right = 'auto';
+    box.style.left = Math.min(overlay.offsetWidth - box.offsetWidth - 40, Math.round((a.right - o.left) * k) + 16) + 'px';
+  } else {
+    box.style.left = 'auto';
+    box.style.right = Math.min(overlay.offsetWidth - box.offsetWidth - 40, Math.round(overlay.offsetWidth - (a.left - o.left) * k) + 16) + 'px';
+  }
+  box.style.top = Math.round(Math.max(40, Math.min(top, overlay.offsetHeight - box.offsetHeight - 40))) + 'px';
 }
 
 // For rows whose wording is only known after a lookup (Add/Remove Watchlist).

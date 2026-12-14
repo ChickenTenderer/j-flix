@@ -99,7 +99,9 @@ export function GenresScreen(section, { onPick, tabs: withTabs = false }) {
     onKey(action) {
       if (inBar) {
         if (topBar.onKey(action)) return true;
-        if (topBar.isSide && (action === 'right' || action === 'up' || action === 'down')) { setBar(false); return true; }
+        if (topBar.isSide && action === 'right') { setBar(false); return true; }
+        if (topBar.isSide && action === 'up') { setBar(false); if (libTabs) setTabs(true); return true; }
+        if (topBar.isSide && action === 'down') { setBar(false); setTabs(false); return true; }
         if (!topBar.isSide && action === 'down') { setBar(false); setTabs(true); return true; }
         return action !== 'back';
       }

@@ -515,7 +515,9 @@ export function DiaryScreen({ mine = false, accountID = null, accountIDs = null,
     onKey(action) {
       if (inBar && bar) {
         if (bar.onKey(action)) return true;
-        if (bar.isSide && (action === 'right' || action === 'up' || action === 'down')) { inBar = false; bar.focus(false); render(); return true; }
+        if (bar.isSide && action === 'right') { inBar = false; bar.focus(false); render(); return true; }
+        if (bar.isSide && action === 'up') { inBar = false; bar.focus(false); inTabs = true; render(); return true; }
+        if (bar.isSide && action === 'down') { inBar = false; bar.focus(false); inTabs = false; render(); return true; }
         if (!bar.isSide && action === 'down') { inBar = false; bar.focus(false); inTabs = true; render(); return true; }
         return action !== 'back';
       }

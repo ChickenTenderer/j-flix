@@ -229,7 +229,7 @@ html.no-anim .topbar-drawer, html.no-anim .topbar-cue { transition: none; }
 .hero-meta { margin-top: 14px; font: 500 calc(23px * var(--ts, 1)) var(--body); color: var(--dim); white-space: nowrap; }
 .hero-summary {
   margin-top: 12px; font: 400 calc(24px * var(--ts, 1)) / 1.45 var(--body); max-width: 900px; color: rgba(var(--cream-rgb), 0.86);
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.45);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
   max-height: calc(105px * var(--ts, 1));
 }
@@ -593,7 +593,7 @@ html.mono-ratings .rating-oscar svg, html.mono-ratings .rating-emmy svg { -webki
 .detail-summary {
   margin-top: 20px; max-width: 900px; height: calc(108px * var(--ts, 1));
   font: 400 calc(24px * var(--ts, 1)) / 1.5 var(--body); color: rgba(var(--cream-rgb), 0.88);
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.45);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 .detail-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 34px; height: 60px; }
@@ -2267,7 +2267,7 @@ html.focus-magnify .row.active .tile.tile-review.mag0 .tile-frame,
 html.focus-pop .row.active .tile.tile-review.mag0 .tile-frame { transform: scale(1.04); }
 
 .sidenav-scrim {
-  position: absolute; inset: 0; z-index: 39;
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 39;
   background: rgba(0, 0, 0, 0.56);
   opacity: 0; pointer-events: none;
   transition: opacity 220ms ease;
@@ -2345,6 +2345,8 @@ html.focus-pop .row.active .tile.tile-review.mag0 .tile-frame { transform: scale
 .sidenav-item-chev { margin-left: 10px; font-size: 18px; opacity: 0.65; }
 
 /* Global left rail overlay for screens without their own TopNav (detail, search, settings, etc.) */
-.global-sidenav { position: absolute; inset: 0; z-index: 35; pointer-events: none; }
+/* Sized out, not inset: 0 (Tizen's Chromium 76 has no inset, so the rail's
+   top: 50% had no height to centre in and sat at the top edge). */
+.global-sidenav { position: absolute; top: 0; left: 0; width: var(--W); height: var(--H); z-index: 35; pointer-events: none; }
 .global-sidenav .sidenav-clock-host,
 .global-sidenav .sidenav-logo-host { display: none !important; }

@@ -13,10 +13,15 @@ let root = null;
 let globalKey = null;
 let keyGuard = null; // sees every key first (the screensaver swallows its wake-up key)
 let modal = null; // e.g. an item menu over the current screen; gets every key
+let revealHook = null;
 const pushes = {}; // screen name → times pushed
 
 export function setKeyGuard(fn) {
   keyGuard = fn;
+}
+
+export function onReveal(fn) {
+  revealHook = fn;
 }
 
 export function init(container, onGlobalKey) {
@@ -50,6 +55,7 @@ function hide(screen) {
 function reveal(screen) {
   screen.el.classList.remove('hidden');
   if (screen.onShow) screen.onShow();
+  if (revealHook) revealHook(screen);
 }
 
 export function push(screen) {

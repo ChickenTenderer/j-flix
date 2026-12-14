@@ -257,6 +257,25 @@ export class Server {
     return at > 0 ? items.slice(0, at) : [];
   }
 
+  // Plex's built-in Artist Radio: ask the artist for its station key, then
+  // create an audio play queue from that station (mixes in similar artists).
+  async artistRadio(ratingKey) {
+    const mc = await this.get('/library/metadata/' + ratingKey, { includeStations: 1 });
+    const artist = mc && mc.Metadata && mc.Metadata[0];
+    const stations = artist && artist.Stations && artist.Stations.Metadata;
+    const stationKey = (stations && stations[0] && stations[0].key)
+      || ('/library/metadata/' + ratingKey + '/station/com.plexapp.plugins.library');
+    const json = await request(this.uri + '/playQueues', { method: 'POST', token: this.token, params: {
+      type: 'audio',
+      uri: 'server://' + this.id + '/com.plexapp.plugins.library' + stationKey,
+      continuous: 1,
+      shuffle: 0,
+      repeat: 0,
+    } });
+    const items = (json && json.MediaContainer && this.mark(json.MediaContainer).Metadata) || [];
+    return items.filter(t => t.type === 'track');
+  }
+
   renameCollection(sectionId, id, title) {
     return request(this.uri + '/library/sections/' + sectionId + '/all', {
       method: 'PUT', token: this.token, params: { type: 18, id, 'title.value': title, 'title.locked': 1 },

@@ -195,7 +195,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       row.kind = kind;
       // Whatever the menu changes (progress cleared, marked watched…), the
       // rows are asked for again, as Home does.
-      row.onMenu = g.onMenu || (it => itemMenu(it, { continueWatching: !!g.continueWatching, onChange: refresh }));
+      row.onMenu = g.onMenu || ((it, anchor) => itemMenu(it, { continueWatching: !!g.continueWatching, onChange: refresh, anchor, beside: !!anchor }));
       row.onPlay = g.onPlay || playItem;
       row.top = y;
       row.el.style.top = y + 'px';
@@ -262,7 +262,9 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     onKey(action) {
       if (inBar) {
         if (topBar.onKey(action)) return true;
-        if (topBar.isSide && (action === 'right' || action === 'up' || action === 'down')) { inBar = false; render(); return true; }
+        if (topBar.isSide && action === 'right') { inBar = false; render(); return true; }
+        if (topBar.isSide && action === 'up') { inBar = false; inTabs = !!libTabs; inTools = !libTabs && !!tools.length; render(); return true; }
+        if (topBar.isSide && action === 'down') { inBar = false; inTabs = false; inTools = false; render(); return true; }
         if (!topBar.isSide && action === 'down') { inBar = false; if (libTabs) inTabs = true; render(); return true; }
         return action !== 'back'; // Back leaves the page (Home is under it)
       }
@@ -317,7 +319,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
         case 'right': row.move(1); return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': if (row.current()) row.onPlay(row.current()); return true;
-        case 'menu': if (row.current()) row.onMenu(row.current()); return true;
+        case 'menu': if (row.current()) row.onMenu(row.current(), row.currentEl && row.currentEl()); return true;
         case 'back':
           if (rowIndex > 0 || row.index > 0) { rowIndex = 0; rows.forEach(r => r.focusIndex(0)); render(); return true; }
           return false;

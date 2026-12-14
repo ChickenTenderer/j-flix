@@ -615,52 +615,79 @@ function artAccentMode() {
     ctx.restore();
   }
 
-  async function fetchWaveform(t, gen) {
-    waveLevels = null;
-    toggleClass(bar, 'waveform', false);
-    if (!pref('musicWaveform') || !t || !t.ratingKey) return;
+  async function loadWaveLevels(t) {
+    if (!t || !t.ratingKey) return null;
     const key = String(t.ratingKey);
-    if (waveCache.has(key)) {
-      const cached = waveCache.get(key);
-      if (cached) {
-        waveLevels = cached;
-        toggleClass(bar, 'waveform', true);
-        updateProgress();
-      }
-      return;
-    }
+    if (waveCache.has(key)) return waveCache.get(key);
     const srv = serverOf(t);
     let part = t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0];
     if (!part || !part.Stream) {
       try {
         const full = await srv.metadata(t.ratingKey);
-        if (!alive || gen !== openGen) return;
+        if (!alive) return null;
         if (full) {
-          tracks[index] = full;
+          const at = tracks.indexOf(t);
+          if (at >= 0) tracks[at] = full;
           t = full;
-          if (!waveColor && t.UltraBlurColors) applyArtColor(artTint(t.UltraBlurColors));
           part = t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0];
         }
-      } catch (e) { return; }
+      } catch (e) { return null; }
     }
     const stream = part && (part.Stream || []).find(s => s.streamType === 2);
-    if (!stream || !stream.id) { waveCache.set(key, null); return; }
+    if (!stream || !stream.id) { waveCache.set(key, null); return null; }
     try {
       let mc = await srv.get('/library/streams/' + stream.id + '/levels', { subsample: 128 }).catch(() => null);
       if (!mc || !mc.Level || !mc.Level.length) {
         mc = await srv.get('/library/streams/' + stream.id + '/levels').catch(() => null);
       }
-      if (!alive || gen !== openGen) return;
+      if (!alive) return null;
       const levels = normalizeLevels(mc && mc.Level);
       waveCache.set(key, levels);
-      if (levels) {
-        waveLevels = levels;
-        toggleClass(bar, 'waveform', true);
-        updateProgress();
-      }
+      return levels;
     } catch (e) {
       waveCache.set(key, null);
+      return null;
     }
+  }
+
+  async function prefetchWaveforms(gen) {
+    if (!pref('musicWaveform')) return;
+    for (let i = index + 1; i <= index + 3 && i < tracks.length; i++) {
+      if (!alive || gen !== openGen) return;
+      const next = tracks[i];
+      if (!next || !next.ratingKey || waveCache.has(String(next.ratingKey))) continue;
+      await loadWaveLevels(next);
+    }
+  }
+
+  async function fetchWaveform(t, gen) {
+    if (!pref('musicWaveform') || !t || !t.ratingKey) {
+      waveLevels = null;
+      toggleClass(bar, 'waveform', false);
+      return;
+    }
+    const key = String(t.ratingKey);
+    if (waveCache.has(key)) {
+      const cached = waveCache.get(key);
+      waveLevels = cached || null;
+      toggleClass(bar, 'waveform', !!cached);
+      if (cached) updateProgress();
+      prefetchWaveforms(gen);
+      return;
+    }
+    waveLevels = null;
+    toggleClass(bar, 'waveform', false);
+    const levels = await loadWaveLevels(t);
+    if (!alive || gen !== openGen) return;
+    if (levels) {
+      if (!waveColor && tracks[index] && tracks[index].UltraBlurColors) {
+        applyArtColor(artTint(tracks[index].UltraBlurColors));
+      }
+      waveLevels = levels;
+      toggleClass(bar, 'waveform', true);
+      updateProgress();
+    }
+    prefetchWaveforms(gen);
   }
 
   function updateProgress(overrideSec) {
@@ -1011,8 +1038,11 @@ function artAccentMode() {
     extrasTimer = 0;
     extrasForGen = -1;
     clearPreloads();
-    waveLevels = null;
-    toggleClass(bar, 'waveform', false);
+    const cachedWave = pref('musicWaveform') && tracks[i] && tracks[i].ratingKey
+      ? waveCache.get(String(tracks[i].ratingKey)) : null;
+    waveLevels = cachedWave || null;
+    toggleClass(bar, 'waveform', !!cachedWave);
+    if (cachedWave) updateProgress(0);
     let t = current();
     renderTrackInfo(t);
     setText(statusEl, '');

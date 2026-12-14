@@ -2,9 +2,10 @@
 // Play / Shuffle / Go to artist, and either an album grid (for an artist) or
 // a track list (for an album) below. ▼ from the buttons slides the body up.
 import { addClock } from '../ui/clock.js';
-import { h, setText, setTransform, toggleClass, fitText } from '../util/dom.js';
+import { h, setText, setSummary, setTransform, toggleClass, fitText } from '../util/dom.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { Grid } from '../ui/grid.js';
+import { Row } from '../ui/row.js';
 import { W, H } from '../util/screen.js';
 import { session, serverOf } from '../session.js';
 import { clock, duration } from '../util/format.js';
@@ -13,7 +14,7 @@ import * as router from '../router.js';
 import { openItem, playItem, playMusic, itemMenu } from '../nav.js';
 import { error } from '../util/log.js';
 
-const ARTIST_LIST_TOP = 530;
+const ARTIST_LIST_TOP = 522;
 const ARTIST_SLIDE = 420;
 const ALBUM_LIST_TOP = 570;
 const ALBUM_SLIDE = 0;
@@ -27,18 +28,29 @@ function releaseDate(item) {
   return item.year ? String(item.year) : '';
 }
 
-function audioQuality(tracks) {
+function audioTags(tracks) {
+  const tags = [];
   const first = tracks.find(t => t.Media && t.Media[0]);
-  if (!first) return '';
-  const m = first.Media[0];
-  const part = m.Part && m.Part[0];
-  const stream = ((part && part.Stream) || []).find(s => s.streamType === 2) || {};
-  const codec = String(stream.codec || m.audioCodec || m.container || '').toUpperCase();
-  const bits = stream.bitDepth ? stream.bitDepth + '-bit' : '';
-  const rate = stream.samplingRate ? (stream.samplingRate / 1000).toFixed(stream.samplingRate % 1000 ? 1 : 0) + ' kHz' : '';
-  const spec = [bits, rate].filter(Boolean).join(' / ');
-  const br = m.bitrate ? m.bitrate + ' kbps' : '';
-  return [codec, spec, br].filter(Boolean).join(' · ');
+  if (first) {
+    const m = first.Media[0];
+    const part = m.Part && m.Part[0];
+    const stream = ((part && part.Stream) || []).find(s => s.streamType === 2) || {};
+    const codec = String(stream.codec || m.audioCodec || m.container || '').toUpperCase();
+    if (codec) tags.push(codec);
+    const bits = stream.bitDepth ? stream.bitDepth + '-bit' : '';
+    const rate = stream.samplingRate ? (stream.samplingRate / 1000).toFixed(stream.samplingRate % 1000 ? 1 : 0) + ' kHz' : '';
+    const spec = [bits, rate].filter(Boolean).join(' / ');
+    if (spec) tags.push(spec);
+    if (m.bitrate) tags.push(m.bitrate + ' kbps');
+  }
+  if (tracks.length) {
+    const withLyrics = tracks.filter(t =>
+      ((t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0] && t.Media[0].Part[0].Stream) || [])
+        .some(s => s.streamType === 4)
+    ).length;
+    tags.push(withLyrics === tracks.length ? 'Lyrics' : withLyrics > 0 ? 'Some lyrics' : 'No lyrics');
+  }
+  return tags;
 }
 
 export function MusicScreen(initial) {
@@ -57,10 +69,16 @@ export function MusicScreen(initial) {
   const title = h('h1', 'detail-title', head);
   const sub = h('div', 'season-sub', head);
   const meta = h('div', 'detail-meta', head);
-  const stats = !isArtist ? h('div', 'music-stats', head) : null;
+  const tagsEl = h('div', 'detail-tags', head);
   const summary = h('p', 'detail-summary season-summary', head);
-  const buttonsEl = h('div', 'detail-buttons', head);
+  const actionsEl = h('div', 'detail-actions', head);
+  const buttonsEl = h('div', 'detail-buttons', actionsEl);
+  const flagsEl = !isArtist ? h('div', 'detail-flags', actionsEl) : null;
+  const popHead = isArtist ? h('h2', 'season-count music-pop-head hidden', body) : null;
+  if (popHead) popHead.textContent = 'Popular tracks';
+  const popList = isArtist ? h('div', 'music-pop-list hidden', body) : null;
   const count = isArtist ? h('h2', 'season-count music-count', body) : null;
+  const shelvesEl = isArtist ? h('div', 'music-shelves', body) : null;
   // Full summary overlay when the one on the page is clipped (same as detail.js).
   const more = h('div', 'detail-more hidden', el);
   const moreBox = h('div', 'detail-more-box', more);
@@ -81,14 +99,19 @@ export function MusicScreen(initial) {
   let trackViewport = null;
   let trackList = null;
   let trackRows = [];
+  let popularAll = [];
+  let popularTop = [];
+  let popRows = [];
+  let popIndex = 0;
+  let shelves = []; // [{ row, top }]: Similar artists, Sonically similar artists
 
   if (isArtist) {
     const cols = 6;
     const gapX = 32;
-    const w = Math.floor((W - 192 - gapX * (cols - 1)) / cols);
+    const w = Math.floor((W - 204 - gapX * (cols - 1)) / cols);
     grid = new Grid({
       cols, kind: 'grid', size: { w, h: w }, gapX, gapY: 32, captionH: 70,
-      top: listTop, height: H - listTop + slide,
+      top: listTop, height: 4000, noScroll: true,
       getItem: i => children[i],
       onFocus: () => { if (zone === 'list') updateShift(); },
       onSelect: album => openItem(album),
@@ -106,33 +129,35 @@ export function MusicScreen(initial) {
     const n = children.length || (isArtist ? item.childCount : item.leafCount) || 0;
     const unit = isArtist ? (n === 1 ? 'album' : 'albums') : (n === 1 ? 'track' : 'tracks');
     if (isArtist) {
-      setText(meta, [n ? n + ' ' + unit : '', item.year].filter(Boolean).join('   ·   '));
+      setText(meta, [n ? n + ' ' + unit : '', item.year].filter(Boolean).join('\u00a0\u00a0\u00a0'));
+      const genres = (item.Genre || []).slice(0, 3).map(g => g.tag);
+      setText(tagsEl, genres.join('\u00a0\u00a0\u00a0'));
       setText(count, n ? n + ' ' + (n === 1 ? 'Album' : 'Albums') : '');
     } else {
       const totalMs = children.reduce((sum, t) => sum + (t.duration || 0), 0);
       const discs = new Set(children.map(t => t.parentIndex).filter(Boolean)).size;
-      const genres = (item.Genre || []).slice(0, 3).map(g => g.tag).join(', ');
+      const plays = children.reduce((sum, t) => sum + (t.viewCount || 0), 0) || item.viewCount || 0;
+      const rating = item.userRating ? '★ ' + (item.userRating / 2).toFixed(1)
+        : item.rating ? '★ ' + Number(item.rating).toFixed(1) : '';
       setText(meta, [
         n ? n + ' ' + unit : '',
         discs > 1 ? discs + ' discs' : '',
         totalMs ? duration(totalMs) : '',
         releaseDate(item),
-        genres,
-      ].filter(Boolean).join('   ·   '));
+        rating,
+      ].filter(Boolean).join('\u00a0\u00a0\u00a0'));
 
-      const plays = children.reduce((sum, t) => sum + (t.viewCount || 0), 0) || item.viewCount || 0;
-      const rating = item.userRating ? '★ ' + (item.userRating / 2).toFixed(1)
-        : item.rating ? '★ ' + Number(item.rating).toFixed(1) : '';
-      const tags = (item.Style || []).concat(item.Mood || []).slice(0, 3).map(t => t.tag).join(', ');
-      setText(stats, [
-        audioQuality(children),
+      flagsEl.innerHTML = '';
+      audioTags(children).forEach(t => { h('span', 'flag', flagsEl).textContent = t; });
+
+      const genres = (item.Genre || []).slice(0, 3).map(g => g.tag);
+      const tagItems = genres.concat([
         item.studio || '',
         plays ? plays + (plays === 1 ? ' play' : ' plays') : '',
-        rating,
-        tags,
-      ].filter(Boolean).join('   ·   '));
+      ].filter(Boolean));
+      setText(tagsEl, tagItems.join('\u00a0\u00a0\u00a0'));
     }
-    setText(summary, item.summary || '');
+    setSummary(summary, item.summary || '');
     const thumb = item.thumb || item.parentThumb;
     if (thumb) poster.src = srv.image(thumb, 320, 320);
     art.set(srv.image(item.art || item.parentArt || thumb, 1920, 1080));
@@ -156,6 +181,7 @@ export function MusicScreen(initial) {
       buttons.push({ el: b, run });
     };
     add(icons.play, 'Play', () => playMusic(item));
+    if (isArtist) add(icons.radio, 'Play artist radio', playArtistRadio);
     add(icons.shuffle, 'Shuffle', () => playMusic(item, { random: true }));
     if (item.summary && (summary.scrollHeight > summary.clientHeight + 2 || item.summary.length > 180)) {
       add(icons.info, isArtist ? 'About' : 'Summary', openMore);
@@ -170,15 +196,53 @@ export function MusicScreen(initial) {
     add(icons.dots, '', () => itemMenu(item, { onPage: true, onChange: load }));
     buttons[buttons.length - 1].el.classList.add('btn-icon');
     buttonIndex = Math.max(0, Math.min(buttonIndex, buttons.length - 1));
+    measureButtons();
     renderFocus();
+  }
+
+  let btnAnimTimer = 0;
+  function animateButtons() {
+    clearTimeout(btnAnimTimer);
+    buttonsEl.classList.add('animating');
+    btnAnimTimer = setTimeout(() => { buttonsEl.classList.remove('animating'); }, 180);
+  }
+  function measureButtons() {
+    buttons.forEach(b => {
+      const sp = b.el.querySelector('span');
+      if (sp && sp.scrollWidth) sp.style.setProperty('--w', sp.scrollWidth + 'px');
+    });
+  }
+
+  async function playArtistRadio() {
+    try {
+      const tracks = await srv.artistRadio(item.ratingKey);
+      if (tracks.length) {
+        tracks.forEach(t => { if (item.$srv) t.$srv = item.$srv; });
+        playItem(tracks[0], { queue: tracks.slice(1) });
+        return;
+      }
+    } catch (e) {
+      error('artist radio failed', e);
+    }
+    playMusic(item, { random: true });
   }
 
   function renderTracks() {
     if (!trackList) return;
     trackList.innerHTML = '';
+    // Popular tracks on this album: Plex stores Last.fm popularity in ratingCount.
+    const popularKeys = new Set();
+    const ranked = children.filter(t => t.ratingCount > 0).sort((a, b) => b.ratingCount - a.ratingCount);
+    if (ranked.length) {
+      const cap = Math.min(3, Math.max(1, Math.ceil(children.length / 4)));
+      const floor = ranked[0].ratingCount * 0.45;
+      ranked.slice(0, cap).forEach(t => { if (t.ratingCount >= floor) popularKeys.add(t.ratingKey); });
+    }
     trackRows = children.map((t, i) => {
       const row = h('div', 'track-row', trackList);
       h('span', 'track-num', row).textContent = t.index != null ? String(t.index) : String(i + 1);
+      const pop = h('span', 'track-pop', row);
+      if (popularKeys.has(t.ratingKey)) pop.innerHTML = icons.fire;
       const main = h('div', 'track-main', row);
       h('div', 'track-title', main).textContent = t.title || '';
       const artist = t.originalTitle || t.grandparentTitle || '';
@@ -209,14 +273,79 @@ export function MusicScreen(initial) {
     trackRows.forEach((r, i) => toggleClass(r, 'focus', zone === 'list' && i === trackIndex));
   }
 
+  function renderPopular() {
+    if (!popList) return;
+    const has = popularTop.length > 0;
+    toggleClass(popHead, 'hidden', !has);
+    toggleClass(popList, 'hidden', !has);
+    toggleClass(el, 'has-popular', has);
+    if (grid) grid.el.style.top = (has ? 888 : 482) + 'px';
+    popList.innerHTML = '';
+    popRows = popularTop.map((t, i) => {
+      const row = h('div', 'track-row pop-row', popList);
+      h('span', 'track-num', row).textContent = String(i + 1);
+      const main = h('div', 'track-main', row);
+      h('div', 'track-title', main).textContent = t.title || '';
+      if (t.parentTitle) h('div', 'track-artist', main).textContent = t.parentTitle;
+      const played = h('span', 'track-played', row);
+      if (t.viewCount > 0) played.innerHTML = icons.check;
+      h('span', 'track-dur', row).textContent = t.duration ? clock(t.duration) : '';
+      return row;
+    });
+    popIndex = Math.max(0, Math.min(popIndex, Math.max(0, popularTop.length - 1)));
+  }
+
+  function renderShelves(hubList) {
+    if (!shelvesEl) return;
+    shelvesEl.innerHTML = '';
+    shelves = [];
+    const gridElTop = popularTop.length ? 888 : 482;
+    const postersTop = gridElTop + 52;
+    const cols = 6;
+    const w = Math.floor((W - 204 - 32 * (cols - 1)) / cols);
+    const rows = Math.ceil(children.length / cols);
+    const totalRowsH = rows ? rows * (w + 70 + 32) - 32 : 0;
+    if (grid) grid.el.style.height = (totalRowsH + 80) + 'px';
+    const baseTop = postersTop + totalRowsH + 46;
+    shelvesEl.style.top = baseTop + 'px';
+    let y = 0;
+    hubList.forEach(({ title: heading, items: list }) => {
+      if (!list || !list.length) return;
+      list.forEach(a => { if (item.$srv) a.$srv = item.$srv; });
+      const row = new Row({
+        title: heading, kind: 'poster', caption: true, items: list,
+        onSelect: artist => openItem(artist),
+      });
+      row.el.style.top = y + 'px';
+      shelvesEl.appendChild(row.el);
+      shelves.push({ row, top: baseTop + y });
+      y += row.height;
+    });
+  }
+
   function updateShift() {
-    const shifted = zone === 'list' && (!grid || Math.floor(grid.index / grid.cols) > 0);
-    toggleClass(el, 'shifted', shifted);
-    setTransform(body, 'translateY(' + (shifted ? -slide : 0) + 'px)');
+    let shift = 0;
+    if (zone.startsWith('shelf')) {
+      const si = Number(zone.slice(5));
+      if (shelves[si]) shift = Math.max(0, shelves[si].top - 220);
+    } else if (isArtist && zone === 'popular') {
+      shift = 240;
+    } else if (isArtist && zone === 'list') {
+      const gridElTop = popularTop.length ? 888 : 482;
+      const postersTop = gridElTop + 52;
+      const row = Math.floor(grid.index / grid.cols);
+      shift = row === 0 ? Math.max(0, gridElTop - 60) : Math.max(0, postersTop + row * grid.stepY - 120);
+    } else if (zone === 'list' && (!grid || Math.floor(grid.index / grid.cols) > 0)) {
+      shift = slide;
+    }
+    toggleClass(el, 'shifted', shift > 0);
+    setTransform(body, 'translateY(' + (-shift) + 'px)');
   }
 
   function renderFocus() {
     buttons.forEach((b, i) => toggleClass(b.el, 'focus', zone === 'buttons' && i === buttonIndex));
+    popRows.forEach((r, i) => toggleClass(r, 'focus', zone === 'popular' && i === popIndex));
+    shelves.forEach((s, i) => s.row.setActive(zone === 'shelf' + i));
     toggleClass(el, 'in-grid', zone === 'list');
     if (grid) grid.setActive(zone === 'list');
     updateShift();
@@ -234,24 +363,91 @@ export function MusicScreen(initial) {
       if (!alive) return;
       if (full) item = full;
       children = kids.filter(k => (isArtist ? k.type === 'album' : k.type === 'track'));
+      if (!isArtist && children.length) {
+        // /children omits Part.Stream (needed for lyrics & audio spec tags), so
+        // fetch full metadata for all tracks on the album in one batch call.
+        const keys = children.map(t => t.ratingKey).filter(Boolean);
+        if (keys.length) {
+          const mc = await srv.get('/library/metadata/' + keys.join(',')).catch(() => null);
+          if (!alive) return;
+          if (mc && Array.isArray(mc.Metadata) && mc.Metadata.length) {
+            const byKey = new Map(mc.Metadata.map(m => [String(m.ratingKey), m]));
+            children = children.map(t => {
+              const m = byKey.get(String(t.ratingKey));
+              if (!m) return t;
+              if (item.$srv) m.$srv = item.$srv;
+              return m;
+            });
+          }
+        }
+      }
       if (isArtist && item.librarySectionID) {
         // /children omits Singles & EPs on Plex; query all type=9 releases for
         // this artist and merge so full albums, singles, and EPs all appear.
-        const res = await srv.items(item.librarySectionID, 0, 500, {
-          type: 9,
-          sort: 'originallyAvailableAt:desc,year:desc',
-          query: { 'artist.id': item.ratingKey },
-        }).catch(() => ({ items: [] }));
+        // Also fetch the artist's popular tracks (sorted by ratingCount).
+        const [res, popRes, relRes, simRes, sonicRes] = await Promise.all([
+          srv.items(item.librarySectionID, 0, 500, {
+            type: 9,
+            sort: 'originallyAvailableAt:desc,year:desc',
+            query: { 'artist.id': item.ratingKey },
+          }).catch(() => ({ items: [] })),
+          srv.items(item.librarySectionID, 0, 50, {
+            type: 10,
+            sort: 'ratingCount:desc',
+            query: { 'artist.id': item.ratingKey },
+          }).catch(() => ({ items: [] })),
+          srv.get('/library/metadata/' + item.ratingKey, { includeRelated: 1, includeRelatedCount: 15 }).catch(() => null),
+          srv.get('/library/metadata/' + item.ratingKey + '/similar', { limit: 20 }).catch(() => null),
+          srv.get('/library/metadata/' + item.ratingKey + '/nearest', { limit: 20, maxDistance: 0.25 }).catch(() => null),
+        ]);
         if (!alive) return;
         const extra = (res.items || []).filter(k => k.type === 'album');
         if (extra.length) {
           const seen = new Set(extra.map(k => k.ratingKey));
           children = extra.concat(children.filter(k => !seen.has(k.ratingKey)));
         }
+        const rawPop = (popRes.items || []).filter(k => k.type === 'track' && k.ratingCount > 0);
+        const albumByKey = new Map(children.map(a => [String(a.ratingKey), a]));
+        const isOfficial = t => {
+          const a = albumByKey.get(String(t.parentRatingKey));
+          const info = ((a && a.title) || t.parentTitle || '') + ' '
+            + ((a && a.Format || []).map(f => f.tag).join(' ')) + ' '
+            + ((a && a.Subformat || []).map(f => f.tag).join(' '));
+          return !!a && !/\b(compilation|live|single|ep|soundtrack|greatest hits|best of|anthology|collection|demo|remix)\b/i.test(info);
+        };
+        const byTitle = new Map();
+        rawPop.forEach(t => {
+          const key = (t.title || '').toLowerCase().replace(/\s*[\(\[].*?[\)\]]\s*$/g, '').trim();
+          const prev = byTitle.get(key);
+          if (!prev || (!isOfficial(prev) && isOfficial(t))) byTitle.set(key, t);
+        });
+        popularAll = Array.from(byTitle.values());
+        popularAll.forEach(t => { if (item.$srv) t.$srv = item.$srv; });
+        popularTop = popularAll.slice(0, 5);
+        renderHeader();
+        renderButtons();
+        renderPopular();
+        grid.setTotal(children.length);
+        grid.refresh();
+        const relMeta = relRes && relRes.Metadata && relRes.Metadata[0];
+        const rawHubs = (relMeta && relMeta.Related && relMeta.Related.Hub) || (relRes && relRes.Hub) || [];
+        const hubs = rawHubs
+          .filter(hb => hb.Metadata && hb.Metadata.some(m => m.type === 'artist'))
+          .map(hb => ({ title: hb.title || 'Similar artists', items: hb.Metadata.filter(m => m.type === 'artist') }));
+        const hasSim = hubs.some(hb => !/sonic/i.test(hb.title));
+        const hasSonic = hubs.some(hb => /sonic/i.test(hb.title));
+        const simItems = (simRes && simRes.Metadata || []).filter(m => m.type === 'artist');
+        const sonicItems = (sonicRes && sonicRes.Metadata || []).filter(m => m.type === 'artist');
+        if (!hasSim && simItems.length) hubs.unshift({ title: 'Similar artists', items: simItems });
+        if (!hasSonic && sonicItems.length) hubs.push({ title: 'Sonically similar artists', items: sonicItems });
+        renderShelves(hubs);
+        renderFocus();
+        return;
       }
       renderHeader();
       renderButtons();
       if (isArtist) {
+        renderPopular();
         grid.setTotal(children.length);
         grid.refresh();
       } else {
@@ -281,16 +477,68 @@ export function MusicScreen(initial) {
       }
       if (zone === 'buttons') {
         switch (action) {
-          case 'left': buttonIndex = Math.max(0, buttonIndex - 1); renderFocus(); return true;
-          case 'right': buttonIndex = Math.min(buttons.length - 1, buttonIndex + 1); renderFocus(); return true;
+          case 'left':
+            if (buttonIndex === 0) return false;
+            buttonIndex--; animateButtons(); renderFocus(); return true;
+          case 'right': {
+            const next = Math.min(buttons.length - 1, buttonIndex + 1);
+            if (next !== buttonIndex) { buttonIndex = next; animateButtons(); renderFocus(); }
+            return true;
+          }
           case 'enter': if (buttons[buttonIndex]) buttons[buttonIndex].run(); return true;
           case 'down':
-            if (children.length) { zone = 'list'; renderFocus(); }
+            if (isArtist && popularTop.length) { zone = 'popular'; popIndex = 0; renderFocus(); }
+            else if (children.length) { zone = 'list'; renderFocus(); }
             return true;
           case 'up': return false;
           case 'play': case 'playpause': playMusic(item); return true;
         }
         return false;
+      }
+      if (zone === 'popular') {
+        const cur = popularAll[popIndex];
+        switch (action) {
+          case 'left': return false;
+          case 'up':
+            if (popIndex > 0) { popIndex--; renderFocus(); }
+            else { zone = 'buttons'; renderFocus(); }
+            return true;
+          case 'down':
+            if (popIndex < popularTop.length - 1) { popIndex++; renderFocus(); }
+            else if (children.length) { zone = 'list'; renderFocus(); }
+            return true;
+          case 'enter': case 'play': case 'playpause':
+            if (cur) playItem(cur, { queue: popularAll.slice(popIndex + 1), history: popularAll.slice(0, popIndex) });
+            return true;
+          case 'menu': if (cur) itemMenu(cur, { onChange: load }); return true;
+          case 'back': return false;
+        }
+        return true;
+      }
+      if (zone.startsWith('shelf')) {
+        const si = Number(zone.slice(5));
+        const row = shelves[si] && shelves[si].row;
+        const cur = row && row.current();
+        switch (action) {
+          case 'left':
+            if (!row || row.index === 0) return false;
+            row.move(-1); return true;
+          case 'right': if (row) row.move(1); return true;
+          case 'up':
+            if (si > 0) zone = 'shelf' + (si - 1);
+            else if (children.length) zone = 'list';
+            else if (popularTop.length) { zone = 'popular'; popIndex = popularTop.length - 1; }
+            else zone = 'buttons';
+            renderFocus();
+            return true;
+          case 'down':
+            if (si < shelves.length - 1) { zone = 'shelf' + (si + 1); renderFocus(); }
+            return true;
+          case 'enter': if (row) row.select(); return true;
+          case 'play': case 'playpause': if (cur) playMusic(cur); return true;
+          case 'back': return false;
+        }
+        return true;
       }
       if (isArtist) {
         const cur = grid.current();
@@ -298,13 +546,20 @@ export function MusicScreen(initial) {
           case 'left': grid.move(-1, 0); return true;
           case 'right': grid.move(1, 0); return true;
           case 'up':
-            if (grid.index < grid.cols) { zone = 'buttons'; renderFocus(); return true; }
+            if (grid.index < grid.cols) {
+              if (popularTop.length) { zone = 'popular'; popIndex = popularTop.length - 1; }
+              else zone = 'buttons';
+              renderFocus();
+              return true;
+            }
             grid.move(0, -1); return true;
-          case 'down': grid.move(0, 1); return true;
+          case 'down':
+            if (!grid.move(0, 1) && shelves.length) { zone = 'shelf0'; renderFocus(); }
+            return true;
           case 'enter': grid.select(); return true;
           case 'play': case 'playpause': if (cur) playMusic(cur); return true;
           case 'menu': if (cur) itemMenu(cur, { onChange: () => { if (grid) grid.refresh(); } }); return true;
-          case 'back': zone = 'buttons'; renderFocus(); return true;
+          case 'back': return false;
         }
         return false;
       }
@@ -320,7 +575,7 @@ export function MusicScreen(initial) {
           if (cur) playItem(cur, { queue: children.slice(trackIndex + 1), history: children.slice(0, trackIndex) });
           return true;
         case 'menu': if (cur) itemMenu(cur); return true;
-        case 'back': zone = 'buttons'; renderFocus(); return true;
+        case 'back': return false;
       }
       return false;
     },

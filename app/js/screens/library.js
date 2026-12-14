@@ -1048,7 +1048,9 @@ export function LibraryScreen(section, { collection = null, collections = false,
     onKey(action) {
       if (zone === 'bar') {
         if (topBar.onKey(action)) return true;
-        if (topBar.isSide && (action === 'right' || action === 'up' || action === 'down')) { zone = grid.total ? 'grid' : 'tabs'; renderZone(); return true; }
+        if (topBar.isSide && action === 'right') { zone = grid.total ? 'grid' : 'tabs'; renderZone(); return true; }
+        if (topBar.isSide && action === 'up') { zone = libTabs ? 'tabs' : tools.length ? 'tools' : 'grid'; renderZone(); return true; }
+        if (topBar.isSide && action === 'down') { zone = grid.total ? 'grid' : libTabs ? 'tabs' : 'tools'; renderZone(); return true; }
         if (!topBar.isSide && action === 'down') { zone = 'tabs'; renderZone(); return true; }
         return action !== 'back';
       }
@@ -1121,7 +1123,8 @@ export function LibraryScreen(section, { collection = null, collections = false,
           const page = Math.floor(grid.index / PAGE);
           // In a collection, a removal changes the count: reload it all.
           if (grid.current() && grid.current().type === 'collectionGroup') return true; // J-FLIX's, not the server's: no menu
-          itemMenu(grid.current(), { collection, onChange: collection || collectionList ? reload : () => { pages.delete(page); loadPage(page); } });
+          const anchor = grid.currentEl();
+          itemMenu(grid.current(), { collection, anchor, beside: !!anchor, onChange: collection || collectionList ? reload : () => { pages.delete(page); loadPage(page); } });
           return true;
         }
         case 'back':

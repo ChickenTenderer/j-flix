@@ -73,6 +73,13 @@ export class Grid {
     return this.getItem(this.index);
   }
 
+  currentEl() {
+    const r = Math.floor(this.index / this.cols);
+    const slot = this.rows[r % this.poolRows];
+    const tile = slot && slot.row === r ? slot.tiles[this.index % this.cols] : null;
+    return tile ? tile.frame : null;
+  }
+
   // Data for some rows arrived: re-fill whatever is on screen.
   refresh() {
     for (const r of this.rows) r.row = -1;

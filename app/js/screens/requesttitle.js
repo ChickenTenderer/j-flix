@@ -291,14 +291,15 @@ export function RequestTitleScreen(initial, { openItem }) {
       if (panel.isOpen()) return panel.onKey(action);
       if (zone >= 0) {
         const row = shelves[zone].row;
-        if (action === 'left' || action === 'right') { row.move(action === 'right' ? 1 : -1); return true; }
+        if (action === 'left') return row.move(-1);
+        if (action === 'right') { row.move(1); return true; }
         if (action === 'enter') { row.select(); return true; }
         if (action === 'up') { zone--; renderFocus(); return true; }
         if (action === 'down') { zone = Math.min(shelves.length - 1, zone + 1); renderFocus(); return true; }
         if (action === 'back') { zone = -1; renderFocus(); return true; }
       }
       if (action === 'down' && shelves.length) { zone = 0; renderFocus(); return true; }
-      if (action === 'left') { const next = Math.max(0, index - 1); if (next !== index) { index = next; focusButtons(true); } return true; }
+      if (action === 'left') { if (index === 0) return false; index--; focusButtons(true); return true; }
       if (action === 'right') { const next = Math.min(buttons.length - 1, index + 1); if (next !== index) { index = next; focusButtons(true); } return true; }
       if (action === 'enter') { if (buttons[index]) buttons[index].run(); return true; }
       if (action === 'menu') { openRequest(Object.assign({}, initial, { seerr: ref }), load); return true; }

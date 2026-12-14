@@ -100,6 +100,11 @@ export class Row {
     return it && !it.placeholder ? it : null;
   }
 
+  currentEl() {
+    const tile = this.pool[this.index % this.poolSize];
+    return tile && tile.index === this.index ? tile.frame : null;
+  }
+
   // What the page should show for the focus: on View all, the last title.
   shown() {
     return this.items[Math.min(this.index, this.items.length - 1)] || null;

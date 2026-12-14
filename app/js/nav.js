@@ -29,7 +29,7 @@ import * as icons from './ui/icons.js';
 import { showFileInfo } from './ui/fileinfo.js';
 import { showRating, starIcons } from './ui/rating.js';
 import { showFixMatch } from './ui/fixmatch.js';
-import { discoverId, clipParentId, clipTitleId, onWatchlist, setWatchlisted, isWatchlistedCached, watchlist, watchlistActivity, exploreHubs, browseDiscover, trailerStream, listed as discoverSeasons, rateDiscover, discoverRatings } from './plex/discover.js';
+import { discoverId, clipParentId, clipTitleId, onWatchlist, setWatchlisted, isWatchlistedCached, watchlist, watchlistActivity, exploreHubs, browseDiscover, browseDiscoverPage, trailerStream, listed as discoverSeasons, rateDiscover, discoverRatings } from './plex/discover.js';
 import { shelfFor, pinShelf, unpinShelf, forgetShelf, setShelfOnHome, renameShelf, inBar, onHome } from './util/shelves.js';
 import { showPrompt } from './ui/menu.js';
 import { editSmartCollection } from './ui/smartedit.js';
@@ -197,7 +197,7 @@ function musicPlaylistsScreen(section) {
   return HubScreen({ title: sectionLabel(section) + ' · Playlists', key: '/playlists?playlistType=audio', $srv: section.$srv }, {
     select: openPlaylist,
     play: pl => playPlaylist(pl),
-    menu: (pl, reload) => shelfMenu(pl, { onChange: reload }),
+    menu: (pl, reload, anchor) => shelfMenu(pl, { onChange: reload, anchor, beside: !!anchor }),
     tabs: section,
     tab: 'playlists',
     square: true,
@@ -252,11 +252,11 @@ export function openWatchlist() {
     const server = session.server;
     const u = session.user;
     const isMe = name => !!(u && (name === u.title || name === u.username));
-    const removeMenu = it => {
+    const removeMenu = (it, anchor) => {
       const id = discoverId(it);
       showMenu({ title: it.title, subtitle: 'Not in your library', items: requestRows(it).concat([
         { icon: icons.bookmarkFilled, label: 'Remove from Watchlist', run: () => setWatchlisted(id, false).then(openWatchlistAgain, e => error('watchlist remove failed', e)) },
-      ]) });
+      ]), anchor, beside: !!anchor });
     };
     // Wireframe first (titles and spacing), then posters fill in as each part arrives.
     const mine = [];
@@ -266,8 +266,8 @@ export function openWatchlist() {
     const remoteOf = (w, sub) => ({ type: w.type, title: w.title, year: w.year, thumb: w.thumb, guid: w.guid, ratingKey: 'discover:' + w.ratingKey, sub, remote: true });
     const compose = (final = false) => [
       { title: 'In your library', items: mine.length ? mine.slice() : (final ? [] : wireframe()) },
-      { title: 'Not in your library', items: missing.length ? missing.slice() : (final ? [] : wireframe()), onSelect: removeMenu, onMenu: removeMenu },
-      { title: 'Activity', items: activity.length ? activity : (final || actsDone ? [] : wireframe()), onSelect: openRemote, onMenu: openRemote, onPlay: playRemote },
+      { title: 'Not in your library', items: missing.length ? missing.slice() : (final ? [] : wireframe()), onSelect: openRequestTitle, onMenu: removeMenu },
+      { title: 'Activity', items: activity.length ? activity : (final || actsDone ? [] : wireframe()), onSelect: openRemote, onMenu: (it, anchor) => menuRemote(it, null, anchor), onPlay: playRemote },
     ];
     const paint = () => emit(compose());
     paint();
@@ -286,7 +286,7 @@ export function openWatchlist() {
     await mapLimit(list, 6, w =>
       server.get('/library/all', { guid: w.guid }).then(mc => (mc.Metadata || [])[0] || null, () => null).then(hit => {
         if (hit) mine.push(hit);
-        else missing.push(remoteOf(w, (w.year || '') + '  ·  not in your library'));
+        else missing.push(remoteOf(w, w.year || ''));
         paint();
       }));
     await actsP;
@@ -346,6 +346,14 @@ async function openRemote(it, onWlChange) {
   if (local) { openItem(local); return; }
   const shared = await findShared(it);
   if (shared) { openItem(shared.item); return; }
+  if ((it.type === 'movie' || it.type === 'show') && (seerrEnabled() || discoverId(it))) {
+    openRequestTitle(it);
+    return;
+  }
+  showRemoteMenu(it, onWlChange);
+}
+
+function showRemoteMenu(it, onWlChange, anchor = null) {
   const id = discoverId(it);
   const cached = isWatchlistedCached(id);
   let on = cached != null ? cached : !!it.watchlisted;
@@ -365,7 +373,7 @@ async function openRemote(it, onWlChange) {
       onSave: r => rateDiscover(id, r).catch(e => error('rating failed', e)) }),
   };
   const rows = requestRows(it).concat(id ? [wl, rate] : []);
-  showMenu({ title: it.title, subtitle: (it.sub ? it.sub + '  ·  ' : '') + 'not in your library', items: rows.length ? rows : [{ label: 'Nothing to do here', run: () => {} }] });
+  showMenu({ title: it.title, subtitle: (it.sub ? it.sub + '  ·  ' : '') + 'not in your library', items: rows.length ? rows : [{ label: 'Nothing to do here', run: () => {} }], anchor, beside: !!anchor });
   if (id) onWatchlist(id).then(v => { on = v; relabel(wl, v ? 'Remove from Watchlist' : 'Add to Watchlist', null, v ? icons.bookmarkFilled : icons.bookmark); }, () => {});
   if (id) discoverRatings([id]).then(r => { rating = r[id] || 0; if (rating) relabel(rate, 'Your rating', starIcons(rating)); }, () => {});
 }
@@ -414,19 +422,19 @@ function browseTile(w) {
 }
 
 // What OK (or Play) does on one of Explore's tiles. ctx: { filters, wlChange }.
-async function menuRemote(it, onWlChange) {
+async function menuRemote(it, onWlChange, anchor = null) {
   const local = await findLocal(it);
-  if (local) { itemMenu(local); return; }
+  if (local) { itemMenu(local, { anchor, beside: !!anchor }); return; }
   const shared = await findShared(it);
-  if (shared) { itemMenu(shared.item); return; }
-  openRemote(it, onWlChange);
+  if (shared) { itemMenu(shared.item, { anchor, beside: !!anchor }); return; }
+  showRemoteMenu(it, onWlChange, anchor);
 }
 
-function remoteAction(it, ctx, mode) {
+function remoteAction(it, ctx, mode, anchor = null) {
   if (it.type === 'clip') { if (mode !== 'menu') playClip(it); }
   else if (it.type === 'browse') { if (mode !== 'menu') openBrowse(it, ctx.filters); }
   else if (mode === 'play') playRemote(it, ctx.wlChange);
-  else if (mode === 'menu') menuRemote(it, ctx.wlChange);
+  else if (mode === 'menu') menuRemote(it, ctx.wlChange, anchor);
   else openRemote(it, ctx.wlChange);
 }
 
@@ -481,35 +489,70 @@ function markLibrary(items, alive, onFound) {
   });
 }
 
-// A list from Discover (an award, a collection) as a grid, as Home's View all.
+// A list from Discover (an award, a collection): if Discover returns multiple
+// hubs (e.g. Academy Awards' Top Winners, The Nominees Are, Browse by Decade),
+// show them as separate rows; otherwise show a single grid.
 function openBrowse(it, filters) {
+  let hubs = [];
   let screen = null;
-  let all = [];
   const alive = () => !!screen && screen.alive;
-  const redrawSoon = soon(() => { if (alive()) screen.redraw(); });
+  const redraw = () => { if (alive()) screen.show(groups()); };
+  const redrawSoon = soon(redraw);
   const ctx = {
     filters,
-    wlChange: (id, next) => {
-      wlNow.set(id, next);
-      syncWatchlist(all);
-      // A hidden title leaves the grid only when it's asked for again.
-      if (filters.inLibrary || filters.inShared || filters.watchlisted) screen.reload(); else screen.redraw();
-    },
+    wlChange: (id, next) => { wlNow.set(id, next); redraw(); },
   };
-  const tools = filterTools(filters, c => { c.refresh(); c.reload(); });
-  screen = HubScreen({ title: it.title, loadAll: async () => {
-    const [list] = await Promise.all([browseDiscover(it.key), loadWatchlist()]);
-    all = list.map(discoverTile).filter(Boolean);
-    syncWatchlist(all);
-    const marking = markLibrary(all, alive, redrawSoon);
-    if (filters.inLibrary || filters.inShared) await marking; // hidden before it's shown
-    return all.filter(x => shown(x, filters));
-  } }, {
-    select: x => remoteAction(x, ctx),
-    menu: x => remoteAction(x, ctx, 'menu'),
-    play: x => remoteAction(x, ctx, 'play'),
-    tools,
-  });
+  function groups() {
+    return hubs.map(hb => {
+      syncWatchlist(hb.items);
+      return {
+        title: hb.title,
+        items: hb.items.filter(x => shown(x, filters)),
+        wide: hb.items.length > 0 && hb.items.every(x => x.type === 'clip'),
+        onSelect: x => remoteAction(x, ctx),
+        onMenu: (x, anchor) => remoteAction(x, ctx, 'menu', anchor),
+        onPlay: x => remoteAction(x, ctx, 'play'),
+      };
+    });
+  }
+  const tools = filterTools(filters, c => { c.refreshTools(); redraw(); });
+  screen = RowsScreen(it.title, async emit => {
+    emit([{ title: it.title, items: wireframe() }]);
+    const [page] = await Promise.all([browseDiscoverPage(it.key), loadWatchlist()]);
+    if (!alive()) return [];
+    if (page.hubs && page.hubs.length > 1) {
+      hubs = page.hubs.map(hb => ({ title: hb.title, items: hb.items.map(discoverTile).filter(Boolean) }));
+      hubs.forEach(hb => markLibrary(hb.items, alive, redrawSoon));
+      return groups();
+    }
+    const flat = page.hubs ? page.hubs[0].items : (page.items || []);
+    let all = flat.map(discoverTile).filter(Boolean);
+    let gridScreen = null;
+    const gridAlive = () => !!gridScreen && gridScreen.alive;
+    const gridRedrawSoon = soon(() => { if (gridAlive()) gridScreen.redraw(); });
+    const gridCtx = {
+      filters,
+      wlChange: (id, next) => {
+        wlNow.set(id, next);
+        syncWatchlist(all);
+        if (filters.inLibrary || filters.inShared || filters.watchlisted) gridScreen.reload(); else gridScreen.redraw();
+      },
+    };
+    const gridTools = filterTools(filters, c => { c.refresh(); c.reload(); });
+    gridScreen = HubScreen({ title: it.title, loadAll: async () => {
+      syncWatchlist(all);
+      const marking = markLibrary(all, gridAlive, gridRedrawSoon);
+      if (filters.inLibrary || filters.inShared) await marking;
+      return all.filter(x => shown(x, filters));
+    } }, {
+      select: x => remoteAction(x, gridCtx),
+      menu: (x, anchor) => remoteAction(x, gridCtx, 'menu', anchor),
+      play: x => remoteAction(x, gridCtx, 'play'),
+      tools: gridTools,
+    });
+    router.replace(gridScreen);
+    return [];
+  }, { tools });
   router.push(screen);
 }
 
@@ -535,7 +578,7 @@ export function openExplore() {
           title: hb.title,
           items: wireframe(),
           onSelect: it => remoteAction(it, ctx),
-          onMenu: it => remoteAction(it, ctx, 'menu'),
+          onMenu: (it, anchor) => remoteAction(it, ctx, 'menu', anchor),
           onPlay: it => remoteAction(it, ctx, 'play'),
         };
       }
@@ -545,7 +588,7 @@ export function openExplore() {
         items: hb.items.filter(it => shown(it, filters)),
         wide: hb.items.length > 0 && hb.items.every(it => it.type === 'clip'),
         onSelect: it => remoteAction(it, ctx),
-        onMenu: it => remoteAction(it, ctx, 'menu'),
+        onMenu: (it, anchor) => remoteAction(it, ctx, 'menu', anchor),
         onPlay: it => remoteAction(it, ctx, 'play'),
       };
     });
@@ -554,22 +597,32 @@ export function openExplore() {
   const tools = filterTools(filters, c => { c.refreshTools(); redraw(); });
   // Wireframe first (titles and spacing as soon as the hub list lands), then
   // each hub's posters and library badges fill in as they arrive.
-  const absorbed = new Set();
+  const absorbed = [];
   const absorb = pages => {
     if (!hubs.length) hubs = pages.map(hb => ({ title: hb.title, items: null }));
     pages.forEach((hb, i) => {
-      if (hb.items === null || absorbed.has(i)) return;
-      absorbed.add(i);
-      const items = hb.items.map(discoverTile).filter(Boolean);
-      hubs[i] = { title: hb.title, items };
-      syncWatchlist(items);
-      // The library is asked in the background: badges and filters fill in as the answers come.
-      markLibrary(items, alive, redrawSoon);
+      if (hb.items === null) return;
+      const prev = absorbed[i] || 0;
+      if (prev && hb.items.length <= prev) return;
+      absorbed[i] = hb.items.length;
+      if (!prev) {
+        const items = hb.items.map(discoverTile).filter(Boolean);
+        hubs[i] = { title: hb.title, items };
+        syncWatchlist(items);
+        markLibrary(items, alive, redrawSoon);
+      } else {
+        const extra = hb.items.slice(prev).map(discoverTile).filter(Boolean);
+        if (extra.length) {
+          hubs[i] = { title: hb.title, items: hubs[i].items.concat(extra) };
+          syncWatchlist(extra);
+          markLibrary(extra, alive, redrawSoon);
+        }
+      }
     });
   };
   screen = RowsScreen('Explore', async emit => {
     emit([{ title: '\u00a0', items: wireframe() }, { title: '\u00a0', items: wireframe() }, { title: '\u00a0', items: wireframe() }]);
-    const pagesP = exploreHubs(20, partial => { absorb(partial); emit(groups()); });
+    const pagesP = exploreHubs(20, partial => { absorb(partial); emit(groups()); }, alive);
     const watchlistP = loadWatchlist().then(() => { if (hubs.length) emit(groups()); });
     const [pages] = await Promise.all([pagesP, watchlistP]);
     absorb(pages);
@@ -601,7 +654,7 @@ export function openAllCollections(sections) {
     return sections.map((s, i) => ({
       title: s.title,
       items: lists[i].items.map(c => Object.assign({ librarySectionID: s.key }, c)),
-      onMenu: c => shelfMenu(c),
+      onMenu: (c, anchor) => shelfMenu(c, { anchor, beside: !!anchor }),
     }));
   }, { bar: 'collections' }));
 }
@@ -763,7 +816,7 @@ export function openPlaylists() {
   router.push(HubScreen({ title: 'Playlists', key: '/playlists?playlistType=video' }, {
     select: openPlaylist,
     play: pl => playPlaylist(pl),
-    menu: (pl, reload) => shelfMenu(pl, { onChange: reload }),
+    menu: (pl, reload, anchor) => shelfMenu(pl, { onChange: reload, anchor, beside: !!anchor }),
   }));
 }
 
@@ -811,7 +864,7 @@ export function openShelf(shelf) {
 // Hold OK on a collection or playlist: for this user, pin it in Home's top
 // bar and/or show it as a Home row (each on its own). onPage: from the
 // playlist's own page, which has Play and Shuffle buttons already.
-export function shelfMenu(item, { onChange, onPage = false, anchor = null } = {}) {
+export function shelfMenu(item, { onChange, onPage = false, anchor = null, beside = false } = {}) {
   const pinned = shelfFor(item.ratingKey);
   const bar = inBar(item.ratingKey);
   const row = onHome(item.ratingKey);
@@ -839,7 +892,7 @@ export function shelfMenu(item, { onChange, onPage = false, anchor = null } = {}
     items.push({ icon: icons.close, label: 'Delete collection…', run: () => deleteCollectionConfirm(item, done) });
   }
   const where = [bar ? 'in the top bar' : '', row ? 'a Home row' : ''].filter(Boolean).join(' and ');
-  showMenu({ title: item.title, subtitle: what + (pinned && where ? ' · ' + where + ' for ' + who() : ' · for ' + who()), items, anchor });
+  showMenu({ title: item.title, subtitle: what + (pinned && where ? ' · ' + where + ' for ' + who() : ' · for ' + who()), items, anchor, beside });
 }
 
 const who = () => (session.user && session.user.title) || 'this user';
@@ -1034,8 +1087,8 @@ export async function openTitle(it) {
   if (local) openItem(local); else openRequestTitle(it);
 }
 
-export function itemMenu(item, { continueWatching = false, onPage = false, onChange, playlist = null, collection = null, extra = [], focus = null } = {}) {
-  if (item && (item.type === 'collection' || item.type === 'playlist')) { shelfMenu(item, { onChange }); return; }
+export function itemMenu(item, { continueWatching = false, onPage = false, onChange, playlist = null, collection = null, extra = [], focus = null, anchor = null, beside = false } = {}) {
+  if (item && (item.type === 'collection' || item.type === 'playlist')) { shelfMenu(item, { onChange, anchor, beside }); return; }
   if (item && item.seerr) { openRequest(item); return; }
   // A missing season or episode: its page, and Request… (never
   // straight into Seerr: a long press mustn't ask for anything by itself).
@@ -1062,7 +1115,7 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
       };
       rows.push(wl);
     }
-    showMenu({ title: item.title || '', subtitle: (item.year ? item.year + '  ·  ' : '') + 'not in your library', items: rows });
+    showMenu({ title: item.title || '', subtitle: (item.year ? item.year + '  ·  ' : '') + 'not in your library', items: rows, anchor, beside });
     if (id && wl) onWatchlist(id).then(v => { relabel(wl, v ? 'Remove from Watchlist' : 'Add to Watchlist', null, v ? icons.bookmarkFilled : icons.bookmark); }, () => {});
     return;
   }
@@ -1098,7 +1151,7 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
     }
     const sub = item.type === 'track' ? [item.grandparentTitle, item.parentTitle].filter(Boolean).join('  ·  ')
       : item.type === 'album' ? [item.parentTitle, item.year].filter(Boolean).join('  ·  ') : '';
-    showMenu({ title: item.title, subtitle: sub, items: nav.concat([null], state), focus });
+    showMenu({ title: item.title, subtitle: sub, items: nav.concat([null], state), focus, anchor, beside });
     return;
   }
   const server = serverOf(item);
@@ -1216,7 +1269,7 @@ export function itemMenu(item, { continueWatching = false, onPage = false, onCha
   if (wl) state.push(wl);
   const title = item.type === 'episode' ? item.grandparentTitle : item.title;
   const sub = item.type === 'episode' ? episodeLabel(item) + '  ' + episodeTitle(item) : item.type === 'season' ? item.title : item.year || '';
-  showMenu({ title, subtitle: sub, items: nav.concat([null], state), focus });
+  showMenu({ title, subtitle: sub, items: nav.concat([null], state), focus, anchor, beside });
   if (wl) {
     onWatchlist(id).then(yes => {
       if (yes === on) return;

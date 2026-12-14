@@ -240,23 +240,38 @@ export async function discoverRatings(ids) {
 
 // --- Explore: Plex's own rows (Trending on Your Services, Best Movies of the
 // Year, Trending Trailers, Browse by Award…), as Plex promotes them: the
-// promoted hubs, then the movie and show pages' own. Each row's first items
+// promoted hubs, the home page's, then the movie and show pages' own. Each row's first items
 // come back as Discover gives them (titles, trailers, or lists to browse);
 // Explore turns them into tiles. Genres and decades are left out.
 
-const EXPLORE_PAGES = ['/hubs/promoted', '/hubs/sections/movies', '/hubs/sections/shows'];
+const EXPLORE_PAGES = ['/hubs/promoted', '/hubs/sections/home', '/hubs/sections/movies', '/hubs/sections/shows'];
 const SKIP_HUB = /genres|decades|preferred-services/i;
 const SKIP_HUB_TITLE = /available on your (streaming )?services/i;
 
 // A Discover container's entries: its titles (Metadata) and its folders
-// (Directory: genres, awards, collections), the folders marked so.
+// (Directory: genres, awards, collections), the folders marked so. Some
+// browse pages (like awards) return nested Hubs instead of a flat list.
 function entriesOf(mc) {
-  return (mc.Metadata || []).concat((mc.Directory || []).map(d => Object.assign({ isDirectory: true }, d)));
+  const out = (mc.Metadata || []).concat((mc.Directory || []).map(d => Object.assign({ isDirectory: true }, d)));
+  if (!out.length && Array.isArray(mc.Hub)) {
+    const seen = new Set();
+    for (const hb of mc.Hub) {
+      for (const e of entriesOf(hb)) {
+        const k = e.ratingKey || e.key || e.guid;
+        if (k && seen.has(k)) continue;
+        if (k) seen.add(k);
+        out.push(e);
+      }
+    }
+  }
+  return out;
 }
 
 // progress(hubs): called first with all hub titles and items: null (so the
-// page can lay out its wireframe), then again as each hub's items arrive.
-export async function exploreHubs(count = 20, progress = null) {
+// page can lay out its wireframe), then top-down as each row fills the
+// visible width (FIRST items), then a second top-down pass for the rest.
+const EXPLORE_FIRST = 8;
+export async function exploreHubs(count = 20, progress = null, alive = null) {
   const pages = await Promise.all(EXPLORE_PAGES.map(path => request(DISCOVER + path, { token: session.token, params: { includeMeta: 1 } })
     .then(json => (json.MediaContainer || {}).Hub || [], () => [])));
   const seen = new Set();
@@ -267,20 +282,74 @@ export async function exploreHubs(count = 20, progress = null) {
   });
   const out = hubs.map(hb => ({ title: hb.title, items: null }));
   if (progress) progress(out.slice());
-  await Promise.all(hubs.map((hb, i) => request(DISCOVER + hb.key, { token: session.token, params: { count, includeMeta: 1 } })
-    .then(j => ({ title: hb.title, items: entriesOf(j.MediaContainer || {}) }),
-      () => ({ title: hb.title, items: [] }))
-    .then(hub => {
-      out[i] = hub;
-      if (progress) progress(out.slice());
-    })));
+  const first = Math.min(count, EXPLORE_FIRST);
+  // Pass 1: fill the visible posters top-down, one row at a time.
+  for (let i = 0; i < hubs.length; i++) {
+    if (alive && !alive()) return out;
+    const hb = hubs[i];
+    const items = await request(DISCOVER + hb.key, { token: session.token, params: { count: first, includeMeta: 1 } })
+      .then(j => entriesOf(j.MediaContainer || {}), () => []);
+    out[i] = { title: hb.title, items };
+    if (progress) progress(out.slice());
+  }
+  // Pass 2: fill in the rest of each row off to the right.
+  if (count > first) {
+    for (let i = 0; i < hubs.length; i++) {
+      if (alive && !alive()) return out;
+      if (!out[i].items || out[i].items.length < first) continue;
+      const hb = hubs[i];
+      const items = await request(DISCOVER + hb.key, { token: session.token, params: { count, includeMeta: 1 } })
+        .then(j => entriesOf(j.MediaContainer || {}), () => out[i].items);
+      if (items.length > out[i].items.length) {
+        out[i] = { title: hb.title, items };
+        if (progress) progress(out.slice());
+      }
+    }
+  }
   return out;
 }
 
 // The entries of one Discover list (an award, a collection), up to 200.
-export function browseDiscover(key) {
-  return request(DISCOVER + key, { token: session.token, params: { count: 200, includeMeta: 1 } })
-    .then(json => entriesOf(json.MediaContainer || {}));
+function discoverUrl(key) {
+  return /^https?:\/\//i.test(key) ? key : DISCOVER + (key.startsWith('/') ? key : '/' + key);
+}
+
+export async function browseDiscoverPage(key) {
+  const json = await request(discoverUrl(key), { token: session.token, params: { count: 200, includeMeta: 1 } });
+  const mc = json.MediaContainer || {};
+  if (Array.isArray(mc.Hub) && mc.Hub.length) {
+    const hubs = await Promise.all(mc.Hub.map(hb => {
+      const inline = entriesOf(hb);
+      if (inline.length) return Promise.resolve({ title: hb.title || '', items: inline });
+      if (!hb.key) return Promise.resolve({ title: hb.title || '', items: [] });
+      return request(discoverUrl(hb.key), { token: session.token, params: { count: 30, includeMeta: 1 } })
+        .then(j => ({ title: hb.title || '', items: entriesOf(j.MediaContainer || {}) }),
+          () => ({ title: hb.title || '', items: [] }));
+    }));
+    return { hubs: hubs.filter(h => h.items.length), items: null };
+  }
+  return { hubs: null, items: entriesOf(mc) };
+}
+
+export async function browseDiscover(key) {
+  const json = await request(discoverUrl(key), { token: session.token, params: { count: 200, includeMeta: 1 } });
+  const mc = json.MediaContainer || {};
+  const direct = entriesOf(mc);
+  if (direct.length || !Array.isArray(mc.Hub) || !mc.Hub.length) return direct;
+  const pages = await Promise.all(mc.Hub.filter(hb => hb.key).map(hb =>
+    request(discoverUrl(hb.key), { token: session.token, params: { count: 50, includeMeta: 1 } })
+      .then(j => entriesOf(j.MediaContainer || {}), () => [])));
+  const seen = new Set();
+  const out = [];
+  for (const list of pages) {
+    for (const e of list) {
+      const k = e.ratingKey || e.key || e.guid;
+      if (k && seen.has(k)) continue;
+      if (k) seen.add(k);
+      out.push(e);
+    }
+  }
+  return out;
 }
 
 // --- A title's Discover record (plex.tv) ----------------------------------

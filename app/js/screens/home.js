@@ -299,7 +299,7 @@ export function HomeScreen() {
           || (hb.Metadata && hb.Metadata.length && hb.Metadata.every(m => m && /^(artist|album|track)$/.test(m.type || '')));
         const baseSize = homeTileSize(kind);
         const tileSize = isMusic && kind === 'poster' ? { w: baseSize.w, h: baseSize.w } : baseSize;
-        const menu = item => itemMenu(item, { continueWatching: resumable, onChange: load });
+        const menu = (item, _reload, anchor) => itemMenu(item, { continueWatching: resumable, onChange: load, anchor, beside: !!anchor });
         // Plex says there's more than the row holds: a View all tile at the end.
         const more = hb.more && hb.key
           ? { onSelect: () => openHub({ title: hb.title, key: hb.key, $srv: hb.$srv }, { select, menu, play: item => playItem(item), square: isMusic }) }
@@ -495,7 +495,9 @@ export function HomeScreen() {
     onKey(action) {
       if (zone === 'nav') {
         if (bar.onKey(action)) return true;
-        if (bar.isSide && (action === 'right' || action === 'up' || action === 'down')) { setZone(heroOn() && rowIndex === 0 ? 'hero' : rows.length ? 'rows' : 'hero'); return true; }
+        if (bar.isSide && action === 'right') { setZone(heroOn() && rowIndex === 0 ? 'hero' : rows.length ? 'rows' : 'hero'); return true; }
+        if (bar.isSide && action === 'up') { setZone(heroOn() ? 'hero' : 'rows'); return true; }
+        if (bar.isSide && action === 'down') { setZone(rows.length ? 'rows' : 'hero'); return true; }
         if (!bar.isSide && action === 'down' && heroOn()) { setZone('hero'); return true; }
         if (!bar.isSide && action === 'down' && rows.length) { setZone('rows'); return true; }
         if (action === 'back') { resetToTop(); return true; }
@@ -551,7 +553,7 @@ export function HomeScreen() {
           return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': if (row.current()) playItem(row.current()); return true;
-        case 'menu': if (row.current()) itemMenu(row.current(), { continueWatching: /continue|ondeck/i.test(row.hubId), onChange: load }); return true;
+        case 'menu': if (row.current()) { const anchor = row.currentEl(); itemMenu(row.current(), { continueWatching: /continue|ondeck/i.test(row.hubId), onChange: load, anchor, beside: !!anchor }); } return true;
         case 'back':
           resetToTop();
           return true;

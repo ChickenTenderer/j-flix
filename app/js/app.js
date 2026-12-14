@@ -13,6 +13,8 @@ import { HomeScreen } from './screens/home.js';
 import { PlayerScreen } from './screens/player.js';
 import { LoginScreen } from './screens/login.js';
 import { initHud } from './ui/hud.js';
+import { TopNav } from './ui/topnav.js';
+import { h, toggleClass } from './util/dom.js';
 import { log, warn } from './util/log.js';
 import * as nav from './nav.js';
 import * as store from './util/store.js';
@@ -200,8 +202,45 @@ export function boot() {
     fitWindow();
     if (!isTizen) window.addEventListener('resize', fitWindow);
   }
-  router.init(document.getElementById('app'));
-  router.setKeyGuard(wake);
+  // Global left rail for screens that don't mount their own TopNav (detail,
+  // search, settings, person, music, etc.) when Menu bar is set to Left.
+  const NO_SIDENAV = { player: 1, musicplayer: 1, login: 1, whoswatching: 1, splash: 1, settings: 1 };
+  const appEl = document.getElementById('app');
+  const globalSideHost = h('div', 'global-sidenav hidden', appEl);
+  let globalSide = null;
+  let globalSideActive = false;
+  let globalSideFocused = false;
+  function syncGlobalSide(screen) {
+    globalSideFocused = false;
+    const show = pref('menuBar') === 'left' && !!screen && !NO_SIDENAV[screen.name] && !screen.el.querySelector('.sidenav-rail');
+    globalSideActive = show;
+    toggleClass(globalSideHost, 'hidden', !show);
+    if (!show) { if (globalSide) globalSide.focus(false); return; }
+    if (!globalSide) { globalSide = TopNav(globalSideHost, { current: '' }); globalSide.load(); }
+    globalSide.focus(false);
+    globalSide.show();
+  }
+  function onGlobalKey(action) {
+    if (!globalSideActive || !globalSide) return false;
+    if (action === 'left') {
+      globalSideFocused = true;
+      globalSide.focus(true);
+      return true;
+    }
+    return false;
+  }
+  router.init(appEl, onGlobalKey);
+  router.onReveal(syncGlobalSide);
+  router.setKeyGuard(action => {
+    if (wake(action)) return true;
+    if (globalSideActive && globalSideFocused && globalSide) {
+      if (globalSide.onKey(action)) return true;
+      globalSideFocused = false;
+      globalSide.focus(false);
+      return action === 'right';
+    }
+    return false;
+  });
   initScreensaver();
   initHud(() => (router.top() && router.top().name) || '');
   window.addEventListener('jflix:restart', start);
