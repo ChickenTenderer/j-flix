@@ -1,7 +1,7 @@
 // Detail page for a movie, show or episode (opening a season jumps straight to its episodes).
 import { addClock } from '../ui/clock.js';
 import { showLogo } from '../ui/logo.js';
-import { h, setText, setTransform, toggleClass, fitTitle } from '../util/dom.js';
+import { h, setText, setSummary, setTransform, toggleClass, fitTitle } from '../util/dom.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { Row } from '../ui/row.js';
 import { session, serverOf } from '../session.js';
@@ -170,7 +170,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     renderAdvisory();
     // Settings → Title pages → Hide spoilers: an unwatched episode's summary is
     // blurred until Show summary is pressed.
-    setText(summary, item.summary || '');
+    setSummary(summary, item.summary || '');
     blurSummary(summaryWrap, summary, hidden());
     ambience.set(item.UltraBlurColors);
     toggleClass(el, 'episode-page', item.type === 'episode');
@@ -1072,26 +1072,28 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       }
       if (zone === 'buttons') {
         if (action === 'left' || action === 'right') {
+          if (action === 'left' && buttonIndex === 0) return false;
           const next = Math.max(0, Math.min(buttons.length - 1, buttonIndex + (action === 'right' ? 1 : -1)));
           if (next !== buttonIndex) { buttonIndex = next; animateButtons(); renderFocus(); }
           return true;
         }
         if (action === 'enter' && buttons[buttonIndex]) { buttons[buttonIndex].run(); return true; }
       } else if (zone === 'seasons') {
-        if (action === 'left' || action === 'right') { seasonRow.move(action === 'right' ? 1 : -1); return true; }
+        if (action === 'left') return seasonRow.move(-1);
+        if (action === 'right') { seasonRow.move(1); return true; }
         if (action === 'enter') { seasonRow.select(); return true; }
       } else if (zone === 'episodes') {
-        if (action === 'left') { episodes.row.move(-1); return true; }
+        if (action === 'left') return episodes.row.move(-1);
         if (action === 'right') { episodes.row.move(1); return true; }
         if (action === 'enter') { episodes.row.select(); return true; }
         if (action === 'info') { router.push(DetailScreen(episodes.row.current())); return true; }
       } else if (zone.indexOf('shelf') === 0) {
         const row = shelves[+zone.slice(5)].row;
-        if (action === 'left') { row.move(-1); return true; }
+        if (action === 'left') return row.move(-1);
         if (action === 'right') { row.move(1); return true; }
         if (action === 'enter') { row.select(); return true; }
       } else if (zone === 'cast') {
-        if (action === 'left') { cast.move(-1); return true; }
+        if (action === 'left') return cast.move(-1);
         if (action === 'right') { cast.move(1); return true; }
         if (action === 'enter') { cast.select(); return true; }
       }

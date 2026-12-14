@@ -27,6 +27,7 @@ const DEFAULTS = {
   themeMusic: true,      // a show's theme tune on its pages
   startupAnimation: true, // J-FLIX logo animation while the app starts
   homeLogo: true,        // J-FLIX logo at the left of the home top bar
+  menuBar: 'top',        // where the main menu lives: 'top' (horizontal bar) or 'left' (floating left rail + drawer)
   stillWatching: 2,      // hours of autoplay with no key press before asking "Still watching?"; 0 = never
   stillWatchingEpisodes: 0, // or after this many episodes autoplayed in a row with no key press; 0 = no limit
   libsInBar: 'fit',      // libraries in Home's top bar: 'fit' (as many as fit, rest in More), 'list' (all in Libraries) or 'scroll' (all in the bar)

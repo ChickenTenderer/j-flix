@@ -32,6 +32,7 @@ import { cachedTrackSettings } from '../plex/tracklangs.js';
 import { PictureSubs, embeddedSource, sidecarSource } from '../player/picturesubs.js';
 import { TextSubs, openTextTrack } from '../player/mkvtext.js';
 import { skipMode } from '../player/showskip.js';
+import { onWatchlist, setWatchlisted, isWatchlistedCached } from '../plex/discover.js';
 
 // What Samsung TVs (Tizen 6.0+) decode natively. No DTS on 2018+ models.
 const DIRECT = {
@@ -188,7 +189,7 @@ function subtitleLabel(s) {
 // preroll: { list, index, feature, mediaIndex }: a trailer (or the server's
 // pre-roll video) before the movie (Settings → Playback → Cinema trailers).
 // afterTrailers: the movie after its trailers (they're not fetched again).
-export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 0, preroll = null, afterTrailers = false } = {}) {
+export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 0, preroll = null, afterTrailers = false, watchlistId = null } = {}) {
   const el = h('div', 'screen player');
   const stage = h('div', 'player-stage', el);
   const subs = h('div', 'subs', el);
@@ -246,16 +247,19 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // Skip intro / credits / recaps: the show's own choice (its menu → Skipping…),
   // else Settings → Playback's; commercials always Settings'.
   const markerMode = type => (type === 'commercial' ? pref(MARKER_PREFS[type]) : skipMode(item, type));
+  let watchlisted = watchlistId ? !!isWatchlistedCached(watchlistId) : false;
+  let wlBusy = false;
   const CONTROLS = [
-    { group: 'mid', icon: icons.skip(-1, back), run: () => jumpBy(-back * 1000) },
+    { group: 'left', pill: true, icon: icons.bookmark, label: 'Add to Watchlist', name: 'Watchlist', hidden: !watchlistId, run: () => toggleWatchlist() },
+    { group: 'mid', skip: true, icon: icons.skip(-1, back), run: () => jumpBy(-back * 1000) },
     { group: 'mid', pause: true, run: () => togglePause() },
-    { group: 'mid', icon: icons.skip(1, forward), run: () => jumpBy(forward * 1000) },
+    { group: 'mid', skip: true, icon: icons.skip(1, forward), run: () => jumpBy(forward * 1000) },
     { group: 'right', icon: icons.list, name: 'Play queue', run: () => openQueue(), hidden: true },
     { group: 'right', icon: icons.audio, name: 'Audio', run: () => openAudio() },
     { group: 'right', icon: icons.subtitles, name: 'Subtitles', run: () => openSubtitles() },
     { group: 'right', icon: icons.gear, name: 'Options', run: () => openOptions() },
   ];
-  const PLAY_CTL = 1;
+  const PLAY_CTL = CONTROLS.findIndex(c => c.pause);
   const controls = h('div', 'osd-controls', osdBottom);
   const chaptersHint = h('div', 'osd-chapters-hint hidden', osdBottom);
   chaptersHint.innerHTML = '<span>Chapters</span><span class="osd-chapters-arrow">▼</span>';
@@ -264,11 +268,36 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   const osdTags = h('div', 'osd-tags hidden', groups.left);
   const ctlEls = CONTROLS.map(c => {
     const b = h('div', 'osd-ctl', groups[c.group]);
+    toggleClass(b, 'osd-ctl-skip', !!c.skip);
+    toggleClass(b, 'osd-ctl-pill', !!c.pill);
     if (c.icon) b.innerHTML = c.icon;
     if (c.label) h('span', '', b).textContent = c.label;
     toggleClass(b, 'hidden', !!c.hidden);
     return b;
   });
+  const WL_CTL = CONTROLS.findIndex(c => c.name === 'Watchlist');
+  function paintWatchlist() {
+    if (!watchlistId) return;
+    const b = ctlEls[WL_CTL];
+    b.innerHTML = watchlisted ? icons.bookmarkFilled : icons.bookmark;
+    h('span', '', b).textContent = watchlisted ? 'In Watchlist' : 'Add to Watchlist';
+  }
+  function toggleWatchlist() {
+    if (!watchlistId || wlBusy) return;
+    wlBusy = true;
+    const next = !watchlisted;
+    setWatchlisted(watchlistId, next).then(() => {
+      if (!alive) return;
+      watchlisted = next;
+      paintWatchlist();
+    }, e => error('watchlist failed', e)).finally(() => { wlBusy = false; });
+  }
+  if (watchlistId) {
+    paintWatchlist();
+    if (isWatchlistedCached(watchlistId) == null) {
+      onWatchlist(watchlistId).then(on => { if (alive) { watchlisted = !!on; paintWatchlist(); } }, () => {});
+    }
+  }
   const QUEUE_CTL = CONTROLS.findIndex(c => c.name === 'Play queue');
   const AUDIO_CTL = CONTROLS.findIndex(c => c.name === 'Audio');
   const SUB_CTL = CONTROLS.findIndex(c => c.name === 'Subtitles');
@@ -376,7 +405,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   function renderProgress(ms) {
     const p = duration ? Math.max(0, Math.min(1, ms / duration)) : 0;
     setTransform(barFill, 'scaleX(' + p.toFixed(4) + ')');
-    setTransform(knob, 'translateX(' + Math.round(p * (W - 192)) + 'px)');
+    setTransform(knob, 'translateX(' + Math.round(p * (W - 204)) + 'px)');
     // The seek label slides from left-aligned at the start to right-aligned at
     // the end, so a long one (time · chapter) never runs off the screen.
     if (seekTarget != null) setTransform(seekLabel, 'translateX(' + (-p * 100).toFixed(1) + '%)');
@@ -1237,7 +1266,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     if (!duration) return;
     chapters.slice(1).forEach(c => {
       const t = h('i', '', ticks);
-      t.style.left = Math.round(c.startTimeOffset / duration * (W - 192)) + 'px';
+      t.style.left = Math.round(c.startTimeOffset / duration * (W - 204)) + 'px';
     });
   }
 
@@ -1263,7 +1292,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   function renderMarks() {
     marks.innerHTML = '';
     if (!duration) return;
-    const w = W - 192;
+    const w = W - 204;
     // Labels over their stretch; one that would run into the label before it
     // (a recap straight before the intro) joins that one: "Recap · Intro".
     const CHAR = 10; // about one letter of the 18 px label
@@ -1716,7 +1745,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   let tagAt = 0;
 
   async function renderTags() {
-    const on = pref('streamTags') && media && part;
+    const on = pref('streamTags') && media && part && item.type !== 'clip' && item.subtype !== 'trailer';
     toggleClass(osdTags, 'hidden', !on);
     if (!on) return;
     const v = streamsOf(part, 1)[0] || {};

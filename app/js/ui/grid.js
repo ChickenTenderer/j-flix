@@ -12,8 +12,9 @@ const PAD = 40;
 
 export class Grid {
   // size overrides the kind's tile size (libraries fit tiles to their column count).
-  constructor({ cols = 7, kind = 'grid', size = KINDS[kind], gapX = 41, gapY = 28, captionH = 70, top = 0, height = 1080, getItem, total = 0, onFocus, onSelect, onNeed }) {
+  constructor({ cols = 7, kind = 'grid', size = KINDS[kind], gapX = 41, gapY = 28, captionH = 70, top = 0, height = 1080, noScroll = false, getItem, total = 0, onFocus, onSelect, onNeed }) {
     this.cols = cols;
+    this.noScroll = noScroll;
     // Magnify grows only the focused poster in a grid: spreading to the
     // neighbours, up and down as well, set a dozen posters moving at once.
     this.spread = 0;
@@ -125,31 +126,32 @@ export class Grid {
   render() {
     const focusRow = Math.floor(this.index / this.cols);
     // Keep the focused row second from the top (first row at the very top).
-    this.scrollRow = Math.max(0, focusRow - 1);
+    this.scrollRow = this.noScroll ? 0 : Math.max(0, focusRow - 1);
     const firstRow = Math.max(0, this.scrollRow - 1);
     const lastRow = Math.min(this.rowCount, firstRow + this.poolRows);
 
     const col = this.index % this.cols;
     for (let r = firstRow; r < lastRow; r++) {
       const slot = this.rows[r % this.poolRows];
-      // Focus styles (focusfx.js): the focused tile and those near it.
+      if (slot.row !== r) {
+        slot.row = r;
+        slot.el.style.visibility = '';
+        setTransform(slot.el, 'translateY(' + r * this.stepY + 'px)');
+        for (let c = 0; c < this.cols; c++) {
+          const i = r * this.cols + c;
+          const tile = slot.tiles[c];
+          if (i < this.total) {
+            tile.el.style.visibility = '';
+            fillTile(tile, this.getItem(i) || null);
+          } else {
+            tile.el.style.visibility = 'hidden';
+          }
+        }
+      }
+      // Focus styles (focusfx.js): the focused tile and those near it (after fillTile so marquee measures real text).
       for (let c = 0; c < this.cols; c++) {
         const d = Math.abs(r - focusRow) + Math.abs(c - col);
         magnify(slot.tiles[c], this.active && d <= this.spread ? d : -1);
-      }
-      if (slot.row === r) continue;
-      slot.row = r;
-      slot.el.style.visibility = '';
-      setTransform(slot.el, 'translateY(' + r * this.stepY + 'px)');
-      for (let c = 0; c < this.cols; c++) {
-        const i = r * this.cols + c;
-        const tile = slot.tiles[c];
-        if (i < this.total) {
-          tile.el.style.visibility = '';
-          fillTile(tile, this.getItem(i) || null);
-        } else {
-          tile.el.style.visibility = 'hidden';
-        }
       }
     }
     for (const slot of this.rows) {

@@ -28,6 +28,11 @@ function avplayBackend(container, listener) {
       if (uhd) {
         try { av.setStreamingProperty('SET_MODE_4K', 'TRUE'); } catch (e) { /* not a UHD panel */ }
       }
+      // HLS adaptive streams (such as Discover trailers): start on the top rung
+      // rather than ramping up from the lowest bitrate.
+      if (/m3u8|\/hls\//i.test(url || '')) {
+        try { av.setStreamingProperty('ADAPTIVE_INFO', 'STARTBITRATE=HIGHEST'); } catch (e) { /* not adaptive */ }
+      }
       api._listen();
     },
     // Fit: the picture at its shape (anamorphic files at their real one),

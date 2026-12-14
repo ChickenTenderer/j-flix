@@ -8,8 +8,9 @@ import { pref, SPACING } from '../util/prefs.js';
 import { serverOf } from '../session.js';
 import { metaLine } from '../util/format.js';
 import { error } from '../util/log.js';
-import { LibTabs } from '../ui/libtabs.js';
+import { LibTabs, takeTabsFocus } from '../ui/libtabs.js';
 import { TopNav, sectionBarId } from '../ui/topnav.js';
+import { setFocusLine } from '../ui/focusline.js';
 
 const PAGE = 60;
 
@@ -27,17 +28,18 @@ export function HubScreen(hub, { select, menu, play, tools = [], tabs: tabSectio
   const topBar = tabSection ? TopNav(el, { current: sectionBarId(tabSection) }) : null;
   if (topBar) el.classList.add('has-bar');
   const head = h('header', 'lib-head' + (topBar ? ' under-bar' : ''), el);
-  let inTabs = false;
+  let inTabs = !!(tabSection && takeTabsFocus());
   let inTools = false;
   let inBar = false;
   let toolIndex = 0;
   const libTabs = tabSection ? LibTabs(head, tabSection, tab, {
+    onLeft: () => { if (topBar && topBar.isSide) { inTabs = false; inBar = true; renderTools(); } },
     onRight: () => { if (tools.length) { inTabs = false; inTools = true; toolIndex = 0; renderTools(); } },
   }) : null;
   if (topBar) topBar.load();
   if (!libTabs) h('h1', 'lib-title', head).textContent = hub.title;
-  const count = h('div', 'lib-count', head);
   const toolsEl = h('div', 'lib-tools', head);
+  const count = h('div', 'lib-count', libTabs ? toolsEl : head);
   const focusInfo = h('div', 'lib-focus', el);
   let items = [];
   let loading = new Set();
@@ -65,20 +67,21 @@ export function HubScreen(hub, { select, menu, play, tools = [], tabs: tabSectio
     toolEls.forEach((b, i) => toggleClass(b, 'focus', inTools && i === toolIndex));
     if (libTabs && libTabs.active !== inTabs) libTabs.setActive(inTabs, tabsFromTools);
   }
+  renderTools();
 
   const cols = pref('libraryDensity') || 7;
   const gapX = SPACING[pref('gridSpacing')] || SPACING.normal;
-  const w = Math.floor((W - 64 - 80 - gapX * (cols - 1)) / cols); // as in library.js
+  const w = Math.floor((W - 204 - gapX * (cols - 1)) / cols); // 102px margin each side, as in library.js
   const gridTop = 200;
   const grid = new Grid({
     cols, kind: 'grid', size: { w, h: square ? w : Math.round(w * 1.5) }, gapX, gapY: Math.round(gapX * 0.7), captionH: 70,
     top: gridTop, height: H - gridTop,
     getItem: i => items[i],
     onFocus: item => {
-      if (!item) { setText(focusInfo, ''); return; }
+      if (!item) { setFocusLine(focusInfo, ''); return; }
       const name = item.type === 'episode' ? item.grandparentTitle + ' · ' + item.title
         : item.type === 'season' ? item.parentTitle + ' · ' + item.title : item.title;
-      setText(focusInfo, name + '   ' + metaLine(item));
+      setFocusLine(focusInfo, name, metaLine(item));
       ambience.set(item.UltraBlurColors);
     },
     onSelect: item => select(item),
@@ -151,11 +154,12 @@ export function HubScreen(hub, { select, menu, play, tools = [], tabs: tabSectio
     onKey(action) {
       if (inBar) {
         if (topBar.onKey(action)) return true;
-        if (action === 'down') { inBar = false; inTabs = true; renderTools(); return true; }
+        if (topBar.isSide && (action === 'right' || action === 'up' || action === 'down')) { inBar = false; renderTools(); return true; }
+        if (!topBar.isSide && action === 'down') { inBar = false; inTabs = true; renderTools(); return true; }
         return action !== 'back';
       }
       if (inTabs) {
-        if (action === 'up' && topBar) { inTabs = false; inBar = true; renderTools(); return true; }
+        if (action === 'up' && topBar && !topBar.isSide) { inTabs = false; inBar = true; renderTools(); return true; }
         if (action === 'down') { inTabs = false; renderTools(); return true; }
         if (action === 'back') return false;
         return libTabs.onKey(action);
@@ -164,19 +168,20 @@ export function HubScreen(hub, { select, menu, play, tools = [], tabs: tabSectio
         switch (action) {
           case 'left':
             if (toolIndex === 0 && libTabs) { inTools = false; inTabs = true; renderTools(true); return true; }
+            if (toolIndex === 0 && topBar && topBar.isSide) { inTools = false; inBar = true; renderTools(); return true; }
             toolIndex = Math.max(0, toolIndex - 1); renderTools(); return true;
           case 'right': toolIndex = Math.min(tools.length - 1, toolIndex + 1); renderTools(); return true;
           case 'down': case 'back': inTools = false; renderTools(); return true;
           case 'enter': tools[toolIndex].run({ reload, refresh: refreshTools, el: toolEls[toolIndex] }); return true;
           case 'up':
-            if (topBar) { inTools = false; inBar = true; renderTools(); return true; }
+            if (topBar && !topBar.isSide) { inTools = false; inBar = true; renderTools(); return true; }
             return false;
         }
         return true;
       }
       const item = grid.current();
       switch (action) {
-        case 'left': grid.move(-1, 0); return true;
+        case 'left': if (!grid.move(-1, 0) && topBar && topBar.isSide) { inBar = true; renderTools(); } return true;
         case 'right': grid.move(1, 0); return true;
         case 'up':
           if (grid.index < grid.cols && (tools.length || libTabs)) {

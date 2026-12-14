@@ -112,3 +112,17 @@ export function show(el, visible) {
 export function toggleClass(el, name, on) {
   if (el.classList.contains(name) !== !!on) el.classList.toggle(name, !!on);
 }
+
+// Consistent summary width across Home and detail/music/request pages:
+// max 900px (+15% over Home's original 780px), narrowing down to 700px (-10%)
+// for shorter summaries so text balances across 2–3 lines instead of 1–2 wide ones.
+export function setSummary(el, value) {
+  const text = value == null ? '' : String(value);
+  setText(el, text);
+  const len = text.length;
+  const w = len <= 165 ? 700 : len >= 230 ? 900 : Math.round(700 + (len - 165) * 200 / 65);
+  if (el._sw !== w) {
+    el._sw = w;
+    el.style.maxWidth = w + 'px';
+  }
+}

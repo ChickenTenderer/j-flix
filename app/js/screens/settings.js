@@ -179,6 +179,7 @@ export function SettingsScreen() {
     { name: 'Home', icon: icons.home, blurb: 'What J-FLIX opens on, the top bar, Home\'s rows and carousel.', rows: () => [
       { heading: 'Start and top bar' },
       tip({ label: 'Start on', value: startLabel(), chevron: true, run: () => pickStart() }, 'What J-FLIX opens at launch: Home, Explore, a library or something pinned. Back from it goes to Home.'),
+      tip(cycleRow('Menu bar', 'menuBar', { top: 'Top', left: 'Left' }), 'Where the main menu lives: along the top of the screen, or a floating rail on the left that opens into a full menu.'),
       tip({ label: 'Top bar', value: topBarLabel(), chevron: true, run: () => editTopBar() }, 'Order the top bar\'s entries and hide the ones you don\'t use.'),
       tip(cycleRow('Libraries in bar', 'libsInBar', { fit: 'As many as fit, then a list', list: 'All in one list', scroll: 'All in the bar (scroll)' }), 'Libraries in the top bar: as many as fit with the rest under More, all in one Libraries list, or all in the bar scrolling.'),
       tip(cycleRow('Pinned', 'shelvesInBar', { fit: 'As many as fit, then a list', list: 'All in one list' }), 'Pinned collections and playlists in the top bar: as many as fit, then a list; or all in one list.'),
@@ -193,7 +194,7 @@ export function SettingsScreen() {
       tip(cycleRow('Trailers on Home', 'homeTrailers', HOME_TRAILERS), 'Once the focus rests on a film or show, its trailer plays in place of the backdrop, on Home and Recommended.'),
       { heading: 'Carousel' },
       tip(toggleRow('Featured carousel', 'heroCarousel'), 'Large featured titles at the top of Home.'),
-      ...(pref('heroCarousel') ? [tip(cycleRow('Carousel shows', 'carouselSource', CAROUSEL_SOURCES), 'Where the featured titles come from.'),
+      ...(pref('heroCarousel') ? [tip({ label: 'Carousel shows', value: carouselSourceLabel(), chevron: true, run: pickCarouselSources }, 'Where the featured titles come from. Pick one or more.'),
         tip(cycleRow('Minimum score', 'carouselMinScore', MIN_SCORES),
           'Only titles the audience rated this high (out of 10). Continue Watching is always in.'),
         tip(cycleRow('Released within', 'carouselReleased', RELEASED), 'Only titles released (or episodes aired) this recently. Continue Watching is always in.'),
@@ -659,6 +660,34 @@ export function SettingsScreen() {
       } });
   }
 
+  function currentCarouselSources() {
+    const raw = pref('carouselSource');
+    const arr = Array.isArray(raw) ? raw : [raw];
+    const valid = arr.filter(k => CAROUSEL_SOURCES[k]);
+    return valid.length ? valid : ['mixed'];
+  }
+  function carouselSourceLabel() {
+    const on = currentCarouselSources().map(k => CAROUSEL_SOURCES[k]);
+    return on.length <= 2 ? on.join(', ') : on.length + ' sources';
+  }
+  function pickCarouselSources() {
+    const keys = Object.keys(CAROUSEL_SOURCES);
+    const chosen = new Set(currentCarouselSources());
+    const items = keys.map(k => {
+      const it = { label: CAROUSEL_SOURCES[k], on: chosen.has(k), stay: true, run: () => {
+        if (it.on && items.filter(x => x.on).length <= 1) return; // keep at least one
+        it.on = !it.on;
+      } };
+      return it;
+    });
+    showMenu({ title: 'Carousel shows', subtitle: 'OK toggles  ·  Back to apply', items, oneLine: true,
+      onClose: () => {
+        const picked = keys.filter((k, i) => items[i].on);
+        setPref('carouselSource', picked.length === 1 ? picked[0] : picked);
+        if (el.isConnected) build();
+      } });
+  }
+
   function rowsLabel() {
     const r = homeRows();
     if (!r.order.length && !r.hidden.length) return 'As Plex orders them';
@@ -891,31 +920,50 @@ export function SettingsScreen() {
   let barSections = null;
   async function editTopBar(focus = 0) {
     if (!barSections) barSections = await session.server.sections().catch(() => []);
-    const entries = barSections.map(s => ({ navId: 'section:' + s.key, title: s.title }))
-      .concat([{ navId: 'shelves', title: 'Pinned' }])
-      .concat(NAV_ICONS.map(([id, title]) => ({ navId: id, title: title + (id === 'playlists' ? '  (when there are any)' : '') })));
-    const list = arrangeNav(entries, { keepHidden: true });
-    const ids = list.map(e => e.navId);
+    const primary = arrangeNav(barSections.map(s => ({ navId: 'section:' + s.key, title: s.title, group: 'primary' })), { keepHidden: true });
+    const secondary = arrangeNav(
+      [{ navId: 'shelves', title: 'Pinned', group: 'secondary' }]
+        .concat(NAV_ICONS.map(([id, title]) => ({ navId: id, title: title + (id === 'playlists' ? '  (when there are any)' : ''), group: 'secondary' }))),
+      { keepHidden: true }
+    );
+    const primaryIds = primary.map(e => e.navId);
+    const secondaryIds = secondary.map(e => e.navId);
+    const allIds = () => primaryIds.concat(secondaryIds);
     let menu = null;
-    // Menu rows: the entries, with the pinned ones listed under Pinned.
+    // Menu rows: primary (libraries) first, then a separator, then secondary
+    // (Pinned + icons), each reordered within its own group.
     const rows = [];
-    list.forEach((e, i) => {
-      rows.push({ entry: e, i });
+    primary.forEach((e, i) => rows.push({ entry: e, i, group: 'primary' }));
+    if (primary.length && secondary.length) rows.push({ sep: true });
+    secondary.forEach((e, i) => {
+      rows.push({ entry: e, i, group: 'secondary' });
       if (e.navId === 'shelves') barShelves().forEach(sh => rows.push({ shelf: sh }));
     });
+    const focusIndexOf = (group, idx) => {
+      let fi = 0;
+      for (const r of rows) {
+        if (r.sep) continue;
+        if (r.entry && r.group === group && r.i === idx) return fi;
+        fi++;
+      }
+      return 0;
+    };
     const reopen = row => { menu.close(); editTopBar(row); };
-    const items = rows.map((r, ri) => {
+    let selectable = 0;
+    const items = rows.map(r => {
+      if (r.sep) return null;
+      const ri = selectable++;
       if (r.shelf) {
         const sh = r.shelf;
         return {
           icon: sh.kind === 'playlist' ? icons.list : icons.collection,
           label: sh.title,
           className: 'menu-nested',
-          run() { unpinShelf(sh.ratingKey); reopen(Math.min(ri, rows.length - 2)); },
+          run() { unpinShelf(sh.ratingKey); reopen(Math.max(0, ri - 1)); },
           adjust: dir => { if (moveShelf(sh.ratingKey, dir)) reopen(ri + dir); },
         };
       }
-      const e = r.entry, i = r.i;
+      const e = r.entry, i = r.i, groupIds = r.group === 'primary' ? primaryIds : secondaryIds;
       const fixed = !!UNHIDEABLE[e.navId];
       const shown = fixed || topBar().hidden.indexOf(e.navId) === -1;
       return {
@@ -926,24 +974,20 @@ export function SettingsScreen() {
           if (fixed) return;
           const t = topBar();
           t.hidden = shown ? t.hidden.concat([e.navId]) : t.hidden.filter(id => id !== e.navId);
-          if (!t.order.length) t.order = ids.slice();
+          if (!t.order.length) t.order = allIds();
           setTopBar(t);
           reopen(ri);
         },
         adjust: dir => {
           const j = i + dir;
-          if (j < 0 || j >= ids.length) return;
-          const t = ids[i]; ids[i] = ids[j]; ids[j] = t;
-          setTopBar({ order: ids, hidden: topBar().hidden });
-          // Where the moved entry lands, counting the pinned rows under Pinned.
-          const pinned = barShelves().length;
-          let row = 0;
-          for (let k = 0; k < j; k++) row += 1 + (ids[k] === 'shelves' ? pinned : 0);
-          reopen(row);
+          if (j < 0 || j >= groupIds.length) return;
+          const tmp = groupIds[i]; groupIds[i] = groupIds[j]; groupIds[j] = tmp;
+          setTopBar({ order: allIds(), hidden: topBar().hidden });
+          reopen(focusIndexOf(r.group, j));
         },
       };
     }).concat([null, { label: 'Back to the usual order, all shown', run: () => { setTopBar({ order: [], hidden: [] }); build(); } }]);
-    menu = showMenu({ title: 'Top bar', subtitle: 'OK shows, hides or unpins  ·  ◀ ▶ move up or down', items, focus, onClose: build, oneLine: true });
+    menu = showMenu({ title: 'Top bar', subtitle: 'OK shows, hides or unpins  ·  ◀ ▶ move within Libraries or Shortcuts', items, focus, onClose: build, oneLine: true });
   }
 
   function ratingsLabel() {

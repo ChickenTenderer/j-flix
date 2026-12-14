@@ -4,11 +4,11 @@
 // Request. Opened from Search's "Not in your library", Home's Requests row,
 // and the Watchlist's and Explore's titles that aren't here.
 import { addClock } from '../ui/clock.js';
-import { h, setText, toggleClass, fitTitle, setTransform } from '../util/dom.js';
+import { h, setText, setSummary, toggleClass, fitTitle, setTransform } from '../util/dom.js';
 import { Row } from '../ui/row.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { session } from '../session.js';
-import { duration } from '../util/format.js';
+import { duration, ratingLabel } from '../util/format.js';
 import { renderRatings } from '../ui/ratings.js';
 import * as icons from '../ui/icons.js';
 import { discoverId, discoverTrailer, trailerStream, onWatchlist, setWatchlisted, rateDiscover, watchState, loadDetails, reviewsFor, related } from '../plex/discover.js';
@@ -40,6 +40,7 @@ export function RequestTitleScreen(initial, { openItem }) {
   const metaRow = h('div', 'detail-meta', body);
   const meta = h('span', '', metaRow);
   const ratingsEl = h('span', 'ratings', metaRow);
+  const genresEl = h('div', 'detail-genres', body);
   const status = h('div', 'request-status', body);
   const summary = h('p', 'detail-summary', body);
   const seasonsEl = h('div', 'request-seasons', body);
@@ -69,12 +70,14 @@ export function RequestTitleScreen(initial, { openItem }) {
 
   function metaText() {
     const parts = [];
-    const year = (t && t.year) || initial.year;
+    const year = (t && t.year) || (details && details.year) || initial.year;
     if (year) parts.push(String(year));
-    parts.push(initial.type === 'movie' ? 'Movie' : 'TV show');
+    const cr = (details && details.contentRating) || initial.contentRating;
+    if (cr) parts.push(ratingLabel(cr));
     if (t && t.ref.type === 'tv' && t.seasons.length) parts.push(t.seasons.length + (t.seasons.length === 1 ? ' season' : ' seasons'));
-    if (t && t.runtime > 0) parts.push(duration(t.runtime * 60000));
-    return parts.concat(((t && t.genres) || []).slice(0, 3)).join('\u00a0\u00a0\u00a0');
+    const rt = (t && t.runtime > 0) ? t.runtime * 60000 : ((details && details.duration) || initial.duration || 0);
+    if (rt > 0) parts.push(duration(rt));
+    return parts.join('\u00a0\u00a0\u00a0');
   }
 
   function statusText() {
@@ -104,8 +107,9 @@ export function RequestTitleScreen(initial, { openItem }) {
       ratingImage: details && details.ratingImage,
       audienceRatingImage: details && details.audienceRatingImage,
     });
+    setText(genresEl, (((t && t.genres) || (details && details.genres) || []).slice(0, 4)).join('\u00a0\u00a0\u00a0'));
     setText(status, statusText());
-    setText(summary, failed || (t && t.overview) || initial.summary || '');
+    setSummary(summary, failed || (t && t.overview) || initial.summary || '');
     setText(seasonsEl, seasonsText());
     const posterPath = (t && t.poster) || initial.thumb;
     const p = img(posterPath, 450, 675);
@@ -125,7 +129,7 @@ export function RequestTitleScreen(initial, { openItem }) {
         ratingKey: undefined, key: undefined, type: 'clip', subtype: 'trailer', streamUrl: url,
         title: ((t && t.name) || initial.title || '') + (x.title && !/trailer/i.test(x.title) ? ' · ' + x.title : ''),
         thumb: initial.thumb, art: initial.art, Image: undefined,
-      }), { offset: 0 }));
+      }), { offset: 0, watchlistId: wlId }));
     }, e => error('trailer failed', e));
   }
 
@@ -177,6 +181,26 @@ export function RequestTitleScreen(initial, { openItem }) {
       });
     }
     index = Math.max(0, Math.min(index, buttons.length - 1));
+    measureButtons();
+    focusButtons(false);
+  }
+
+  function measureButtons() {
+    buttons.forEach(b => {
+      const sp = b.el.querySelector('span');
+      if (sp) sp.style.setProperty('--w', sp.scrollWidth + 'px');
+    });
+  }
+
+  let animTimer = 0;
+  function animateButtons() {
+    buttonsEl.classList.add('animating');
+    clearTimeout(animTimer);
+    animTimer = setTimeout(() => { buttonsEl.classList.remove('animating'); }, 180);
+  }
+
+  function focusButtons(animate) {
+    if (animate) animateButtons();
     buttons.forEach((b, i) => toggleClass(b.el, 'focus', zone < 0 && i === index));
   }
 
@@ -274,8 +298,8 @@ export function RequestTitleScreen(initial, { openItem }) {
         if (action === 'back') { zone = -1; renderFocus(); return true; }
       }
       if (action === 'down' && shelves.length) { zone = 0; renderFocus(); return true; }
-      if (action === 'left') { index = Math.max(0, index - 1); renderButtons(); return true; }
-      if (action === 'right') { index = Math.min(buttons.length - 1, index + 1); renderButtons(); return true; }
+      if (action === 'left') { const next = Math.max(0, index - 1); if (next !== index) { index = next; focusButtons(true); } return true; }
+      if (action === 'right') { const next = Math.min(buttons.length - 1, index + 1); if (next !== index) { index = next; focusButtons(true); } return true; }
       if (action === 'enter') { if (buttons[index]) buttons[index].run(); return true; }
       if (action === 'menu') { openRequest(Object.assign({}, initial, { seerr: ref }), load); return true; }
       if (action === 'up') return false;

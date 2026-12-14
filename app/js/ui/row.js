@@ -13,8 +13,8 @@ import { holdJump } from '../input.js';
 import { setActiveItem } from '../plex/discover.js';
 
 const GAP = 28;
-const LEFT = 96;
-const RIGHT = 96;   // the last tile stops this far from the right edge
+const LEFT = 102;
+const RIGHT = 102;   // the last tile stops this far from the right edge
 const MUSIC_TYPES = { artist: 1, album: 1, track: 1 };
 const isMusicRow = list => list && list.length && list.every(it => it && MUSIC_TYPES[it.type]);
 
@@ -55,7 +55,7 @@ export class Row {
     this.poolSize = Math.ceil(W / this.step) + 3;
     this.pool = [];
     for (let i = 0; i < this.poolSize; i++) {
-      const tile = createTile(kind, { caption, size });
+      const tile = createTile(kind, { caption, size: this.size });
       tile.index = -1;
       this.track.appendChild(tile.el);
       this.pool.push(tile);
@@ -94,9 +94,10 @@ export class Row {
     return this.items.length + (this.more && this.items.length ? 1 : 0);
   }
 
-  // The focused item; null on View all.
+  // The focused item; null on View all or a wireframe placeholder.
   current() {
-    return this.items[this.index] || null;
+    const it = this.items[this.index];
+    return it && !it.placeholder ? it : null;
   }
 
   // What the page should show for the focus: on View all, the last title.

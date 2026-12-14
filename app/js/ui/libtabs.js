@@ -13,9 +13,13 @@ const VIDEO_ORDER = Object.keys(TABS);
 const MUSIC_TABS = { recommended: 'Recommended', library: 'Library', genres: 'Genres', playlists: 'Playlists' };
 const MUSIC_ORDER = Object.keys(MUSIC_TABS);
 
+let keepFocus = false;
+export function takeTabsFocus() { const v = keepFocus; keepFocus = false; return v; }
+
 // head: where they go (a .lib-head); current: the tab this page is;
+// onLeft: ◀ past the first tab (the left menu rail, when Menu bar is Left);
 // onRight: ▶ past the last tab (the library's toolbar, on the same row).
-export function LibTabs(head, section, current, { onRight = null } = {}) {
+export function LibTabs(head, section, current, { onLeft = null, onRight = null } = {}) {
   const music = section.type === 'artist';
   const labels = music ? MUSIC_TABS : TABS;
   const order = music ? MUSIC_ORDER : VIDEO_ORDER;
@@ -48,10 +52,18 @@ export function LibTabs(head, section, current, { onRight = null } = {}) {
     // The keys while they have the focus.
     onKey(action) {
       switch (action) {
-        case 'left': index = Math.max(0, index - 1); render(); return true;
+        case 'left':
+          if (index === 0) { if (onLeft) onLeft(); return true; }
+          index--;
+          keepFocus = true;
+          router.replace(libraryTab(section, order[index]));
+          return true;
         case 'right':
           if (index === order.length - 1) { if (onRight) onRight(); return true; }
-          index++; render(); return true;
+          index++;
+          keepFocus = true;
+          router.replace(libraryTab(section, order[index]));
+          return true;
         case 'enter':
           if (order[index] !== current) router.replace(libraryTab(section, order[index]));
           return true;

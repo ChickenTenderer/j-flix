@@ -225,7 +225,7 @@ export function DiaryScreen({ mine = false, accountID = null, accountIDs = null,
   function makeGrid() {
     const cols = 9;
     const gapX = 30;
-    const w = Math.floor((W - 192 - gapX * (cols - 1)) / cols);
+    const w = Math.floor((W - 204 - gapX * (cols - 1)) / cols);
     grid = new Grid({
       cols, kind: 'grid', size: { w, h: Math.round(w * 1.5) }, gapX, gapY: 40, captionH: 64,
       top: TOP - 40, height: H - TOP + 40, total: films.length,
@@ -515,25 +515,29 @@ export function DiaryScreen({ mine = false, accountID = null, accountIDs = null,
     onKey(action) {
       if (inBar && bar) {
         if (bar.onKey(action)) return true;
-        if (action === 'down') { inBar = false; bar.focus(false); inTabs = true; render(); return true; }
+        if (bar.isSide && (action === 'right' || action === 'up' || action === 'down')) { inBar = false; bar.focus(false); render(); return true; }
+        if (!bar.isSide && action === 'down') { inBar = false; bar.focus(false); inTabs = true; render(); return true; }
         return action !== 'back';
       }
       if (inTabs) {
         switch (action) {
-          case 'left': case 'right': view = action === 'left' ? 0 : 1; render(); return true;
+          case 'left':
+            if (view === 0 && bar && bar.isSide) { inTabs = false; inBar = true; bar.focus(true); render(); return true; }
+            view = 0; render(); return true;
+          case 'right': view = 1; render(); return true;
           case 'down': case 'enter': inTabs = false; render(); return true;
           case 'back': inTabs = false; render(); return true;
           case 'up':
             inTabs = false;
             if (embedded && onTop) { tabEls.forEach(t => toggleClass(t, 'focus', false)); onTop(); return true; }
-            if (bar) { inBar = true; bar.focus(true); }
+            if (bar && !bar.isSide) { inBar = true; bar.focus(true); }
             render(); return true;
         }
         return true;
       }
       if (view === 1 && grid) {
         switch (action) {
-          case 'left': grid.move(-1, 0); return true;
+          case 'left': if (!grid.move(-1, 0) && bar && bar.isSide) { inBar = true; bar.focus(true); render(); } return true;
           case 'right': grid.move(1, 0); return true;
           case 'up':
             if (grid.index < grid.cols) { inTabs = true; render(); return true; }

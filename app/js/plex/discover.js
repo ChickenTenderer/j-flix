@@ -254,7 +254,9 @@ function entriesOf(mc) {
   return (mc.Metadata || []).concat((mc.Directory || []).map(d => Object.assign({ isDirectory: true }, d)));
 }
 
-export async function exploreHubs(count = 20) {
+// progress(hubs): called first with all hub titles and items: null (so the
+// page can lay out its wireframe), then again as each hub's items arrive.
+export async function exploreHubs(count = 20, progress = null) {
   const pages = await Promise.all(EXPLORE_PAGES.map(path => request(DISCOVER + path, { token: session.token, params: { includeMeta: 1 } })
     .then(json => (json.MediaContainer || {}).Hub || [], () => [])));
   const seen = new Set();
@@ -263,9 +265,16 @@ export async function exploreHubs(count = 20) {
     seen.add(hb.key);
     return true;
   });
-  return Promise.all(hubs.map(hb => request(DISCOVER + hb.key, { token: session.token, params: { count, includeMeta: 1 } })
+  const out = hubs.map(hb => ({ title: hb.title, items: null }));
+  if (progress) progress(out.slice());
+  await Promise.all(hubs.map((hb, i) => request(DISCOVER + hb.key, { token: session.token, params: { count, includeMeta: 1 } })
     .then(j => ({ title: hb.title, items: entriesOf(j.MediaContainer || {}) }),
-      () => ({ title: hb.title, items: [] }))));
+      () => ({ title: hb.title, items: [] }))
+    .then(hub => {
+      out[i] = hub;
+      if (progress) progress(out.slice());
+    })));
+  return out;
 }
 
 // The entries of one Discover list (an award, a collection), up to 200.
@@ -333,6 +342,8 @@ function readDetails(json, type) {
   const critic = criticObj ? Number(criticObj.value) : (m.rating > 0 ? Number(m.rating) : null);
   return {
     summary: m.summary || '', tagline: m.tagline || '', year: m.year || null, released: m.originallyAvailableAt || '',
+    contentRating: m.contentRating || '', duration: m.duration || 0,
+    genres: (m.Genre || []).map(g => g.tag).filter(Boolean),
     art: m.art || pic(m, 'background'), thumb: m.thumb || pic(m, 'coverPoster'),
     ratings: Array.isArray(m.Rating) ? m.Rating : [],
     rating: m.rating, audienceRating: m.audienceRating, ratingImage: m.ratingImage, audienceRatingImage: m.audienceRatingImage,
@@ -691,6 +702,44 @@ export function discoverTrailer(id) {
     }).catch(() => null));
   }
   return trailerCache.get(id);
+}
+
+// The 24-hex Discover id of the movie or show a trailer clip belongs to,
+// read synchronously from whatever parent fields Plex included on the clip.
+const HEX24 = /([0-9a-f]{24})$/;
+export function clipParentId(w) {
+  if (!w) return null;
+  for (const g of [w.parentGuid, w.grandparentGuid, w.guid]) {
+    const m = /^plex:\/\/(movie|show)\/([0-9a-f]{24})$/.exec(g || '');
+    if (m) return m[2];
+  }
+  for (const k of [w.parentRatingKey, w.grandparentRatingKey, w.parentKey, w.grandparentKey]) {
+    const m = HEX24.exec(String(k || ''));
+    if (m) return m[1];
+  }
+  return null;
+}
+
+// Same as clipParentId, falling back to the clip's full Discover metadata or
+// a Discover title search when the hub entry omitted the parent reference.
+export async function clipTitleId(w) {
+  const direct = clipParentId(w);
+  if (direct) return direct;
+  if (!w || !session.token) return null;
+  const clipPath = w.key || (w.ratingKey ? '/library/metadata/' + w.ratingKey : '');
+  if (clipPath) {
+    const json = await request(DISCOVER + clipPath, { token: session.token }).catch(() => null);
+    const full = json && json.MediaContainer && json.MediaContainer.Metadata && json.MediaContainer.Metadata[0];
+    const fromFull = clipParentId(full);
+    if (fromFull) return fromFull;
+  }
+  const cleanTitle = String(w.parentTitle || w.grandparentTitle || w.title || '')
+    .replace(/\s*[-–—:|]\s*(official\s+)?(teaser\s+|final\s+|red\s+band\s+)?(trailer|clip|preview|sneak\s+peek).*$/i, '')
+    .trim();
+  if (!cleanTitle) return null;
+  const res = await search(cleanTitle, 5).catch(() => null);
+  const hit = res && res.titles && (res.titles.find(t => (t.title || '').toLowerCase() === cleanTitle.toLowerCase()) || res.titles[0]);
+  return hit ? discoverId(hit) : null;
 }
 
 // Where a catalogue trailer actually plays from (its CDN playlist).

@@ -30,15 +30,41 @@ const PRIOR_WINDOW = { week: 'the 7 days before', month: 'the 30 days before', q
 const INK = { films: '#338CED', episodes: '#E76624', tracks: '#9887EF', time: '#00A888', genres: '#9887EF', decades: '#D28E05', studios: '#E24D8B', hours: '#0AAC23' };
 const PAGE_TOP = 240;
 const PAGE_H = 820;      // leaves ~20px at the bottom so the next page peeks in
-const PAGE_W = W - 192;  // full usable width inside the 96px page margins
+const PAGE_W = W - 204;  // full usable width inside the 102px page margins
 const PAGE = 1000;       // history entries per request
-const MOST = 20000;      // and no more than this many (as Diary)
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const keyOf = v => { const k = String(v == null ? '' : v).split('/').pop(); return /^\d+$/.test(k) ? k : null; };
 const hoursText = x => (x >= 10 ? Math.round(x) : x.toFixed(1));
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+
+// Plex keeps no flag for a title marked watched by hand, so a run of them
+// ticked off together lands as plays seconds apart. Movies and episodes of one
+// account, each within BULK_GAP of the last, in a run of BULK_RUN or more, are
+// dropped. A real play is never this close to the one before it (an episode
+// lasts as long as its runtime), so the run is what gives them away.
+const BULK_GAP = 120;  // seconds
+const BULK_RUN = 3;
+function dropBulkMarks(plays) {
+  const byAccount = {};
+  plays.forEach((p, i) => {
+    if (p.type !== 'movie' && p.type !== 'episode') return;
+    (byAccount[p.accountID] = byAccount[p.accountID] || []).push(i);
+  });
+  const drop = new Set();
+  Object.keys(byAccount).forEach(id => {
+    const idx = byAccount[id].sort((a, b) => plays[a].viewedAt - plays[b].viewedAt);
+    let run = [];
+    const flush = () => { if (run.length >= BULK_RUN) run.forEach(i => drop.add(i)); run = []; };
+    idx.forEach(i => {
+      if (run.length && plays[i].viewedAt - plays[run[run.length - 1]].viewedAt > BULK_GAP) flush();
+      run.push(i);
+    });
+    flush();
+  });
+  return plays.filter((p, i) => !drop.has(i));
+}
 
 function since(period) {
   const now = new Date();
@@ -106,12 +132,23 @@ function timeline(plays, period) {
   return { buckets: out, unit };
 }
 
-// The last twelve months, this one last.
-function lastMonths(plays) {
+// Monthly plays: the last twelve months, or every month since the first play
+// when allTime is true.
+function lastMonths(plays, allTime = false) {
   const now = new Date();
   const starts = [];
-  for (let i = 11; i >= 0; i--) starts.push(new Date(now.getFullYear(), now.getMonth() - i, 1));
-  const out = starts.map(d => ({ label: MONTHS[d.getMonth()], movies: 0, episodes: 0, tracks: 0 }));
+  if (allTime && plays.length) {
+    const first = new Date(Math.min.apply(null, plays.map(p => p.viewedAt * 1000)));
+    for (let d = new Date(first.getFullYear(), first.getMonth(), 1); d <= now; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+      starts.push(d);
+    }
+  } else {
+    for (let i = 11; i >= 0; i--) starts.push(new Date(now.getFullYear(), now.getMonth() - i, 1));
+  }
+  const out = starts.map(d => ({
+    label: allTime ? MONTHS[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2) : MONTHS[d.getMonth()],
+    movies: 0, episodes: 0, tracks: 0,
+  }));
   plays.forEach(p => {
     const d = new Date(p.viewedAt * 1000);
     const i = starts.findIndex(s => s.getFullYear() === d.getFullYear() && s.getMonth() === d.getMonth());
@@ -219,6 +256,62 @@ export function InsightsScreen({ createDiary } = {}) {
     renderSection();
   }
 
+  // Wireframe of Overview (and Top peeking below it) while the history loads:
+  // real headings and card spacing first, numbers and posters fill in after.
+  function wireframe() {
+    pages.forEach((p, i) => { p.innerHTML = ''; toggleClass(p, 'hidden', i > 1); });
+    const totals = h('div', 'ins-row ins-totals', pages[0]);
+    const musicOnly = hasMedia('track') && !hasMedia('movie') && !hasMedia('episode');
+    const statLabels = [musicOnly ? 'hours played' : 'hours watched'];
+    if (hasMedia('movie')) statLabels.push('films');
+    if (hasMedia('episode')) statLabels.push('episodes');
+    if (hasMedia('track') && media !== 'all') statLabels.push('tracks');
+    statLabels.push('days with something on');
+    statLabels.forEach(label => {
+      const box = h('div', 'ins-big ins-skel', totals);
+      h('div', 'ins-big-value', box).textContent = '\u2014';
+      h('div', 'ins-big-label', box).textContent = label;
+    });
+    const facts = h('div', 'ins-row ins-gap', pages[0]);
+    const factLabels = [];
+    if (hasMedia('movie')) factLabels.push('Oldest film watched', 'Newest film watched', 'Movie library watched (all time)');
+    if (hasMedia('episode')) factLabels.push('TV library watched (all time)');
+    factLabels.forEach(label => {
+      const box = h('div', 'ins-wide ins-skel', facts);
+      const body = h('div', 'ins-wide-body', box);
+      h('div', 'ins-wide-label', body).textContent = label;
+      h('div', 'ins-wide-value', body).textContent = '\u00a0';
+      h('div', 'ins-wide-sub', body).textContent = '\u00a0';
+      h('div', 'ins-wide-art ins-skel', box);
+    });
+    if (!facts.childNodes.length) facts.style.display = 'none';
+    const under = h('div', 'ins-row ins-gap', pages[0]);
+    const chart = h('div', 'ins-chart', under);
+    chart.style.width = PAGE_W + 'px';
+    const unit = period === 'week' || period === 'month' ? 'by day' : period === 'quarter' ? 'by week' : 'by month';
+    h('div', 'ins-heading', chart).textContent = 'Plays ' + unit;
+    const sk = h('div', 'ins-skel-chart', chart);
+    sk.style.width = PAGE_W + 'px';
+    sk.style.height = '230px';
+    const topTitles = [];
+    if (hasMedia('episode')) topTitles.push('Top shows');
+    if (hasMedia('movie')) topTitles.push('Top films');
+    if (!topTitles.length && hasMedia('track')) topTitles.push('Top artists', 'Top albums');
+    topTitles.forEach(title => {
+      const sec = h('div', 'ins-chart', pages[1]);
+      h('div', 'ins-heading', sec).textContent = title;
+      const row = h('div', 'ins-row', sec);
+      for (let i = 0; i < 9; i++) {
+        const card = h('div', 'ins-poster', row);
+        h('div', 'ins-poster-pic ins-skel', card);
+        h('div', 'ins-poster-title', card).textContent = '\u00a0';
+        h('div', 'ins-poster-n', card).textContent = '\u00a0';
+      }
+    });
+    section = 0;
+    renderSection();
+  }
+
   async function getAccounts(server) {
     if (!accounts) accounts = ((await server.get('/accounts').catch(() => ({}))).Account || []);
     return accounts;
@@ -261,7 +354,7 @@ export function InsightsScreen({ createDiary } = {}) {
     const key = (accountID || 'all') + ':' + (selectedIds ? Array.from(selectedIds).join(',') : '') + ':' + type;
     if (playedCache[key] !== undefined) return playedCache[key];
     const seen = {};
-    for (let start = 0; start < MOST; start += PAGE) {
+    for (let start = 0; ; start += PAGE) {
       const params = { sort: 'viewedAt:desc', 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': PAGE };
       if (accountID) params.accountID = accountID;
       const mc = await server.get('/status/sessions/history/all', params).catch(() => null);
@@ -297,7 +390,7 @@ export function InsightsScreen({ createDiary } = {}) {
   async function load() {
     const gen = ++loadGen;
     const server = session.server;
-    if (!pagesEl.querySelector('.ins-row')) note('Reading the watch history…');
+    if (!pagesEl.querySelector('.ins-row')) wireframe();
     toggleClass(el, 'loading', true);
     try {
       if (who === 'me' && myAccount === undefined) myAccount = await account(server);
@@ -306,12 +399,12 @@ export function InsightsScreen({ createDiary } = {}) {
       const keep = p => (!selectedIds || selectedIds.has(String(p.accountID)))
         && (p.type === 'movie' || p.type === 'episode' || p.type === 'track') && hasMedia(p.type);
       // The history a page at a time, newest first, until past the period's start
-      // (all time: to the first entry the server has, or MOST).
+      // (all time: to the first entry the server has).
       const from = since(period);
       const prevFrom = previousSince(period);
       const reach = prevFrom == null ? from : prevFrom; // how far back the history is read
       const all = [];
-      for (let start = 0; start < MOST; start += PAGE) {
+      for (let start = 0; ; start += PAGE) {
         const params = { sort: 'viewedAt:desc', 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': PAGE };
         if (accountID) params.accountID = accountID;
         let mc;
@@ -327,8 +420,11 @@ export function InsightsScreen({ createDiary } = {}) {
         all.push(...got.filter(keep));
         if (got.length < PAGE || got[got.length - 1].viewedAt < reach) break;
       }
-      const plays = all.filter(p => p.viewedAt >= from);
-      const prevPlays = prevFrom == null ? [] : all.filter(p => p.viewedAt >= prevFrom && p.viewedAt < from);
+      // Bulk marks come out of the whole read before the period is cut, so a run
+      // straddling the period's start is judged in full.
+      const clean = dropBulkMarks(all);
+      const plays = clean.filter(p => p.viewedAt >= from);
+      const prevPlays = prevFrom == null ? [] : clean.filter(p => p.viewedAt >= prevFrom && p.viewedAt < from);
       if (!plays.length) { note('Nothing watched in this time.'); return; }
       // What each play was: the film, the episode and its show, or the track and its artist/album.
       const want = {};
@@ -408,7 +504,7 @@ export function InsightsScreen({ createDiary } = {}) {
       dayNums.forEach(n => {
         if (!bestDay || dayPlays[n] > bestDay.plays) {
           const d = days[n];
-          bestDay = { plays: dayPlays[n], label: d.getDate() + ' ' + MONTHS[d.getMonth()] };
+          bestDay = { plays: dayPlays[n], label: d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() };
         }
       });
       s.days = dayNums.length;
@@ -486,7 +582,7 @@ export function InsightsScreen({ createDiary } = {}) {
         episodes: await buildLib(lib.episodes, 'episode', 'episodes'),
       } : null;
       s.timeline = timeline(plays, period);
-      s.months = lastMonths(all);
+      s.months = lastMonths(clean, period === 'all');
       s.genres = top(genres, 8);
       s.decades = top(decades, Object.keys(decades).length);
       s.studios = top(studios, 6);
@@ -591,7 +687,7 @@ export function InsightsScreen({ createDiary } = {}) {
       const topMonth = bestKey(months[id]);
       const topDayNum = bestKey(daySecs[id]);
       const topDayAt = topDayNum != null ? userDays[id][topDayNum] : null;
-      const biggestDay = topDayAt ? (topDayAt.getDate() + ' ' + MONTHS[topDayAt.getMonth()] + ' (' + hoursText(daySecs[id][topDayNum] / 3600) + 'h)') : '—';
+      const biggestDay = topDayAt ? (topDayAt.getDate() + ' ' + MONTHS[topDayAt.getMonth()] + ' ' + topDayAt.getFullYear() + ' (' + hoursText(daySecs[id][topDayNum] / 3600) + 'h)') : '—';
       const favFilmKey = bestKey(films[id]);
       const favShowKey = bestKey(shows[id]);
       const fp = firstPlayCache[id] != null ? firstPlayCache[id] : firstAt[id];
@@ -880,7 +976,7 @@ export function InsightsScreen({ createDiary } = {}) {
     const dayW = Math.round((PAGE_W - 70) * 0.60);
     histogram(when, 'When in the day (start time)', s.hoursOfDay, ['00', '06', '12', '18'], 6, INK.time, dayW);
     histogram(when, 'Which days', s.weekdays, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], 1, INK.time, PAGE_W - 70 - dayW);
-    stacked(pages[3], 'The last twelve months', s.months, PAGE_W, 190);
+    stacked(pages[3], period === 'all' ? 'By month' : 'The last twelve months', s.months, PAGE_W, 190);
     // What
     const what = h('div', 'ins-row', pages[4]);
     barList(what, 'Genres', s.genres, INK.genres);
@@ -1050,7 +1146,8 @@ export function InsightsScreen({ createDiary } = {}) {
     onKey(action) {
       if (inBar) {
         if (bar.onKey(action)) return true;
-        if (action === 'down') { inBar = false; bar.focus(false); renderHead(); return true; }
+        if (bar.isSide && (action === 'right' || action === 'up' || action === 'down')) { inBar = false; bar.focus(false); renderHead(); return true; }
+        if (!bar.isSide && action === 'down') { inBar = false; bar.focus(false); renderHead(); return true; }
         return action !== 'back'; // Back leaves the page (Home is under it)
       }
       if (diaryMode && inDiary && diaryView) {
@@ -1064,7 +1161,9 @@ export function InsightsScreen({ createDiary } = {}) {
         return diaryView.onKey(action);
       }
       switch (action) {
-        case 'left': pick = Math.max(0, pick - 1); renderHead(); return true;
+        case 'left':
+          if (pick === 0 && bar.isSide) { inBar = true; bar.focus(true); renderHead(); return true; }
+          pick = Math.max(0, pick - 1); renderHead(); return true;
         case 'right': pick = Math.min(createDiary ? 8 : 6, pick + 1); renderHead(); return true;
         case 'down':
           if (diaryMode) {
@@ -1074,7 +1173,8 @@ export function InsightsScreen({ createDiary } = {}) {
           section = Math.min(Math.max(0, activePages().length - 1), section + 1); renderSection(); return true;
         case 'up':
           if (!diaryMode && section > 0) { section--; renderSection(); return true; }
-          inBar = true; bar.focus(true); renderHead(); return true;
+          if (!bar.isSide) { inBar = true; bar.focus(true); renderHead(); }
+          return true;
         case 'back':
           if (diaryMode) { setDiaryMode(false); return true; }
           return false;

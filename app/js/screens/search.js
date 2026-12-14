@@ -294,7 +294,7 @@ export function SearchScreen() {
       }
       const row = rows[rowIndex];
       switch (action) {
-        case 'left': row.move(-1); return true;
+        case 'left': return row.move(-1);
         case 'right': row.move(1); return true;
         case 'up': if (rowIndex === 0) focusInput(); else { rowIndex--; render(); } return true;
         case 'down': if (rowIndex < rows.length - 1) { rowIndex++; render(); } return true;

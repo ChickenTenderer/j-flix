@@ -1,6 +1,6 @@
 // Home: hero for the focused item, nav bar, and Plex's home hubs as rows.
 // The last hub payload is cached so a cold start paints instantly.
-import { h, setText, setTransform, toggleClass, fitText } from '../util/dom.js';
+import { h, setText, setSummary, setTransform, toggleClass, fitText } from '../util/dom.js';
 import { Row } from '../ui/row.js';
 import { pickCarousel, notInterested } from '../ui/carousel.js';
 import { showLogo } from '../ui/logo.js';
@@ -127,10 +127,10 @@ export function HomeScreen() {
     const rest = metaLine(item, { score: false });
     setText(heroMeta, which && rest ? which + '\u00a0\u00a0\u00a0' + rest : which || rest);
     renderRatings(heroRatings, item);
-    setText(heroSummary, item.summary || '');
+    setSummary(heroSummary, item.summary || '');
     // A season without a summary of its own gets its show's.
     if (item.type === 'season' && !item.summary) {
-      server.seasonSummary(item).then(text => { if (heroItem === item) setText(heroSummary, text); });
+      server.seasonSummary(item).then(text => { if (heroItem === item) setSummary(heroSummary, text); });
     }
     blurSummary(heroSummaryWrap, heroSummary, spoiler(item) && !!item.summary); // blurred; the episode page can reveal it
     // The backdrop and colours once the rows have landed (a step between
@@ -198,8 +198,12 @@ export function HomeScreen() {
     if (!item) return;
     showHero(item);
     setText(heroPlayLabel, item.viewOffset ? 'Resume' : item.type === 'show' || item.type === 'season' ? 'Play next' : 'Play');
-    heroDots.innerHTML = '';
-    featured.forEach((_, i) => h('i', i === slide ? 'on' : '', heroDots));
+    if (heroDots.children.length !== featured.length) {
+      heroDots.innerHTML = '';
+      featured.forEach((_, i) => h('i', i === slide ? 'on' : '', heroDots));
+    } else {
+      Array.from(heroDots.children).forEach((d, i) => toggleClass(d, 'on', i === slide));
+    }
   }
 
   function moveSlide(dir) {
@@ -491,17 +495,20 @@ export function HomeScreen() {
     onKey(action) {
       if (zone === 'nav') {
         if (bar.onKey(action)) return true;
-        if (action === 'down' && heroOn()) { setZone('hero'); return true; }
-        if (action === 'down' && rows.length) { setZone('rows'); return true; }
+        if (bar.isSide && (action === 'right' || action === 'up' || action === 'down')) { setZone(heroOn() && rowIndex === 0 ? 'hero' : rows.length ? 'rows' : 'hero'); return true; }
+        if (!bar.isSide && action === 'down' && heroOn()) { setZone('hero'); return true; }
+        if (!bar.isSide && action === 'down' && rows.length) { setZone('rows'); return true; }
         if (action === 'back') { resetToTop(); return true; }
         return true;
       }
       if (zone === 'hero') {
         const item = featured[slide];
         switch (action) {
-          case 'left': moveSlide(-1); return true;
+          case 'left':
+            if (bar.isSide && slide === 0) { setZone('nav'); return true; }
+            moveSlide(-1); return true;
           case 'right': moveSlide(1); return true;
-          case 'up': setZone('nav'); return true;
+          case 'up': if (!bar.isSide) setZone('nav'); return true;
           case 'down': if (rows.length) setZone('rows'); return true;
           case 'enter': case 'play': case 'playpause': if (item) playItem(item, { offset: item.viewOffset || 0 }); return true;
           case 'info': if (item) openItem(item); return true;
@@ -513,16 +520,21 @@ export function HomeScreen() {
       }
       const row = rows[rowIndex];
       if (!row) {
-        if (action === 'up') { zone = 'nav'; renderNav(); return true; }
+        if (action === 'left' && bar.isSide) { zone = 'nav'; renderNav(); return true; }
+        if (action === 'up' && !bar.isSide) { zone = 'nav'; renderNav(); return true; }
         if (action === 'enter') { load(); return true; }
         if (action === 'back') { resetToTop(); return true; }
         return false;
       }
       switch (action) {
-        case 'left': row.move(-1); return true;
+        case 'left': if (!row.move(-1) && bar.isSide) setZone('nav'); return true;
         case 'right': row.move(1); return true;
         case 'up':
-          if (rowIndex === 0) { setZone(heroOn() ? 'hero' : 'nav'); return true; }
+          if (rowIndex === 0) {
+            if (heroOn()) setZone('hero');
+            else if (!bar.isSide) setZone('nav');
+            return true;
+          }
           // The old details tuck down behind their row; the new come down with theirs.
           stepDetails(info, rows[rowIndex - 1].height, -(rows[rowIndex - 1].height + DETAILS_H));
           rowIndex--; renderRows();

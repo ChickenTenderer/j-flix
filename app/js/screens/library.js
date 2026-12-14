@@ -14,7 +14,7 @@ import { prefetch } from '../ui/images.js';
 import { isFast } from '../input.js';
 import * as icons from '../ui/icons.js';
 import { openItem, playItem, openCollection, openCollectionGroup, shuffle, itemMenu } from '../nav.js';
-import { LibTabs } from '../ui/libtabs.js';
+import { LibTabs, takeTabsFocus } from '../ui/libtabs.js';
 import { TopNav, sectionBarId } from '../ui/topnav.js';
 import { showMenu, showPrompt, relabel } from '../ui/menu.js';
 import { editSmartCollection } from '../ui/smartedit.js';
@@ -134,6 +134,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   const head = h('header', 'lib-head' + (topBar ? ' under-bar' : ''), el);
   // The tabs and the toolbar are one row: ◀▶ along both.
   const libTabs = withTabs && !collection ? LibTabs(head, section, collections ? 'collections' : 'library', {
+    onLeft: () => { if (topBar && topBar.isSide) { zone = 'bar'; renderZone(); } },
     onRight: () => { if (tools.length) { zone = 'tools'; toolIndex = 0; renderZone(); } },
   }) : null;
   if (topBar) topBar.load();
@@ -191,17 +192,15 @@ export function LibraryScreen(section, { collection = null, collections = false,
   let items = [];
   let letters = [];          // [{ title: 'A', start: 0 }]
   let generation = 0;
-  let zone = 'grid';
+  let zone = (libTabs && takeTabsFocus()) ? 'tabs' : 'grid';
   let tabsFromTools = false; // ◀ from the first tool lands on the last tab
   let tools = [];
   let toolIndex = 0;
 
   const type = () => (music ? musicType : movies ? 1 : 2);
 
-  hint.textContent = 'CH ▲▼ Jump';
-  // With the tabs there's no room in the header: the count goes on the line
-  // under the tools.
-  if (libTabs) hint.insertBefore(count, hint.firstChild);
+  // Library pages drop "CH ▲▼ Jump" and put the count beside the filter
+  // buttons in renderTools().
 
   // Still too wide (a long count, Filters (3)…): the tabs and tools tighten.
   function fitHead() {
@@ -216,7 +215,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
     if (listView()) return { cols: 1, kind: 'list', size: KINDS.list, gapX: 0, gapY: 40, captionH: 0 };
     const cols = pref('libraryDensity') || 7;
     const gapX = SPACING[pref('gridSpacing')] || SPACING.normal;
-    const w = Math.floor((W - 192 - gapX * (cols - 1)) / cols); // 96px margin each side, clear of the A–Z rail
+    const w = Math.floor((W - 204 - gapX * (cols - 1)) / cols); // 102px margin each side, clear of the A–Z rail
     return { cols, kind: 'grid', size: { w, h: music ? w : Math.round(w * 1.5) }, gapX, gapY: Math.round(gapX * 0.7), captionH: 70 };
   }
 
@@ -683,6 +682,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
 
   function renderTools() {
     toolsEl.innerHTML = '';
+    toolsEl.appendChild(count);
     tools = [];
     const add = (icon, label, run, trail) => {
       const b = h('div', 'btn btn-sm', toolsEl);
@@ -691,7 +691,6 @@ export function LibraryScreen(section, { collection = null, collections = false,
       if (trail) b.insertAdjacentHTML('beforeend', trail);
       tools.push({ el: b, run });
     };
-    if (movies && !collections) add(icons.shuffle, 'Shuffle', doShuffle);
     // A library's collections: admins can make a smart one (rules, like Plex Web's).
     if (collections && isAdmin()) {
       add(icons.filter, 'New smart collection', () => editSmartCollection({ section, onDone: reload }));
@@ -730,6 +729,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   function openMusicTypes() {
     showMenu({
       title: 'Browse ' + sectionLabel(section),
+      anchor: tools[toolIndex] && tools[toolIndex].el,
       items: MUSIC_TYPES.map(t => ({
         icon: icons.music,
         label: t.label,
@@ -878,6 +878,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       } }, null); // runs after the menu closed
     }
     showMenu({ title: 'Filter ' + sectionLabel(section), subtitle: 'Back to apply', items, start: clearable ? 1 : 0,
+      anchor: tools[toolIndex] && tools[toolIndex].el,
       onClose: () => { if (dirty) { dirty = false; applyFilters(); } } });
   }
 
@@ -900,7 +901,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       openFilters();
     } }));
     if (cur) values.unshift({ icon: icons.close, label: 'Any ' + x.title.toLowerCase(), run: () => { delete filters[x.key]; applyFilters(); openFilters(); } }, null);
-    showMenu({ title: x.title, items: values });
+    showMenu({ title: x.title, items: values, anchor: tools[toolIndex] && tools[toolIndex].el });
   }
 
   function applyFilters() {
@@ -922,7 +923,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
         },
       }));
       if (cur) values.unshift({ icon: icons.close, label: 'Any ' + kind.title.toLowerCase(), run: () => { delete filters[kind.filter]; applyFilters(); openFilters(); } }, null);
-      showMenu({ title: kind.title, items: values.length ? values : [{ label: 'Nothing to filter by', run: () => {} }] });
+      showMenu({ title: kind.title, items: values.length ? values : [{ label: 'Nothing to filter by', run: () => {} }], anchor: tools[toolIndex] && tools[toolIndex].el });
     } catch (e) {
       error('filter values failed', e);
     }
@@ -995,7 +996,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
       });
     };
     sync();
-    showMenu({ title: 'Sort ' + sectionLabel(section), subtitle: 'Select again to reverse · Back to close', items });
+    showMenu({ title: 'Sort ' + sectionLabel(section), subtitle: 'Select again to reverse · Back to close', items, anchor: tools[toolIndex] && tools[toolIndex].el });
   }
 
   function doShuffle() {
@@ -1047,12 +1048,14 @@ export function LibraryScreen(section, { collection = null, collections = false,
     onKey(action) {
       if (zone === 'bar') {
         if (topBar.onKey(action)) return true;
-        if (action === 'down') { zone = 'tabs'; renderZone(); return true; }
+        if (topBar.isSide && (action === 'right' || action === 'up' || action === 'down')) { zone = grid.total ? 'grid' : 'tabs'; renderZone(); return true; }
+        if (!topBar.isSide && action === 'down') { zone = 'tabs'; renderZone(); return true; }
         return action !== 'back';
       }
       if (zone === 'tabs') {
         if (action === 'back') return false;
-        if (action === 'up' && topBar) { zone = 'bar'; renderZone(); return true; }
+        if (action === 'up' && topBar && !topBar.isSide) { zone = 'bar'; renderZone(); return true; }
+        if (action === 'down' && tools.length) { zone = 'tools'; toolIndex = Math.min(toolIndex, tools.length - 1); renderZone(); return true; }
         if (action === 'down' && !grid.total) {
           if (tools.length) { zone = 'tools'; toolIndex = Math.max(0, tools.findIndex(t => t.make)); renderZone(); }
           return true;
@@ -1063,7 +1066,9 @@ export function LibraryScreen(section, { collection = null, collections = false,
       if (zone === 'tools') {
         switch (action) {
           case 'left':
+            if (toolIndex === 0 && topBar && topBar.isSide) { zone = 'bar'; renderZone(); return true; }
             if (toolIndex === 0 && libTabs) { zone = 'tabs'; tabsFromTools = true; renderZone(); return true; }
+            if (toolIndex === 0) return false;
             toolIndex = Math.max(0, toolIndex - 1); renderZone(); return true;
           case 'right': toolIndex = Math.min(tools.length - 1, toolIndex + 1); renderZone(); return true;
           case 'down':
@@ -1072,7 +1077,8 @@ export function LibraryScreen(section, { collection = null, collections = false,
           case 'back': return false;
           case 'enter': if (tools[toolIndex]) tools[toolIndex].run(); return true;
           case 'up':
-            if (topBar) { zone = 'bar'; renderZone(); return true; }
+            if (libTabs) { zone = 'tabs'; renderZone(); return true; }
+            if (topBar && !topBar.isSide) { zone = 'bar'; renderZone(); return true; }
             return false;
         }
         return true;
@@ -1089,11 +1095,19 @@ export function LibraryScreen(section, { collection = null, collections = false,
         return true;
       }
       switch (action) {
-        case 'left': grid.move(-1, 0); return true;
+        case 'left':
+          if (!grid.move(-1, 0)) {
+            if (topBar && topBar.isSide) { zone = 'bar'; renderZone(); return true; }
+            return false;
+          }
+          return true;
         case 'right': if (!grid.move(1, 0)) toRail(); return true;
         case 'up':
-          // Onto the row of tabs and tools, at the tab this page is.
-          if (grid.index < grid.cols && (tools.length || libTabs)) { zone = libTabs ? 'tabs' : 'tools'; renderZone(); return true; }
+          // Onto the row of tabs and tools (in Left mode, tools sit directly above the grid).
+          if (grid.index < grid.cols && (tools.length || libTabs)) {
+            zone = tools.length ? 'tools' : (libTabs ? 'tabs' : 'tools');
+            renderZone(); return true;
+          }
           if (grid.index < grid.cols) return false;
           grid.move(0, -1); return true;
         case 'down': grid.move(0, 1); return true;

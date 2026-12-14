@@ -45,7 +45,7 @@ export const clearHidden = () => store.set(HIDDEN, undefined);
 
 // The filters as the server's query, for the picks it's asked for.
 function serverQuery() {
-  const q = {};
+  const q = { includeCollections: 0 };
   if (+pref('carouselMinScore')) q['audienceRating>>'] = String(pref('carouselMinScore'));
   if (DAYS[pref('carouselReleased')]) q['originallyAvailableAt>>'] = pref('carouselReleased');
   return q;
@@ -53,6 +53,7 @@ function serverQuery() {
 const filterSig = () => (+pref('carouselMinScore') || 0) + '|' + (pref('carouselReleased') || '');
 
 function passes(m, gone) {
+  if (!m || (m.type !== 'movie' && m.type !== 'show' && m.type !== 'episode' && m.type !== 'season')) return false;
   if (gone.has(hiddenKey(m))) return false;
   const min = +pref('carouselMinScore') || 0;
   if (min && m.type !== 'episode' && m.audienceRating != null && m.audienceRating < min) return false;
@@ -171,37 +172,86 @@ async function fetchSource(source, server, sections) {
   return { items: [] };
 }
 
+// Normalize the carouselSource pref (a single string or an array of source IDs)
+// to a non-empty array of resolved source keys.
+export function carouselSources(val) {
+  const raw = Array.isArray(val) ? val : [val];
+  const out = [];
+  raw.forEach(s => {
+    const id = s === 'surprise' ? surprise : s;
+    if (CAROUSEL_SOURCES[id] && out.indexOf(id) === -1) out.push(id);
+  });
+  return out.length ? out : ['mixed'];
+}
+
 // The source in use (Surprise me resolved for this run).
-export function carouselSource(pref) {
-  return pref === 'surprise' ? surprise : (CAROUSEL_SOURCES[pref] ? pref : 'mixed');
+export function carouselSource(val) {
+  return carouselSources(val)[0];
+}
+
+function mergeCarouselLists(lists) {
+  const out = [];
+  const seen = new Set();
+  const maxLen = Math.max(0, ...lists.map(l => l.length));
+  for (let i = 0; out.length < SIZE && i < maxLen; i++) {
+    for (let j = 0; out.length < SIZE && j < lists.length; j++) {
+      const m = lists[j][i];
+      if (!m) continue;
+      const k = keyOf(m);
+      if (!seen.has(k)) { seen.add(k); out.push(m); }
+    }
+  }
+  return out;
 }
 
 // { items, label } now when it can be had from the rows (or was fetched
 // already); else null, and later() gets it when the server answers.
-export function pickCarousel(pref, { hubs, sections, server }, later) {
-  const source = carouselSource(pref);
-  if (source === 'mixed' || source === 'continue' || source === 'recent') {
-    const items = fromHubs(source, hubs);
+export function pickCarousel(prefVal, { hubs, sections, server }, later) {
+  const sources = carouselSources(prefVal);
+  const isSync = s => s === 'mixed' || s === 'continue' || s === 'recent';
+  if (sources.length === 1 && isSync(sources[0])) {
+    const items = fromHubs(sources[0], hubs);
     // Nothing to continue: the newest instead of an empty carousel.
     return { items: items.length ? items : fromHubs('recent', hubs), label: '' };
   }
-  const key = source + '|' + server.id + '|' + filterSig();
-  let p = picked.get(key);
-  if (!p) {
-    p = fetchSource(source, server, sections || []).then(r => {
-      const out = { items: r.items, label: r.label || '' };
-      p.done = out;
-      return out;
-    }, e => {
-      error('carousel ' + source + ' failed', e);
-      picked.delete(key);
-      return { items: [], label: '' };
-    });
-    picked.set(key, p);
-  }
-  // Not interested since it was picked: out at once.
-  const kept = r => { const gone = hidden(); return Object.assign({}, r, { items: r.items.filter(m => !gone.has(hiddenKey(m))) }); };
-  if (p.done) { const r = kept(p.done); return r.items.length ? r : { items: fromHubs('mixed', hubs), label: '' }; }
-  p.then(r0 => { const r = kept(r0); later(r.items.length ? r : { items: fromHubs('mixed', hubs), label: '' }); });
+  const gone = hidden();
+  const kept = list => list.filter(m => !gone.has(hiddenKey(m)));
+  const getAsync = s => {
+    const key = s + '|' + server.id + '|' + filterSig();
+    let p = picked.get(key);
+    if (!p) {
+      p = fetchSource(s, server, sections || []).then(r => {
+        const out = { items: r.items, label: r.label || '' };
+        p.done = out;
+        return out;
+      }, e => {
+        error('carousel ' + s + ' failed', e);
+        picked.delete(key);
+        return { items: [], label: '' };
+      });
+      picked.set(key, p);
+    }
+    return p;
+  };
+  const combine = results => {
+    const items = mergeCarouselLists(results.map(r => kept(r.items)));
+    const label = results.map(r => r.label).filter(Boolean)[0] || '';
+    return items.length ? { items, label } : { items: fromHubs('mixed', hubs), label: '' };
+  };
+  const ready = [];
+  let pending = false;
+  const promises = sources.map(s => {
+    if (isSync(s)) {
+      const r = { items: fromHubs(s, hubs), label: '' };
+      ready.push(r);
+      return Promise.resolve(r);
+    }
+    const p = getAsync(s);
+    if (p.done) { ready.push(p.done); return Promise.resolve(p.done); }
+    pending = true;
+    return p;
+  });
+  if (!pending) return combine(ready);
+  Promise.all(promises).then(res => later(combine(res)));
   return null;
 }

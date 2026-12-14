@@ -21,7 +21,10 @@ export function magnifySpread(kind) {
 
 // level: steps from the focused tile (0 is it); past the spread, -1.
 export function magnify(tile, level) {
-  if (tile._mag === level) return;
+  if (tile._mag === level) {
+    if (level === 0 && tile.cap && !tile.cap.querySelector('.mq') && tile.cap._mqChecked !== tile.cap._text) marqueeSoon(tile);
+    return;
+  }
   tile._mag = level;
   toggleClass(tile.el, 'mag0', level === 0);
   toggleClass(tile.el, 'mag1', level === 1);
@@ -36,6 +39,7 @@ const MARQUEE_WAIT = 900;    // ms on the tile before it starts
 const MARQUEE_SPEED = 70;    // px a second
 function marqueeSoon(tile) {
   clearTimeout(tile._mqTimer);
+  tile.cap._mqChecked = tile.cap._text;
   tile._mqTimer = setTimeout(() => {
     const cap = tile.cap;
     if (!pref('scrollTitles') || tile._mag !== 0 || cap.querySelector('.mq') || !overflows(cap)) return;

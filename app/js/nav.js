@@ -29,7 +29,7 @@ import * as icons from './ui/icons.js';
 import { showFileInfo } from './ui/fileinfo.js';
 import { showRating, starIcons } from './ui/rating.js';
 import { showFixMatch } from './ui/fixmatch.js';
-import { discoverId, onWatchlist, setWatchlisted, isWatchlistedCached, watchlist, watchlistActivity, exploreHubs, browseDiscover, trailerStream, listed as discoverSeasons, rateDiscover, discoverRatings } from './plex/discover.js';
+import { discoverId, clipParentId, clipTitleId, onWatchlist, setWatchlisted, isWatchlistedCached, watchlist, watchlistActivity, exploreHubs, browseDiscover, trailerStream, listed as discoverSeasons, rateDiscover, discoverRatings } from './plex/discover.js';
 import { shelfFor, pinShelf, unpinShelf, forgetShelf, setShelfOnHome, renameShelf, inBar, onHome } from './util/shelves.js';
 import { showPrompt } from './ui/menu.js';
 import { editSmartCollection } from './ui/smartedit.js';
@@ -189,7 +189,7 @@ export function libraryTab(section, tab) {
   if (tab === 'recommended') return recommendedScreen(section);
   if (tab === 'playlists') return musicPlaylistsScreen(section);
   if (tab === 'collections') return LibraryScreen(section, { collections: true, tabs: true });
-  if (tab === 'genres') return GenresScreen(section, { tabs: true, onPick: filter => router.push(LibraryScreen(section, { filter })) });
+  if (tab === 'genres') return GenresScreen(section, { tabs: true, onPick: filter => router.replace(LibraryScreen(section, { filter, tabs: true })) });
   return LibraryScreen(section, { tabs: true });
 }
 
@@ -245,42 +245,52 @@ function recommendedScreen(section) {
 
 // The plex.tv Watchlist, split into what this server has and what it hasn't,
 // plus recent Watchlist additions from you and your friends.
+const wireframe = (n = 8) => Array.from({ length: n }, () => ({ placeholder: true }));
+
 export function openWatchlist() {
-  router.push(RowsScreen('Watchlist', async () => {
+  router.push(RowsScreen('Watchlist', async emit => {
     const server = session.server;
-    const [wl, acts] = await Promise.all([
-      watchlist(0, 100), // plex.tv caps a page at 100
-      watchlistActivity(40).catch(() => []),
-    ]);
-    const list = wl.items;
-    // One lookup per item, a few at a time rather than up to 100 at once.
-    const local = await mapLimit(list, 6, w =>
-      server.get('/library/all', { guid: w.guid }).then(mc => (mc.Metadata || [])[0] || null, () => null));
-    const mine = [];
-    const missing = [];
-    list.forEach((w, i) => {
-      if (local[i]) mine.push(local[i]);
-      else missing.push({ type: w.type, title: w.title, year: w.year, thumb: w.thumb, guid: w.guid, ratingKey: 'discover:' + w.ratingKey, sub: (w.year || '') + '  ·  not in your library', remote: true });
-    });
     const u = session.user;
     const isMe = name => !!(u && (name === u.title || name === u.username));
-    const activity = acts.map((a, i) => ({
-      type: a.item.type, title: a.item.title, year: a.item.year, thumb: a.item.thumb, guid: a.item.guid,
-      ratingKey: 'activity:' + a.item.id + ':' + i,
-      sub: [isMe(a.name) ? 'You' : a.name, ago(a.date)].filter(Boolean).join('  ·  '),
-      remote: true,
-    }));
     const removeMenu = it => {
       const id = discoverId(it);
       showMenu({ title: it.title, subtitle: 'Not in your library', items: requestRows(it).concat([
         { icon: icons.bookmarkFilled, label: 'Remove from Watchlist', run: () => setWatchlisted(id, false).then(openWatchlistAgain, e => error('watchlist remove failed', e)) },
       ]) });
     };
-    return [
-      { title: 'In your library', items: mine },
-      { title: 'Not in your library', items: missing, onSelect: removeMenu, onMenu: removeMenu },
-      { title: 'Activity', items: activity, onSelect: openRemote, onMenu: openRemote, onPlay: playRemote },
+    // Wireframe first (titles and spacing), then posters fill in as each part arrives.
+    const mine = [];
+    const missing = [];
+    let activity = [];
+    let actsDone = false;
+    const remoteOf = (w, sub) => ({ type: w.type, title: w.title, year: w.year, thumb: w.thumb, guid: w.guid, ratingKey: 'discover:' + w.ratingKey, sub, remote: true });
+    const compose = (final = false) => [
+      { title: 'In your library', items: mine.length ? mine.slice() : (final ? [] : wireframe()) },
+      { title: 'Not in your library', items: missing.length ? missing.slice() : (final ? [] : wireframe()), onSelect: removeMenu, onMenu: removeMenu },
+      { title: 'Activity', items: activity.length ? activity : (final || actsDone ? [] : wireframe()), onSelect: openRemote, onMenu: openRemote, onPlay: playRemote },
     ];
+    const paint = () => emit(compose());
+    paint();
+    const actsP = watchlistActivity(40).catch(() => []).then(acts => {
+      activity = acts.map((a, i) => ({
+        type: a.item.type, title: a.item.title, year: a.item.year, thumb: a.item.thumb, guid: a.item.guid,
+        ratingKey: 'activity:' + a.item.id + ':' + i,
+        sub: [isMe(a.name) ? 'You' : a.name, ago(a.date)].filter(Boolean).join('  ·  '),
+        remote: true,
+      }));
+      actsDone = true;
+      paint();
+    });
+    const list = (await watchlist(0, 100)).items; // plex.tv caps a page at 100
+    // One lookup per item, a few at a time rather than up to 100 at once.
+    await mapLimit(list, 6, w =>
+      server.get('/library/all', { guid: w.guid }).then(mc => (mc.Metadata || [])[0] || null, () => null).then(hit => {
+        if (hit) mine.push(hit);
+        else missing.push(remoteOf(w, (w.year || '') + '  ·  not in your library'));
+        paint();
+      }));
+    await actsP;
+    return compose(true);
   }, { bar: 'watchlist' }));
 }
 
@@ -370,11 +380,14 @@ async function playRemote(it, onWlChange) {
 // A trailer from a row or a list, played from Plex's video CDN as a title's
 // page plays its own.
 function playClip(it) {
-  trailerStream({ partPath: it.partPath }).then(url => {
+  Promise.all([
+    trailerStream({ partPath: it.partPath }),
+    clipTitleId(it.trailer).catch(() => null),
+  ]).then(([url, watchlistId]) => {
     router.push(PlayerScreen(Object.assign({}, it.trailer, {
       ratingKey: undefined, key: undefined, type: 'clip', subtype: 'trailer', streamUrl: url,
       title: it.title, thumb: it.thumb, art: it.art, Image: undefined,
-    }), { offset: 0 }));
+    }), { offset: 0, watchlistId: watchlistId || discoverId(it) }));
   }, e => error('trailer failed', e));
 }
 
@@ -387,8 +400,10 @@ function discoverTile(w) {
   if (w.type === 'clip') {
     const part = w.Media && w.Media[0] && w.Media[0].Part && w.Media[0].Part[0];
     if (!part || !part.key) return null;
+    const pid = clipParentId(w);
+    const guid = w.parentGuid || w.grandparentGuid || (pid ? 'plex://movie/' + pid : '') || w.guid || '';
     return { type: 'clip', title: w.title, thumb: w.thumb, art: w.art, summary: w.summary, sub: 'Trailer',
-      ratingKey: 'discover:' + w.ratingKey, trailer: w, partPath: part.key, remote: true };
+      guid, ratingKey: 'discover:' + w.ratingKey, trailer: w, partPath: part.key, remote: true };
   }
   if (!w.key || w.type === 'person' || w.type === 'episode' || w.type === 'season') return null;
   return browseTile(w);
@@ -399,10 +414,19 @@ function browseTile(w) {
 }
 
 // What OK (or Play) does on one of Explore's tiles. ctx: { filters, wlChange }.
-function remoteAction(it, ctx, play) {
-  if (it.type === 'clip') playClip(it);
-  else if (it.type === 'browse') openBrowse(it, ctx.filters);
-  else if (play) playRemote(it, ctx.wlChange);
+async function menuRemote(it, onWlChange) {
+  const local = await findLocal(it);
+  if (local) { itemMenu(local); return; }
+  const shared = await findShared(it);
+  if (shared) { itemMenu(shared.item); return; }
+  openRemote(it, onWlChange);
+}
+
+function remoteAction(it, ctx, mode) {
+  if (it.type === 'clip') { if (mode !== 'menu') playClip(it); }
+  else if (it.type === 'browse') { if (mode !== 'menu') openBrowse(it, ctx.filters); }
+  else if (mode === 'play') playRemote(it, ctx.wlChange);
+  else if (mode === 'menu') menuRemote(it, ctx.wlChange);
   else openRemote(it, ctx.wlChange);
 }
 
@@ -440,7 +464,7 @@ function soon(fn) {
 function markLibrary(items, alive, onFound) {
   const byGuid = new Map();
   for (const it of items) {
-    if (!it.guid || (it.type !== 'movie' && it.type !== 'show')) continue;
+    if (!it.guid || (it.type !== 'movie' && it.type !== 'show' && it.type !== 'clip')) continue;
     if (!byGuid.has(it.guid)) byGuid.set(it.guid, []);
     byGuid.get(it.guid).push(it);
   }
@@ -482,8 +506,8 @@ function openBrowse(it, filters) {
     return all.filter(x => shown(x, filters));
   } }, {
     select: x => remoteAction(x, ctx),
-    menu: x => remoteAction(x, ctx),
-    play: x => remoteAction(x, ctx, true),
+    menu: x => remoteAction(x, ctx, 'menu'),
+    play: x => remoteAction(x, ctx, 'play'),
     tools,
   });
   router.push(screen);
@@ -506,27 +530,49 @@ export function openExplore() {
   // The rows as they're shown: the filters applied, and a row of trailers wide.
   function groups() {
     return hubs.map(hb => {
+      if (hb.items === null) {
+        return {
+          title: hb.title,
+          items: wireframe(),
+          onSelect: it => remoteAction(it, ctx),
+          onMenu: it => remoteAction(it, ctx, 'menu'),
+          onPlay: it => remoteAction(it, ctx, 'play'),
+        };
+      }
       syncWatchlist(hb.items);
       return {
         title: hb.title,
         items: hb.items.filter(it => shown(it, filters)),
         wide: hb.items.length > 0 && hb.items.every(it => it.type === 'clip'),
         onSelect: it => remoteAction(it, ctx),
-        onMenu: it => remoteAction(it, ctx),
-        onPlay: it => remoteAction(it, ctx, true),
+        onMenu: it => remoteAction(it, ctx, 'menu'),
+        onPlay: it => remoteAction(it, ctx, 'play'),
       };
     });
   }
 
   const tools = filterTools(filters, c => { c.refreshTools(); redraw(); });
-  screen = RowsScreen('Explore', async () => {
-    const [pages] = await Promise.all([exploreHubs(20), loadWatchlist()]);
-    hubs = pages.map(hb => ({ title: hb.title, items: hb.items.map(discoverTile).filter(Boolean) }));
-    const all = [].concat(...hubs.map(hb => hb.items));
-    syncWatchlist(all);
-    // The library is asked in the background: the page is here at once, and
-    // badges and filters fill in as the answers come.
-    markLibrary(all, alive, redrawSoon);
+  // Wireframe first (titles and spacing as soon as the hub list lands), then
+  // each hub's posters and library badges fill in as they arrive.
+  const absorbed = new Set();
+  const absorb = pages => {
+    if (!hubs.length) hubs = pages.map(hb => ({ title: hb.title, items: null }));
+    pages.forEach((hb, i) => {
+      if (hb.items === null || absorbed.has(i)) return;
+      absorbed.add(i);
+      const items = hb.items.map(discoverTile).filter(Boolean);
+      hubs[i] = { title: hb.title, items };
+      syncWatchlist(items);
+      // The library is asked in the background: badges and filters fill in as the answers come.
+      markLibrary(items, alive, redrawSoon);
+    });
+  };
+  screen = RowsScreen('Explore', async emit => {
+    emit([{ title: '\u00a0', items: wireframe() }, { title: '\u00a0', items: wireframe() }, { title: '\u00a0', items: wireframe() }]);
+    const pagesP = exploreHubs(20, partial => { absorb(partial); emit(groups()); });
+    const watchlistP = loadWatchlist().then(() => { if (hubs.length) emit(groups()); });
+    const [pages] = await Promise.all([pagesP, watchlistP]);
+    absorb(pages);
     return groups();
   }, { tools, bar: 'explore' });
   router.push(screen);

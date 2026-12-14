@@ -26,6 +26,9 @@ export function sectionBarId(s) {
   return s ? (isShared(s) ? 'section:' + s.$srv + ':' + s.key : 'section:' + s.key) : '';
 }
 
+// Remember the user's last selection in the expanded left drawer across screens.
+let lastSideIndex = -1;
+
 // current: the page the bar is on ('home', or its entry: 'explore', 'watchlist', 'insights', or sectionBarId(section)).
 export function TopNav(parent, { current = 'home' } = {}) {
   // Library screens have their own title and tabs at the top, so the bar slides
@@ -44,10 +47,59 @@ export function TopNav(parent, { current = 'home' } = {}) {
   const navTrack = h('div', 'nav-track', navEl);
   const clock = addClock(el);
 
+  // Left-side menu mode (Settings → Home → Menu bar → Left): a floating rail
+  // bubble on the left edge that opens into a full J-FLIX drawer, plus a
+  // top-right clock so the top of the screen is free.
+  const isSide = () => pref('menuBar') === 'left';
+  toggleClass(parent, 'menu-left', isSide());
+  const sideLogoHost = h('div', 'sidenav-logo-host', parent);
+  const sideLogoImg = h('img', 'brand-logo', sideLogoHost);
+  sideLogoImg.src = 'img/jflix-logo.png';
+  sideLogoImg.alt = 'J-FLIX';
+  const sideClockHost = h('div', 'sidenav-clock-host', parent);
+  const sideClock = addClock(sideClockHost);
+  const railEl = h('div', 'sidenav-rail', parent);
+  const railAvatar = h('div', 'sidenav-avatar', railEl);
+  const railIcons = h('div', 'sidenav-rail-icons', railEl);
+  const railSearch = h('div', 'sidenav-rail-ico', railIcons); railSearch.innerHTML = icons.search;
+  const railHome = h('div', 'sidenav-rail-ico', railIcons); railHome.innerHTML = icons.home;
+  const railMenu = h('div', 'sidenav-rail-ico', railIcons);
+  railMenu.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+
+  const scrimEl = h('div', 'sidenav-scrim', parent);
+  const drawerEl = h('aside', 'sidenav-drawer', parent);
+  const drawerHead = h('div', 'sidenav-head', drawerEl);
+  const drawerAvatar = h('div', 'sidenav-avatar sidenav-avatar-lg', drawerHead);
+  const drawerUserWrap = h('div', 'sidenav-user', drawerHead);
+  const drawerUserName = h('div', 'sidenav-user-name', drawerUserWrap);
+  const drawerClip = h('div', 'sidenav-clip', drawerEl);
+  const drawerTrack = h('div', 'sidenav-track', drawerClip);
+  function fillAvatar(box) {
+    const u = session.user;
+    const thumb = (u && u.thumb) || '';
+    if (box.dataset.thumb === thumb && box.firstChild) return;
+    box.dataset.thumb = thumb;
+    box.innerHTML = '';
+    if (thumb) {
+      const img = h('img', '', box);
+      img.alt = '';
+      img.src = thumb;
+    } else {
+      const name = (u && (u.title || u.username)) || '?';
+      h('span', 'sidenav-initial', box).textContent = name.charAt(0).toUpperCase();
+    }
+  }
+  fillAvatar(railAvatar);
+  fillAvatar(drawerAvatar);
+
   const NAV_PAD = 80; // wider than the 64px edge fade in app.css
   const isCurrent = n => !!n && (n.barId || n.id) === current;
   let items = [];
+  let sideItems = [];
   let index = -1;        // the focused entry; the page's own one until the bar is focused
+  let sideIndex = 0;
+  let sideScroll = 0;
+  let sideOpen = false;  // left drawer expanded
   let scroll = 0;
   let focused = false;
   let sections = [];     // the libraries
@@ -60,6 +112,7 @@ export function TopNav(parent, { current = 'home' } = {}) {
   let builtLibsMode = '';
   let builtShelvesMode = '';
   let builtSharedLibsMode = '';
+  let builtMenuBar = '';
   let fitted = false;
   let alive = true;
 
@@ -126,6 +179,7 @@ export function TopNav(parent, { current = 'home' } = {}) {
     builtLibsMode = libsMode;
     builtShelvesMode = pref('shelvesInBar');
     builtSharedLibsMode = pref('sharedLibsInBar');
+    builtMenuBar = pref('menuBar');
     if (index < 0 || (!focused && current !== 'home')) {
       const cur = items.findIndex(isCurrent);
       if (cur >= 0) index = cur;
@@ -141,8 +195,123 @@ export function TopNav(parent, { current = 'home' } = {}) {
       if (n.icon) n.el.innerHTML = n.icon;
       else h('span', '', n.el).textContent = n.label + (n.id === 'shelves' || n.id === 'moreLibs' || (n.also && n.also.length) ? '  ▾' : '');
     });
+    buildSide(entries, all);
     fitNav();
     render();
+  }
+
+  // Build the expanded left drawer's vertical list: Home, Libraries (in the
+  // user's primary order), Pinned (if any), and Secondary menus (in the user's
+  // secondary order), respecting hidden items.
+  function buildSide(entries, allShelves) {
+    fillAvatar(railAvatar);
+    fillAvatar(drawerAvatar);
+    const u = session.user;
+    drawerUserName.textContent = (u && (u.title || u.username)) || 'J-FLIX';
+    const showSideLogo = current === 'home' && pref('homeLogo');
+    toggleClass(sideLogoHost, 'hidden', !showSideLogo);
+    toggleClass(parent, 'no-brand', !showSideLogo);
+
+    drawerTrack.innerHTML = '';
+    const libIcon = type => type === 'show' ? icons.tv : type === 'artist' ? icons.music : type === 'photo' ? icons.picture : icons.film;
+    const arranged = arrangeNav(entries);
+    const libEntries = [];
+    const shelfEntries = [];
+    const secondaryEntries = [];
+
+    arranged.forEach(e => {
+      if (e.navId === 'shelves') {
+        allShelves.forEach(sh => {
+          shelfEntries.push({ label: sh.title, id: 'shelf', shelf: sh, icon: sh.kind === 'playlist' ? icons.list : icons.collection });
+        });
+      } else {
+        e.items.forEach(n => {
+          const item = Object.assign({}, n);
+          if (item.id === 'section') {
+            item.icon = libIcon(item.section.type);
+            libEntries.push(item);
+          } else {
+            secondaryEntries.push(item);
+          }
+        });
+      }
+    });
+    if (session.shared.length) {
+      libEntries.push({ label: 'More...', id: 'moreLibs', libs: [], icon: icons.people });
+    }
+
+    sideItems = [];
+    const addRow = n => {
+      const row = h('div', 'sidenav-item', drawerTrack);
+      const ico = h('span', 'sidenav-item-ico', row);
+      ico.innerHTML = n.icon || icons.film;
+      h('span', 'sidenav-item-label', row).textContent = n.label;
+      if (n.id === 'section' && isShared(n.section)) {
+        const dot = h('span', 'sidenav-item-end', row);
+        dot.innerHTML = serverDot(serverOf(n.section));
+      } else if (n.also && n.also.length) {
+        h('span', 'sidenav-item-chev', row).textContent = '▾';
+      }
+      n.sideEl = row;
+      sideItems.push(n);
+    };
+    const addHeading = text => {
+      const hd = h('div', 'sidenav-heading', drawerTrack);
+      h('span', '', hd).textContent = text;
+    };
+
+    addRow({ label: 'Home', id: 'home', icon: icons.home });
+    if (libEntries.length) {
+      addHeading('Libraries');
+      libEntries.forEach(addRow);
+    }
+    if (shelfEntries.length) {
+      addHeading('Pinned');
+      shelfEntries.forEach(addRow);
+    }
+    if (secondaryEntries.length) {
+      addHeading('Shortcuts');
+      secondaryEntries.forEach(addRow);
+    }
+
+    if (lastSideIndex >= 0) {
+      sideIndex = Math.min(sideItems.length - 1, lastSideIndex);
+    } else {
+      const cur = sideItems.findIndex(isCurrent);
+      if (cur >= 0 && !sideOpen) sideIndex = cur;
+      sideIndex = Math.max(0, Math.min(sideItems.length - 1, sideIndex));
+    }
+  }
+
+  function scrollSide() {
+    const room = drawerClip.clientHeight;
+    if (!room) return;
+    const max = Math.max(0, drawerTrack.offsetHeight - room);
+    const n = sideItems[sideIndex];
+    if (sideOpen && n && n.sideEl) {
+      const top = n.sideEl.offsetTop;
+      const bottom = top + n.sideEl.offsetHeight;
+      const pad = 48;
+      if (top - pad < sideScroll) sideScroll = top - pad;
+      else if (bottom + pad > sideScroll + room) sideScroll = bottom + pad - room;
+    }
+    sideScroll = Math.round(Math.max(0, Math.min(max, sideScroll)));
+    setTransform(drawerTrack, 'translateY(' + (-sideScroll) + 'px)');
+  }
+
+  function renderSide() {
+    const side = isSide();
+    toggleClass(parent, 'menu-left', side);
+    if (!side) return;
+    toggleClass(railEl, 'focus', focused && !sideOpen);
+    toggleClass(railEl, 'hidden-rail', sideOpen);
+    toggleClass(drawerEl, 'open', focused && sideOpen);
+    toggleClass(scrimEl, 'open', focused && sideOpen);
+    scrollSide();
+    sideItems.forEach((n, i) => {
+      toggleClass(n.sideEl, 'focus', focused && sideOpen && i === sideIndex);
+      toggleClass(n.sideEl, 'current', isCurrent(n));
+    });
   }
 
   // Fewer shelves, then fewer libraries in the bar until it fits (measured,
@@ -197,16 +366,21 @@ export function TopNav(parent, { current = 'home' } = {}) {
       toggleClass(n.el, 'focus', focused && i === index);
       toggleClass(n.el, 'current', (n.barId || n.id) === current);
     });
+    renderSide();
   }
 
   // Shown again: widths can't be measured while the screen was hidden, and the
   // bar may have changed (its order, its shelves, a library).
   function show() {
+    const showSideLogo = current === 'home' && pref('homeLogo');
     toggleClass(el, 'no-brand', !pref('homeLogo'));
+    toggleClass(parent, 'no-brand', !showSideLogo);
+    toggleClass(sideLogoHost, 'hidden', !showSideLogo);
+    toggleClass(parent, 'menu-left', isSide());
     const barChanged = builtTopBar !== topBarVersion();
     if (!fitted || builtShelves !== shelvesVersion() || barChanged
       || builtLibsMode !== pref('libsInBar') || builtShelvesMode !== pref('shelvesInBar')
-      || builtSharedLibsMode !== pref('sharedLibsInBar')) {
+      || builtSharedLibsMode !== pref('sharedLibsInBar') || builtMenuBar !== pref('menuBar')) {
       refit();
       if (barChanged && session.server) {
         session.server.sections().then(list => { if (alive) build(list, shared); }, () => {});
@@ -218,17 +392,56 @@ export function TopNav(parent, { current = 'home' } = {}) {
   function focus(on) {
     const entering = on && !focused;
     focused = on;
+    if (!on) sideOpen = false;
     if (entering && current !== 'home') {
       const cur = items.findIndex(isCurrent);
       if (cur >= 0) index = cur;
     }
-    toggleClass(el, 'open', on);
-    if (cue) toggleClass(cue, 'hidden', on);
+    if (entering && isSide()) {
+      if (lastSideIndex >= 0) sideIndex = Math.min(sideItems.length - 1, lastSideIndex);
+      else {
+        const curSide = sideItems.findIndex(isCurrent);
+        if (curSide >= 0) sideIndex = curSide;
+      }
+    }
+    toggleClass(el, 'open', on && !isSide());
+    if (cue) toggleClass(cue, 'hidden', on || isSide());
     render();
   }
 
-  // Left, right and OK on the bar. ▼ and Back are the page's.
+  // Left, right and OK on the bar (or rail/drawer in Left mode).
   function onKey(action) {
+    if (isSide()) {
+      if (sideOpen) {
+        if (action === 'up') { sideIndex = sideIndex <= 0 ? sideItems.length - 1 : sideIndex - 1; lastSideIndex = sideIndex; renderSide(); return true; }
+        if (action === 'down') { sideIndex = sideIndex >= sideItems.length - 1 ? 0 : sideIndex + 1; lastSideIndex = sideIndex; renderSide(); return true; }
+        if (action === 'enter') {
+          const picked = sideItems[sideIndex];
+          lastSideIndex = sideIndex;
+          if (picked) {
+            const sub = (picked.id === 'section' && picked.also && picked.also.length) || picked.id === 'moreLibs';
+            if (!sub) { sideOpen = false; renderSide(); }
+            activate(picked);
+          }
+          return true;
+        }
+        if (action === 'back') { sideOpen = false; renderSide(); return true; }
+        if (action === 'right') { sideOpen = false; renderSide(); return false; }
+        return true;
+      }
+      if (action === 'enter') {
+        sideOpen = true;
+        if (lastSideIndex >= 0) sideIndex = Math.min(sideItems.length - 1, lastSideIndex);
+        else {
+          const curSide = sideItems.findIndex(isCurrent);
+          if (curSide >= 0) sideIndex = curSide;
+        }
+        renderSide();
+        return true;
+      }
+      if (action === 'right' || action === 'up' || action === 'down' || action === 'back') return false;
+      return true;
+    }
     if (action === 'left') { index = Math.max(0, index - 1); render(); return true; }
     if (action === 'right') { index = Math.min(items.length - 1, index + 1); render(); return true; }
     if (action === 'enter') { activate(items[index]); return true; }
@@ -328,7 +541,8 @@ export function TopNav(parent, { current = 'home' } = {}) {
   function destroy() {
     alive = false;
     clock.stop();
+    sideClock.stop();
   }
 
-  return { el, build, load, refit, show, focus, onKey, destroy };
+  return { el, get isSide() { return isSide(); }, build, load, refit, show, focus, onKey, destroy };
 }

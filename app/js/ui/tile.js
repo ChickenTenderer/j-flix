@@ -16,7 +16,7 @@ export const KINDS = {
   grid: { w: 216, h: 324 },
   episode: { w: 384, h: 216 },
   person: { w: 210, h: 210 },
-  list: { w: W - 192, h: 150 }, // library list view: a small poster, then title, details and summary (clear of the A–Z rail)
+  list: { w: W - 204, h: 150 }, // library list view: a small poster, then title, details and summary (clear of the A–Z rail)
   review: { w: 520, h: 236 },   // a text card: who, when, stars, the review
 };
 const LIST_POSTER = { w: 100, h: 150 };
@@ -278,9 +278,12 @@ export function fillTile(tile, item) {
   tile.gen = prefsVersion();
   tile.artVer = artVer;
   if (tile.kind === 'review') { fillReview(tile, item); return; }
-  if (!item) {
+  if (!item || item.placeholder) {
+    toggleClass(tile.el, 'tile-skeleton', !!(item && item.placeholder));
+    toggleClass(tile.el, 'tile-missing', false);
     load(tile.img, '');
-    setText(tile.ph, '');
+    if (tile.phIcon) { tile.phIcon._svg = ''; tile.phIcon.innerHTML = ''; }
+    setText(tile.phText || tile.ph, '');
     show(tile.bar, false);
     show(tile.badge, false);
     if (tile.inLib) show(tile.inLib, false);
@@ -289,6 +292,7 @@ export function fillTile(tile, item) {
     if (tile.text) setText(tile.text, '');
     return;
   }
+  toggleClass(tile.el, 'tile-skeleton', false);
   const kind = tile.kind;
   const server = serverOf(item);
   const path = artFor(item, kind);

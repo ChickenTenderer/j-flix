@@ -1,5 +1,5 @@
 // A titled page of rows, e.g. a library's Recommended page (its own hubs).
-import { h, setText, setTransform, fitText, toggleClass } from '../util/dom.js';
+import { h, setText, setSummary, setTransform, fitText, toggleClass } from '../util/dom.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { showLogo } from '../ui/logo.js';
 import { prefetch } from '../ui/images.js';
@@ -14,7 +14,7 @@ import { clearLogo, heroArtPath } from './home.js';
 import { Row } from '../ui/row.js';
 import { openItem, playItem, itemMenu } from '../nav.js';
 import { error } from '../util/log.js';
-import { LibTabs } from '../ui/libtabs.js';
+import { LibTabs, takeTabsFocus } from '../ui/libtabs.js';
 import { slimHub } from '../util/shelves.js';
 import * as store from '../util/store.js';
 import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
@@ -63,7 +63,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     const rest = metaLine(item, { score: false });
     setText(heroMeta, which && rest ? which + '\u00a0\u00a0\u00a0' + rest : which || rest);
     renderRatings(heroRatings, item);
-    setText(heroSummary, item.summary || '');
+    setSummary(heroSummary, item.summary || '');
     blurSummary(heroSummaryWrap, heroSummary, spoiler(item) && !!item.summary);
     clearTimeout(artTimer);
     // As Home: a step between rows takes the old picture away at once; once
@@ -102,7 +102,9 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     clearTimeout(heroTimer);
     heroTimer = setTimeout(() => showHero(it), isFast() ? 160 : 60);
   }
-  const libTabs = tabSection ? LibTabs(h('header', 'lib-head' + (topBar ? ' under-bar' : ''), el), tabSection, tab) : null;
+  const libTabs = tabSection ? LibTabs(h('header', 'lib-head' + (topBar ? ' under-bar' : ''), el), tabSection, tab, {
+    onLeft: () => { if (topBar && topBar.isSide) { inTabs = false; inBar = true; render(); } },
+  }) : null;
   let titleEl = null;
   let toolEls = [];
   if (!libTabs && tools.length) {
@@ -119,7 +121,8 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     titleEl = h('h1', 'lib-title rows-title', el);
     titleEl.textContent = title;
   }
-  let inTabs = false;
+  let inTabs = !!(libTabs && takeTabsFocus());
+  if (inTabs) libTabs.setActive(true);
   let inTools = false;
   let inBar = false; // focus is on the top bar
   let toolIndex = 0;
@@ -153,13 +156,13 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     if (libTabs) libTabs.setActive(inTabs);
     if (topBar) topBar.focus(inBar);
     if (toolEls.length) toolEls.forEach((b, i) => toggleClass(b, 'focus', inTools && i === toolIndex));
-    if (art && (inTabs || inTools || inBar)) { art.stopTrailer(); heroItem = null; }
     rows.forEach((r, i) => {
       r.setActive(!inTabs && !inTools && !inBar && i === rowIndex);
       toggleClass(r.el, 'row-far', Math.abs(i - rowIndex) > 2);
     });
     const row = rows[rowIndex];
-    if (row && !inTabs && !inTools && !inBar) onFocusItem(row.current());
+    if (row && (!inTabs && !inTools && !inBar || !heroItem)) onFocusItem(row.current());
+    if (art && (inTabs || inTools || inBar)) art.stopTrailer();
     if (withHero) rows.forEach((r, i) => { toggleClass(r.el, 'above', i < rowIndex); setTransform(r.el, i < rowIndex ? 'translateY(' + (-DETAILS_H) + 'px)' : ''); });
     setTransform(body, 'translateY(' + (base - (row && rowIndex > 0 ? row.top : 0)) + 'px)');
   }
@@ -216,9 +219,23 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
   const cached = cache && store.get(cache);
   if (cached && cached.length) show(cached.map(g => ({ title: g.title, wide: g.wide, continueWatching: g.continueWatching, items: g.items })));
 
+  // load(emit): emit(groups) shows rows as they come in (coalesced, so a page
+  // that fills in piece by piece doesn't rebuild on every answer).
+  let pendingGroups = null;
+  let pendingTimer = 0;
+  const emit = groups => {
+    pendingGroups = groups;
+    if (pendingTimer) return;
+    pendingTimer = setTimeout(() => {
+      pendingTimer = 0;
+      if (alive && pendingGroups) show(pendingGroups);
+    }, 100);
+  };
   function refresh() {
-    load().then(groups => {
+    load(emit).then(groups => {
       if (!alive) return;
+      clearTimeout(pendingTimer);
+      pendingTimer = 0;
       show(groups);
       if (cache) store.set(cache, groups.filter(g => g.items.length).map(g => ({ title: g.title, wide: !!g.wide, continueWatching: !!g.continueWatching, items: slimHub({ Metadata: g.items }).Metadata })));
     }, e => {
@@ -245,32 +262,36 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     onKey(action) {
       if (inBar) {
         if (topBar.onKey(action)) return true;
-        if (action === 'down') { inBar = false; if (libTabs) inTabs = true; render(); return true; }
+        if (topBar.isSide && (action === 'right' || action === 'up' || action === 'down')) { inBar = false; render(); return true; }
+        if (!topBar.isSide && action === 'down') { inBar = false; if (libTabs) inTabs = true; render(); return true; }
         return action !== 'back'; // Back leaves the page (Home is under it)
       }
       if (inTabs) {
         if (action === 'back') return false;
-        if (action === 'up' && topBar) { inTabs = false; inBar = true; render(); return true; }
+        if (action === 'up' && topBar && !topBar.isSide) { inTabs = false; inBar = true; render(); return true; }
         if (action === 'down' && rows.length) { inTabs = false; render(); return true; }
         return libTabs.onKey(action);
       }
       if (inTools) {
         switch (action) {
-          case 'left': toolIndex = Math.max(0, toolIndex - 1); render(); return true;
+          case 'left':
+            if (toolIndex === 0 && topBar && topBar.isSide) { inTools = false; inBar = true; render(); return true; }
+            toolIndex = Math.max(0, toolIndex - 1); render(); return true;
           case 'right': toolIndex = Math.min(tools.length - 1, toolIndex + 1); render(); return true;
           case 'enter': tools[toolIndex].run({ refresh, show, refreshTools, el: toolEls[toolIndex] }); return true;
           case 'down': if (rows.length) { inTools = false; render(); } return true;
           case 'back': return false;
           case 'up':
-            if (!topBar) return false;
+            if (!topBar || topBar.isSide) return false;
             inTools = false; inBar = true; render(); return true;
         }
         return true;
       }
       const row = rows[rowIndex];
       if (!row) {
+        if (action === 'left' && topBar && topBar.isSide) { inBar = true; render(); return true; }
         if (action === 'up' && (libTabs || tools.length)) { inTabs = !!libTabs; inTools = !libTabs; render(); return true; }
-        if (action === 'up' && topBar) { inBar = true; render(); return true; }
+        if (action === 'up' && topBar && !topBar.isSide) { inBar = true; render(); return true; }
         return false;
       }
       switch (action) {
@@ -283,7 +304,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
           }
           if (libTabs) { inTabs = true; render(); return true; }
           if (tools.length) { inTools = true; render(); return true; }
-          if (topBar) { inBar = true; render(); return true; }
+          if (topBar && !topBar.isSide) { inBar = true; render(); return true; }
           return false;
         case 'down':
           if (rowIndex < rows.length - 1) {
@@ -292,7 +313,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
             if (withHero && rows[rowIndex]) { clearTimeout(heroTimer); showHero(rows[rowIndex].current()); }
           }
           return true;
-        case 'left': row.move(-1); return true;
+        case 'left': if (!row.move(-1) && topBar && topBar.isSide) { inBar = true; render(); } return true;
         case 'right': row.move(1); return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': if (row.current()) row.onPlay(row.current()); return true;
