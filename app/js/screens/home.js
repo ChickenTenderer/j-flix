@@ -8,7 +8,7 @@ import { prefetch, busy } from '../ui/images.js';
 import { loadDetails } from '../plex/discover.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { stepDetails, stepLeft, focusSettle, DETAILS_H } from '../ui/stepinfo.js';
-import { showWhatsNew, showThankYou, checkWhatsNew, maybeShowThankYou } from '../ui/support.js';
+import { checkWhatsNew, maybeShowThankYou } from '../ui/support.js';
 import { session, serverOf } from '../session.js';
 import { sharedHubs, mergeHubs, onSharedChange, sharedSections } from '../plex/shared.js';
 import { metaLine } from '../util/format.js';
@@ -651,8 +651,6 @@ export function HomeScreen() {
       maybeShowThankYou();
     },
     onKey(action) {
-      if (action === 'pageup') { showWhatsNew(); return true; }
-      if (action === 'pagedown') { showThankYou(); return true; }
       if (zone === 'nav') {
         if (bar.onKey(action)) return true;
         if (bar.isSide && action === 'right') { setZone(heroOn() && rowIndex === 0 ? 'hero' : rows.length ? 'rows' : 'hero'); return true; }
