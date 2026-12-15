@@ -1,8 +1,8 @@
 // Remote input. Navigation keys are applied at most once per animation frame
 // (extra presses of the same key in one frame collapse), so holding a direction
 // can never queue up work and the UI stops the instant the key is released.
-// A press that comes after a quiet frame runs at once, so its sound (ui/sfx.js)
-// starts on the keypress rather than at the next frame.
+// Every press waits for the next frame, so the work runs with the frame rather
+// than inside the key event (a slow TV would otherwise run it off-frame).
 // While a key is held, <html> gets .fast which shortens transitions.
 import { actionFor } from './platform/tizen.js';
 
@@ -14,11 +14,12 @@ let pending = null;
 let scheduled = false;
 let fastTimer = 0;
 let lastNavAt = 0;
-let lastRun = 0; // when the last navigation key was applied
 let enterTimer = 0;
 let enterDown = false;
 let enterDownListener = null;
 export function onEnterDown(fn) { enterDownListener = fn; }
+let navDownListener = null;
+export function onNavDown(fn) { navDownListener = fn; }
 // An arrow held down: since when (holdJump()).
 let holdAction = null;
 let holdStart = 0;
@@ -35,17 +36,12 @@ function setFast(on) {
   if (root.classList.contains('fast') !== on) root.classList.toggle('fast', on);
 }
 
-function runPending() {
-  const action = pending;
-  pending = null;
-  lastRun = performance.now();
-  if (action && handler) handler(action);
-}
-
 function flush() {
   if (!scheduled) return;
   scheduled = false;
-  runPending();
+  const action = pending;
+  pending = null;
+  if (action && handler) handler(action);
 }
 
 document.addEventListener('keydown', e => {
@@ -70,9 +66,8 @@ document.addEventListener('keydown', e => {
       clearTimeout(fastTimer);
       fastTimer = setTimeout(() => setFast(false), 220);
     }
+    if (navDownListener) navDownListener(action);
     pending = action;
-    // No frame is pending and the last one was a while ago: apply it now.
-    if (!scheduled && now - lastRun >= 16) { runPending(); return; }
     if (!scheduled) {
       scheduled = true;
       requestAnimationFrame(flush);

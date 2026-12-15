@@ -12,6 +12,8 @@ const RETRY_MS = 1500; // ...after this long (twice as long the second time)
 
 const queue = [];
 let active = 0;
+let turn = 0;
+let turnScheduled = false;
 const loaded = new Map(); // url -> true, in insertion order for LRU trimming
 
 function remember(url) {
@@ -30,10 +32,22 @@ function attach(img, url, instant) {
   }
 }
 
+function nextJob() {
+  // Drain the newest paint turn first (so scrolling jumps ahead of off-screen
+  // rows), but in FIFO order within that turn (top row left-to-right, then
+  // second row left-to-right).
+  let best = -1;
+  let bestTurn = -Infinity;
+  for (let i = 0; i < queue.length; i++) {
+    if (queue[i].turn > bestTurn) { bestTurn = queue[i].turn; best = i; }
+  }
+  return best >= 0 ? queue.splice(best, 1)[0] : null;
+}
+
 function pump() {
   while (active < MAX_ACTIVE && queue.length) {
-    const job = queue.pop();
-    if (job.img._want !== job.url) continue;
+    const job = nextJob();
+    if (!job || job.img._want !== job.url) continue;
     active++;
     const loader = new Image();
     loader.src = job.url;
@@ -47,7 +61,7 @@ function pump() {
         // rather than staying blank, as long as it's still wanted.
         setTimeout(() => {
           if (job.img._want !== job.url) return;
-          queue.push({ img: job.img, url: job.url, tries: (job.tries || 0) + 1 });
+          queue.push({ img: job.img, url: job.url, tries: (job.tries || 0) + 1, turn: job.turn });
           pump();
         }, RETRY_MS * ((job.tries || 0) + 1));
       }
@@ -72,15 +86,25 @@ export function load(img, url) {
     return;
   }
   img.classList.remove('in');
-  queue.push({ img, url });
+  if (!turnScheduled) {
+    turnScheduled = true;
+    Promise.resolve().then(() => { turnScheduled = false; turn++; });
+  }
+  queue.push({ img, url, turn });
   if (queue.length > 200) queue.splice(0, queue.length - 200);
   pump();
 }
 
 // Warm the cache without a target element (e.g. the next page of a grid).
 export function prefetch(url) {
+  if (Array.isArray(url)) { url.forEach(prefetch); return; }
   if (!url || loaded.has(url)) return;
   const sink = { _want: url, classList: { add() {}, remove() {} } };
-  queue.unshift({ img: sink, url });
+  queue.unshift({ img: sink, url, turn: -1 });
   pump();
+}
+
+// True while posters are still queued or downloading.
+export function busy() {
+  return active > 0 || queue.length > 0;
 }

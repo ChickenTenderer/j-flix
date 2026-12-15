@@ -2,7 +2,7 @@
 // back is instant and keeps its scroll/focus state.
 //
 // A screen is { el, onKey(action) -> bool?, onShow?(), onHide?(), destroy?() }.
-import { setHandler } from './input.js';
+import { setHandler, onNavDown } from './input.js';
 import { exitApp } from './platform/tizen.js';
 import { playSfx } from './ui/sfx.js';
 
@@ -27,13 +27,19 @@ export function onReveal(fn) {
 export function init(container, onGlobalKey) {
   root = container;
   globalKey = onGlobalKey;
+  // Fire navigation clicks on keydown (before the rAF deferral) to shave off
+  // 16–50ms of audio latency while keeping the visual move on-frame.
+  onNavDown(() => {
+    const top = stack[stack.length - 1];
+    if (top && top.name === 'player') return;
+    playSfx('move');
+  });
   setHandler(action => {
     if (keyGuard && keyGuard(action)) return;
     const top = stack[stack.length - 1];
     const silent = top && top.name === 'player';
-    if (!silent) {
-      if (NAV[action]) playSfx('move');
-      else if (action === 'enter') playSfx('select');
+    if (!silent && !NAV[action]) {
+      if (action === 'enter') playSfx('select');
       else if (action === 'back') playSfx('back');
       else if (action === 'menu') playSfx('menu');
     }

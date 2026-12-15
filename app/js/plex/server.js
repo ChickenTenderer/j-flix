@@ -259,7 +259,17 @@ export class Server {
 
   // Plex's built-in Artist Radio: ask the artist for its station key, then
   // create an audio play queue from that station (mixes in similar artists).
-  async artistRadio(ratingKey) {
+  async artistRadio(ratingKey, playQueueID, centerItemId) {
+    if (playQueueID) {
+      const params = { own: 1, window: 20 };
+      if (centerItemId) params.center = centerItemId;
+      const json = await request(this.uri + '/playQueues/' + playQueueID, { token: this.token, params });
+      const mc = json && json.MediaContainer;
+      const items = (mc && this.mark(mc).Metadata) || [];
+      const tracks = items.filter(t => t.type === 'track');
+      tracks.playQueueID = (mc && mc.playQueueID) || playQueueID;
+      return tracks;
+    }
     const mc = await this.get('/library/metadata/' + ratingKey, { includeStations: 1 });
     const artist = mc && mc.Metadata && mc.Metadata[0];
     const stations = artist && artist.Stations && artist.Stations.Metadata;
@@ -272,8 +282,11 @@ export class Server {
       shuffle: 0,
       repeat: 0,
     } });
-    const items = (json && json.MediaContainer && this.mark(json.MediaContainer).Metadata) || [];
-    return items.filter(t => t.type === 'track');
+    const pq = json && json.MediaContainer;
+    const items = (pq && this.mark(pq).Metadata) || [];
+    const tracks = items.filter(t => t.type === 'track');
+    tracks.playQueueID = pq && pq.playQueueID;
+    return tracks;
   }
 
   renameCollection(sectionId, id, title) {
@@ -323,6 +336,15 @@ export class Server {
     const item = (mc.Metadata || [])[0];
     if (item && mc.OnDeck && mc.OnDeck.Metadata) item.onDeck = mc.OnDeck.Metadata[0];
     return item;
+  }
+
+  // Lightweight batch fetch of Rating[] and Guid[] for Home hero badges.
+  async ratingsBatch(ratingKeys) {
+    if (!ratingKeys.length) return [];
+    const mc = await this.get('/library/metadata/' + ratingKeys.join(','), {
+      excludeElements: 'Role,Genre,Director,Writer,Country,Image,Media,Chapter,Marker,Producer,Similar,UltraBlurColors,Collection,Field,Studio',
+    });
+    return mc.Metadata || [];
   }
 
   // Every episode of a show, in order.

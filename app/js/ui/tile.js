@@ -40,9 +40,10 @@ export function createTile(kind, { caption = false, size = KINDS[kind] } = {}) {
   frame.style.width = pic.w + 'px';
   frame.style.height = pic.h + 'px';
   const img = h('img', 'tile-img', frame);
+  // The placeholder's icon is a sibling under the title (.tile-ph), not a child of
+  // it: setting the title would wipe a child. Persons and reviews have none.
+  const phIcon = kind === 'person' || kind === 'review' ? null : h('div', 'tile-ph-icon', frame);
   const ph = h('div', 'tile-ph', frame);
-  const phIcon = kind === 'person' ? null : h('div', 'tile-ph-icon', ph);
-  const phText = kind === 'person' ? null : h('div', 'tile-ph-text', ph);
   img.alt = '';
   const badges = h('div', 'tile-badges', frame);
   const badge = h('div', 'tile-badge', badges);
@@ -67,7 +68,7 @@ export function createTile(kind, { caption = false, size = KINDS[kind] } = {}) {
     sub = h('div', 'tile-sub', el);
     sub.style.width = size.w + 'px';
   }
-  return { el, frame, img, ph, phIcon, phText, badges, badge, ep, bar, fill, cap, sub, text, kind, size, pic, item: null, gen: -1 };
+  return { el, frame, img, ph, phIcon, badges, badge, ep, bar, fill, cap, sub, text, kind, size, pic, item: null, gen: -1 };
 }
 
 function artFor(item, kind) {
@@ -283,7 +284,7 @@ export function fillTile(tile, item) {
     toggleClass(tile.el, 'tile-missing', false);
     load(tile.img, '');
     if (tile.phIcon) { tile.phIcon._svg = ''; tile.phIcon.innerHTML = ''; }
-    setText(tile.phText || tile.ph, '');
+    setText(tile.ph, '');
     show(tile.bar, false);
     show(tile.badge, false);
     if (tile.inLib) show(tile.inLib, false);
@@ -308,7 +309,7 @@ export function fillTile(tile, item) {
     const phSvg = item.type === 'show' || item.type === 'season' || item.type === 'episode' ? tvIcon
       : item.type === 'artist' || item.type === 'album' || item.type === 'track' ? musicIcon : filmIcon;
     if (tile.phIcon && tile.phIcon._svg !== phSvg) { tile.phIcon._svg = phSvg; tile.phIcon.innerHTML = phSvg; }
-    setText(tile.phText || tile.ph, titleFor(item, kind));
+    setText(tile.ph, titleFor(item, kind));
   }
   mosaic(tile, item, server);
 

@@ -3,6 +3,7 @@
 // only the audio/container converted. Seeking previews locally and only
 // commits once the user stops pressing, because AVPlay seeks are slow.
 import { DEV } from '../config.js';
+import { recordWatch } from '../ui/support.js';
 import { h, setText, setTransform, toggleClass, fitText } from '../util/dom.js';
 import { createPlayer } from '../platform/player.js';
 import { setScreenSaver, supports4K } from '../platform/tizen.js';
@@ -23,6 +24,7 @@ import { showFileInfo } from '../ui/fileinfo.js';
 import { spoiler, spoilerPicture, spoilerBlur, episodeTitle } from '../ui/tile.js';
 import { W } from '../util/screen.js';
 import { stopTheme } from '../ui/themeMusic.js';
+import { stopBackgroundMusic } from './musicplayer.js';
 import { lastKeyAt } from '../ui/screensaver.js';
 import { PersonScreen } from './person.js';
 import { showMenu, relabel } from '../ui/menu.js';
@@ -33,6 +35,7 @@ import { PictureSubs, embeddedSource, sidecarSource } from '../player/picturesub
 import { TextSubs, openTextTrack } from '../player/mkvtext.js';
 import { skipMode } from '../player/showskip.js';
 import { onWatchlist, setWatchlisted, isWatchlistedCached } from '../plex/discover.js';
+import { getRewatch, setRewatch, clearRewatch } from '../util/rewatch.js';
 
 // What Samsung TVs (Tizen 6.0+) decode natively. No DTS on 2018+ models.
 const DIRECT = {
@@ -332,8 +335,15 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // pictures all go there.
   const srv = () => serverOf(item);
   let media = null;
+  let mediaIdx = 0;         // which of the item's versions `media` is
   let part = null;
   let partStart = 0;        // stacked movies: where this part starts in the whole title
+  // The server's full record (markers, chapters, whether each file is still
+  // there): asked for as the player starts. A title that came with its
+  // streams plays without waiting for it; fullRec is what it found when it lands.
+  let fullDone = true;      // nothing pending (set false when the record is asked for)
+  let fullRec = null;
+  let fullSettled = null;
   let mode = 'direct';
   let triedFallback = false;
   let retriedHls = false;   // one retry for a converted stream that didn't load
@@ -595,6 +605,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       const done = item;
       copiesOf(done).then(list => list.forEach(c => c.server.scrobble(c.ratingKey).then(() => c.server.invalidate(),
         e => warn('copy not marked watched', c.server.name, e.message))), () => {});
+      recordWatch();
     }
     srv().timeline({
       ratingKey: item.ratingKey,
@@ -770,7 +781,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       if (burn && !limit.kbps && media.videoResolution === '4k') limit = Object.assign({}, limit, BURN_4K);
       const hlsUrl = offsetMs => server.transcodeUrl(item, {
         session: playSession, offsetMs,
-        mediaIndex: Math.max(0, (item.Media || []).indexOf(media)), // the version being played
+        mediaIndex: mediaIdx, // the version being played
         partIndex: Math.max(0, (media.Part || []).indexOf(part)),
         audioChannels: pref('audioChannels') === 'original' ? 0 : Number(pref('audioChannels')),
         maxBitrate: limit.kbps || undefined, resolution: limit.kbps ? limit.resolution : undefined, remote: limit.remote,
@@ -781,24 +792,30 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       // A new start under the same session replaces the running transcode.
       burned = burn ? subStream : null;
       url = hlsUrl(local);
-      let decision = await server.transcodeDecision(url);
-      if (!alive || gen !== openGen) return;
+      // Video the TV can't decode, or burned-in subtitles, is converted for
+      // sure: no need to ask Plex about the offset first.
+      const converts = !!burn || !DIRECT.video[media.videoCodec];
+      let decision = null;
+      if (!converts) {
+        decision = await server.transcodeDecision(url);
+        if (!alive || gen !== openGen) return;
+      }
       // Plex's playlist always spans the whole file, the part before the
       // offset as empty segments, and AVPlay fetches those one by one before
       // it plays (blocking the page meanwhile). Copied video comes in 10 s
       // segments, few enough; converted video in 1 s ones, thousands deep into
       // a film, so that starts from 0 and seeks, which Plex follows.
-      if (videoDecision(decision) === 'copy') {
-        base = atMs;
-        seekTo = 0;
-      } else {
+      if (converts || videoDecision(decision) !== 'copy') {
         base = partStart;
         uhd = false;
-        if (local > 0) {
-          url = hlsUrl(0);
+        if (local > 0) url = hlsUrl(0);
+        if (converts || local > 0) {
           decision = await server.transcodeDecision(url);
           if (!alive || gen !== openGen) return;
         }
+      } else {
+        base = atMs;
+        seekTo = 0;
       }
       const mc = decision.MediaContainer || {};
       if (mc.generalDecisionCode && mc.generalDecisionCode >= 2000) throw new Error(mc.generalDecisionText || 'Server refused to convert this file');
@@ -1047,53 +1064,41 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         await open(position);
         return;
       }
-      // A movie from the start: Plex's Cinema Trailers (and the server's
-      // pre-roll video) first.
+      // The full record goes out now, beside the trailers' lookup (checking
+      // every file takes a while on a NAS), and is applied as it lands.
+      fullDone = false;
+      const fullReq = srv().metadata(item.ratingKey, { markers: true, chapters: true, checkFiles: true });
+      fullSettled = fullReq.then(rec => {
+        fullDone = true;
+        fullRec = rec || null;
+        if (alive && rec) applyFull(rec);
+        return rec;
+      }, e => { fullDone = true; throw e; });
+      fullSettled.catch(() => {}); // a title with its streams doesn't wait on it; failures are reported where they're needed
+
+      // A movie from the start: Plex's Cinema Trailers and/or the server's
+      // pre-roll video first.
       const count = pref('cinemaTrailers');
-      if (!preroll && !afterTrailers && count > 0 && initial.type === 'movie' && offset === 0 && !queue.length) {
-        const before = await srv().prerolls(initial.ratingKey, count).catch(e => { warn('prerolls failed', e); return []; });
+      const wantPreroll = pref('cinemaPreroll');
+      if (!preroll && !afterTrailers && (count > 0 || wantPreroll) && initial.type === 'movie' && offset === 0 && !queue.length) {
+        const raw = await srv().prerolls(initial.ratingKey, count || 1).catch(e => { warn('prerolls failed', e); return []; });
         if (!alive) return;
+        const isTrailer = m => m.subtype === 'trailer' || m.extraType === 1;
+        const before = raw.filter(m => (isTrailer(m) ? count > 0 : wantPreroll));
         if (before.length) {
           log('player: ' + before.length + ' before the movie');
           router.replace(PlayerScreen(before[0], { offset: 0, preroll: { list: before, index: 0, feature: initial, mediaIndex } }));
           return;
         }
       }
-      const full = await srv().metadata(item.ratingKey, { markers: true, chapters: true, checkFiles: true });
-      if (!alive) return;
-      item = full;
-      duration = item.duration || duration;
-      markers = markersFor(item);
-      renderMarks();
-      fillFromIntroDb(item);
-      setChapters(item.Chapter || []);
-      loadQueue();
-      // The chosen version applies to the first item only; later episodes play their first.
-      const versions = item.Media || [];
-      media = versions[item.ratingKey === initial.ratingKey ? Math.min(mediaIndex, versions.length - 1) : 0] || versions[0];
-      // A file Plex still lists but that's gone (an old copy after Sonarr or
-      // Radarr upgraded it, before Plex empties its trash): another version
-      // that's there, else say so instead of a player error.
-      const gone = m => (m.Part || []).some(p => p.exists === false || p.accessible === false);
-      if (media && gone(media)) {
-        const other = versions.find(m => m !== media && !gone(m));
-        if (!other) throw new Error(MISSING_FILE);
-        warn('player: version missing on the server, playing another', (media.Part[0] || {}).file);
-        media = other;
+      // A title that came with its streams (a Title page's) plays from them;
+      // one from a list without them waits for its full record first.
+      if (!hasStreams(item)) {
+        const rec = await fullSettled;
+        if (!alive) return;
+        item = rec;
       }
-      part = media && media.Part && media.Part[0];
-      if (!part) throw new Error('No playable media');
-      partStart = 0;
-      rewind = null;
-      // Your audio and subtitles for the show or movie, else its library's rule.
-      await applyTrackChoice(item, part, cachedTrackSettings()).catch(e => warn('track choice failed', e));
-      if (!alive) return;
-      const audios = streamsOf(part, 2);
-      audioStream = audios.find(s => s.selected) || audios[0] || null;
-      subStream = streamsOf(part, 3).find(s => s.selected) || null;
-      subDelay = store.get('subDelay:' + part.id, 0);
-      renderTitles();
-      mode = decideMode();
+      if (!(await prepareFile())) return;
       if (offset == null) offset = item.viewOffset || 0;
       position = offset;
       renderProgress(position);
@@ -1105,8 +1110,82 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     }
   }
 
+  // Whether an item already has its Media, Part and Stream lists.
+  function hasStreams(it) {
+    return (it.Media || []).some(m => (m.Part || []).some(p => (p.Stream || []).length));
+  }
+
+  // Markers, chapters and the queue, from the full record.
+  function applyFull(rec) {
+    duration = rec.duration || duration;
+    markers = markersFor(rec);
+    renderMarks();
+    fillFromIntroDb(rec);
+    setChapters(rec.Chapter || []);
+    loadQueue();
+  }
+
+  // A file Plex still lists but that's gone (an old copy after Sonarr or
+  // Radarr upgraded it, before Plex empties its trash) is not played.
+  function isGoneMedia(m) {
+    return !!m && (m.Part || []).some(p => p.exists === false || p.accessible === false);
+  }
+
+  // The version to play, from the item (`src`): the one asked for on the
+  // first item, else the first; another version that's there when that one's gone.
+  function chooseVersion(src) {
+    const versions = src.Media || [];
+    let idx = src.ratingKey === initial.ratingKey ? Math.min(mediaIndex, versions.length - 1) : 0;
+    if (!versions[idx]) idx = 0;
+    let m = versions[idx];
+    if (isGoneMedia(m)) {
+      const other = versions.findIndex(x => x !== m && !isGoneMedia(x));
+      if (other < 0) throw new Error(MISSING_FILE);
+      warn('player: version missing on the server, playing another', ((m.Part || [])[0] || {}).file);
+      idx = other;
+      m = versions[other];
+    }
+    mediaIdx = idx;
+    return m;
+  }
+
+  // The file to play (its version, part, tracks and mode), from `src` (the
+  // item, or its full record). Track choices are saved to the server in the background.
+  async function prepareFile(src = item) {
+    media = chooseVersion(src);
+    part = media && media.Part && media.Part[0];
+    if (!part) throw new Error('No playable media');
+    partStart = 0;
+    rewind = null;
+    // Your audio and subtitles for the show or movie, else its library's rule.
+    await applyTrackChoice(src, part, cachedTrackSettings()).catch(e => warn('track choice failed', e));
+    if (!alive) return false;
+    const audios = streamsOf(part, 2);
+    audioStream = audios.find(s => s.selected) || audios[0] || null;
+    subStream = streamsOf(part, 3).find(s => s.selected) || null;
+    subDelay = store.get('subDelay:' + part.id, 0);
+    renderTitles();
+    mode = decideMode();
+    return true;
+  }
+
   function failed(msg) {
     if (!alive) return;
+    // Before blaming the stream: the full record says whether this file is
+    // still there (it was only asked for beside playback, not before it).
+    if (!fullDone && fullSettled) {
+      const again = () => { if (alive) failed(msg); };
+      fullSettled.then(again, again);
+      return;
+    }
+    if (fullRec && media && isGoneMedia((fullRec.Media || [])[mediaIdx])) {
+      // Plex lists the file but it's gone: another version that's there, else say so.
+      warn('player: file missing on the server (' + msg + ')');
+      prepareFile(fullRec).then(ok => {
+        if (ok && alive) open(position).catch(e => failed(e.message));
+      }, e => { if (alive) showError(e.message); });
+      return;
+    }
     // A converted stream that didn't load (it can trip over its own restart
     // after a seek): stop that conversion and try once more, same spot.
     if (mode === 'hls' && !retriedHls && media) {
@@ -1126,6 +1205,10 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       open(position).catch(e => failed(e.message));
       return;
     }
+    showError(msg);
+  }
+
+  function showError(msg) {
     error('playback failed', msg);
     toggleClass(spinner, 'on', false);
     errorEl.classList.remove('hidden');
@@ -2016,6 +2099,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const same = (list, s) => (s && list.find(x => x.id === s.id)) || s;
     item = full;
     media = (full.Media || []).find(m => (m.Part || []).indexOf(fresh) !== -1) || media;
+    mediaIdx = Math.max(0, (full.Media || []).indexOf(media));
     part = fresh;
     audioStream = same(streamsOf(part, 2), audioStream);
     subStream = same(streamsOf(part, 3), subStream);
@@ -2249,12 +2333,22 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     player.close();
     hideUpnext();
     if (preroll) { nextPreroll(false); return; }
+    if (item.type === 'episode' && item.grandparentRatingKey && getRewatch(item)) {
+      const showRef = { ratingKey: item.grandparentRatingKey, type: 'show', $srv: item.$srv };
+      loadNext().then(n => {
+        if (n && n.ratingKey) setRewatch(showRef, n.ratingKey);
+        else clearRewatch(showRef);
+      }).catch(() => {});
+    }
     if (!queue.length && item.type !== 'episode') { exit(); return; }
     showUpnext(true);
   }
 
   function playNext() {
     clearInterval(upnextTimer);
+    if (item.type === 'episode' && item.grandparentRatingKey && nextItem && getRewatch(item)) {
+      setRewatch({ ratingKey: item.grandparentRatingKey, type: 'show', $srv: item.$srv }, nextItem.ratingKey);
+    }
     router.replace(PlayerScreen(nextItem, { offset: 0, queue: queue.slice(1) }));
   }
 
@@ -2297,6 +2391,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     el,
     name: 'player',
     onShow() {
+      stopBackgroundMusic();
       stopTheme(true);
       document.documentElement.classList.add('playing');
       setScreenSaver(false);

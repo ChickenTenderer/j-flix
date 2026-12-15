@@ -215,10 +215,54 @@ export function MusicScreen(initial) {
 
   async function playArtistRadio() {
     try {
-      const tracks = await srv.artistRadio(item.ratingKey);
-      if (tracks.length) {
-        tracks.forEach(t => { if (item.$srv) t.$srv = item.$srv; });
-        playItem(tracks[0], { queue: tracks.slice(1) });
+      const RADIO_QUEUE_SIZE = 20;
+      const seen = new Set();
+      const pool = [];
+      let pqId = null;
+      let lastPqItemId = null;
+
+      const absorb = batch => {
+        if (batch.playQueueID) pqId = batch.playQueueID;
+        if (batch.length && batch[batch.length - 1].playQueueItemID) {
+          lastPqItemId = batch[batch.length - 1].playQueueItemID;
+        }
+        batch.forEach(t => {
+          if (item.$srv) t.$srv = item.$srv;
+          if (!seen.has(t.ratingKey)) {
+            seen.add(t.ratingKey);
+            pool.push(t);
+          }
+        });
+      };
+
+      const fetchMore = async () => {
+        let batch = pqId ? await srv.artistRadio(item.ratingKey, pqId, lastPqItemId).catch(() => []) : [];
+        const before = pool.length;
+        absorb(batch);
+        if (pool.length === before) {
+          batch = await srv.artistRadio(item.ratingKey);
+          absorb(batch);
+          if (pool.length === before && batch.length) {
+            seen.clear();
+            absorb(batch);
+          }
+        }
+      };
+
+      absorb(await srv.artistRadio(item.ratingKey));
+      for (let tries = 0; pool.length < RADIO_QUEUE_SIZE && tries < 3; tries++) {
+        const before = pool.length;
+        await fetchMore();
+        if (pool.length === before) break;
+      }
+
+      if (pool.length) {
+        const initial = pool.splice(0, RADIO_QUEUE_SIZE);
+        const radioRefill = async () => {
+          if (!pool.length) await fetchMore();
+          return pool.shift() || null;
+        };
+        playItem(initial[0], { queue: initial.slice(1), radioRefill });
         return;
       }
     } catch (e) {

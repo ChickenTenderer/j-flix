@@ -30,8 +30,14 @@ function avplayBackend(container, listener) {
       }
       // HLS adaptive streams (such as Discover trailers): start on the top rung
       // rather than ramping up from the lowest bitrate.
-      if (/m3u8|\/hls\//i.test(url || '')) {
+      const hls = /m3u8|\/hls\//i.test(url || '');
+      if (hls) {
         try { av.setStreamingProperty('ADAPTIVE_INFO', 'STARTBITRATE=HIGHEST'); } catch (e) { /* not adaptive */ }
+      } else {
+        // Direct play: start once a couple of seconds are in, not the TV's
+        // longer default, so the first frame comes sooner. (Converted
+        // streams keep the default: their segments arrive in bursts.)
+        try { av.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', 2); } catch (e) { /* older TVs keep their default */ }
       }
       api._listen();
     },

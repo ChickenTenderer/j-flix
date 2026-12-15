@@ -17,7 +17,7 @@ import { error } from '../util/log.js';
 import { LibTabs, takeTabsFocus } from '../ui/libtabs.js';
 import { slimHub } from '../util/shelves.js';
 import * as store from '../util/store.js';
-import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
+import { stepDetails, stepLeft, focusSettle, DETAILS_H } from '../ui/stepinfo.js';
 import { TopNav, sectionBarId } from '../ui/topnav.js';
 
 const TOP = 200;
@@ -96,9 +96,19 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       if (urls.length) prefetch(urls);
     }, 260);
   }
+  // Quick moves along a row (ui/stepinfo.js focusSettle): the details stay on the
+  // title last landed on and its picture goes; they come in once it settles.
+  let along = false;
+  const settle = focusSettle(() => {
+    clearTimeout(heroTimer); clearTimeout(artTimer);
+    if (art) { art.set(''); art.playTrailer(null); }
+    heroItem = null; // landing back on it brings its picture back
+  }, it => { if (alive) showHero(it); });
   function onFocusItem(it) {
     if (!it) return;
     if (!withHero) { ambience.set(it.UltraBlurColors); return; }
+    if (!along) settle.cancel();
+    else if (settle.move(it)) return;
     clearTimeout(heroTimer);
     heroTimer = setTimeout(() => showHero(it), isFast() ? 160 : 60);
   }
@@ -149,10 +159,19 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
   if (tools.length && !libTabs) status.style.top = '280px';
   const body = h('div', 'rows-body', clip);
   let rows = [];
+  let settled = false;
+  let allGroups = [];
+  let mountedLimit = 4;
   let rowIndex = 0;
   let alive = true;
+  let visible = false; // on screen now (the warm-up after focus only runs then)
 
   function render() {
+    if (allGroups.length > rows.length && rowIndex + 3 >= rows.length) {
+      mountedLimit = Math.min(allGroups.length, Math.max(mountedLimit, rowIndex + 4));
+      show(allGroups);
+      return;
+    }
     if (libTabs) libTabs.setActive(inTabs);
     if (topBar) topBar.focus(inBar);
     if (toolEls.length) toolEls.forEach((b, i) => toggleClass(b, 'focus', inTools && i === toolIndex));
@@ -167,32 +186,42 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     setTransform(body, 'translateY(' + (base - (row && rowIndex > 0 ? row.top : 0)) + 'px)');
   }
 
-  // groups → rows. A list the same shape as the rows already up (same titles,
-  // same kinds) only swaps their items, keeping focus; anything else builds
-  // the rows afresh.
+  // groups → rows. Existing rows with the same title and kind are reused in
+  // place so loading or removing other rows never resets the user's scroll.
+  // Rows far below the viewport are deferred until the user scrolls near them.
   function show(groups) {
-    groups = groups.filter(g => g.items.length);
-    const same = rows.length && groups.length === rows.length
-      && groups.every((g, i) => rows[i].title === g.title && rows[i].kind === (g.wide ? 'wide' : 'poster'));
-    if (same) {
-      groups.forEach((g, i) => {
-        const cur = i === rowIndex && rows[i].current();
-        rows[i].setItems(g.items, cur ? cur.ratingKey : null);
-      });
-      render();
-      return;
-    }
-    rows.forEach(r => { if (r.el.parentNode) r.el.parentNode.removeChild(r.el); });
-    rows = [];
+    allGroups = groups.filter(g => g.items.length);
+    const limit = Math.max(mountedLimit, rowIndex + 3);
+    const visibleGroups = allGroups.slice(0, limit);
+    const prevRow = rows[rowIndex];
+    const focusedTitle = prevRow ? prevRow.title : null;
+    const byKey = new Map();
+    rows.forEach(r => {
+      const k = r.title + '|' + r.kind;
+      if (!byKey.has(k)) byKey.set(k, r);
+    });
+    const reused = new Set();
+    const nextRows = [];
     let y = 0;
-    groups.forEach(g => {
+    let rebuilt = false;
+    visibleGroups.forEach(g => {
       const kind = g.wide ? 'wide' : 'poster';
-      const row = new Row({
-        title: g.title, kind, size: square && !g.wide ? { w: 240, h: 240 } : undefined, caption: true, items: g.items,
-        onFocus: onFocusItem, onSelect: g.onSelect || openItem,
-      });
-      row.title = g.title;
-      row.kind = kind;
+      const k = g.title + '|' + kind;
+      let row = byKey.get(k);
+      if (row && !reused.has(row)) {
+        reused.add(row);
+        const cur = row.current();
+        row.setItems(g.items, cur ? cur.ratingKey : null);
+      } else {
+        rebuilt = true;
+        row = new Row({
+          title: g.title, kind, size: square && !g.wide ? { w: 240, h: 240 } : undefined, caption: true, items: g.items,
+          onFocus: onFocusItem, onSelect: g.onSelect || openItem,
+        });
+        row.title = g.title;
+        row.kind = kind;
+        body.appendChild(row.el);
+      }
       // Whatever the menu changes (progress cleared, marked watched…), the
       // rows are asked for again, as Home does.
       row.onMenu = g.onMenu || ((it, anchor) => itemMenu(it, { continueWatching: !!g.continueWatching, onChange: refresh, anchor, beside: !!anchor }));
@@ -200,17 +229,24 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       row.top = y;
       row.el.style.top = y + 'px';
       y += row.height + 20;
-      body.appendChild(row.el);
-      rows.push(row);
+      nextRows.push(row);
     });
-    rowIndex = Math.min(rowIndex, Math.max(0, rows.length - 1));
+    rows.forEach(r => { if (!reused.has(r) && r.el.parentNode) r.el.parentNode.removeChild(r.el); });
+    rows = nextRows;
+    const keptRow = focusedTitle != null ? rows.findIndex(r => r.title === focusedTitle) : -1;
+    rowIndex = keptRow >= 0 ? keptRow : Math.min(rowIndex, Math.max(0, rows.length - 1));
     setText(status, rows.length ? '' : 'Nothing here.');
-    // The rows land in place: without this they would slide down from the
-    // top to where they sit (below the details, with the hero).
-    el.classList.add('settling');
-    render();
-    void el.offsetHeight; // laid out without transitions before they're back
-    el.classList.remove('settling');
+    if (rebuilt && !settled) {
+      // First layout lands in place: without this the rows would slide down
+      // from the top to where they sit. Later rows streaming in keep transitions.
+      settled = true;
+      el.classList.add('settling');
+      render();
+      void el.offsetHeight; // laid out without transitions before they're back
+      el.classList.remove('settling');
+    } else {
+      render();
+    }
   }
 
   // cache: the last rows are kept under this key and shown at once next time,
@@ -252,13 +288,14 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     get alive() { return alive; },
     show,
     onShow() {
+      visible = true;
       ambience.restore();
       if (topBar) topBar.show();
       rows.forEach(r => r.render());
       if (titleEl) fitText(titleEl, 58, 36);
       if (art && !inTabs && !inTools && rows[rowIndex]) art.playTrailer(rows[rowIndex].current());
     },
-    onHide() { if (art) art.stopTrailer(); },
+    onHide() { visible = false; if (art) art.stopTrailer(); },
     onKey(action) {
       if (inBar) {
         if (topBar.onKey(action)) return true;
@@ -315,8 +352,8 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
             if (withHero && rows[rowIndex]) { clearTimeout(heroTimer); showHero(rows[rowIndex].current()); }
           }
           return true;
-        case 'left': if (!row.move(-1) && topBar && topBar.isSide) { inBar = true; render(); } return true;
-        case 'right': row.move(1); return true;
+        case 'left': along = true; { const moved = row.move(-1); along = false; if (!moved && topBar && topBar.isSide) { inBar = true; render(); } } return true;
+        case 'right': along = true; row.move(1); along = false; return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': if (row.current()) row.onPlay(row.current()); return true;
         case 'menu': if (row.current()) row.onMenu(row.current(), row.currentEl && row.currentEl()); return true;
@@ -326,6 +363,6 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       }
       return false;
     },
-    destroy() { alive = false; clearTimeout(heroTimer); clearTimeout(artTimer); if (art) art.destroy(); if (topBar) topBar.destroy(); },
+    destroy() { alive = false; settle.cancel(); clearTimeout(heroTimer); clearTimeout(artTimer); if (art) art.destroy(); if (topBar) topBar.destroy(); },
   };
 }

@@ -133,26 +133,21 @@ export function RequestTitleScreen(initial, { openItem }) {
     }, e => error('trailer failed', e));
   }
 
+  const btnByKey = new Map(); // key → { el, sig }
   function renderButtons() {
-    buttonsEl.innerHTML = '';
-    buttons = [];
-    const add = (icon, label, run) => {
-      const b = h('div', 'btn', buttonsEl);
-      b.innerHTML = icon;
-      h('span', '', b).textContent = label;
-      buttons.push({ el: b, run });
-    };
+    const specs = [];
+    const add = (key, icon, label, run) => specs.push({ key, icon, label, run });
     if (t && t.ratingKey) {
-      add(icons.play, 'Open in your library', () => server().metadata(t.ratingKey).then(local => { if (local) openItem(local); }, e => error('open from Seerr failed', e)));
+      add('library', icons.play, 'Open in your library', () => server().metadata(t.ratingKey).then(local => { if (local) openItem(local); }, e => error('open from Seerr failed', e)));
     }
     if (t) {
       const open = t.ref.type === 'movie' ? seerr.requestable(t.status) : t.seasons.some(s => seerr.requestable(s.status));
       const label = open ? (t.ref.type === 'movie' ? 'Request' : 'Request…') : t.ref.type === 'movie' ? seerr.statusLabel(t.status) || 'Requested' : 'Seasons…';
-      add(open ? icons.plusCircle : icons.clockIcon, label, () => openRequest(Object.assign({}, initial, { seerr: ref }), load));
+      add('request', open ? icons.plusCircle : icons.clockIcon, label, () => openRequest(Object.assign({}, initial, { seerr: ref }), load));
     }
-    if (trailer) add(icons.film, 'Trailer', playTrailer);
+    if (trailer) add('trailer', icons.film, 'Trailer', playTrailer);
     if (wlId && watchlisted != null) {
-      add(watchlisted ? icons.bookmarkFilled : icons.bookmark, watchlisted ? 'On Watchlist' : 'Watchlist', () => {
+      add('watchlist', watchlisted ? icons.bookmarkFilled : icons.bookmark, watchlisted ? 'On Watchlist' : 'Watchlist', () => {
         const next = !watchlisted;
         setWatchlisted(wlId, next).then(() => { watchlisted = next; if (alive) renderButtons(); }, e => error('watchlist failed', e));
       });
@@ -160,7 +155,7 @@ export function RequestTitleScreen(initial, { openItem }) {
     // Rated in plex.tv (not your server's), like Plex's own apps; in the
     // library it's rated there instead (its own page).
     if (wlId && myRating != null && !(t && t.ratingKey) && (myRating || !farOff())) {
-      add(myRating ? starIcons(myRating) : icons.star, myRating ? '' : 'Rate', () => showRating({
+      add('rate', myRating ? starIcons(myRating) : icons.star, myRating ? '' : 'Rate', () => showRating({
         title: (t && t.name) || initial.title || 'Rate', subtitle: initial.year ? String(initial.year) : '', value: myRating,
         onSave: r => rateDiscover(wlId, r).then(() => { myRating = r > 0 ? r : 0; if (alive) renderButtons(); }, e => error('rating failed', e)),
       }));
@@ -169,7 +164,7 @@ export function RequestTitleScreen(initial, { openItem }) {
     // Diary has it), or taken back.
     if (wlId && watched != null && initial.type === 'movie' && !(t && t.ratingKey) && (watched || !farOff())) {
       const film = { id: wlId, title: (t && t.name) || initial.title, year: (t && t.year) || initial.year, rating: myRating || 0 };
-      add(watched ? icons.check : icons.uncheck, watched ? 'Watched' : 'Mark watched', () => {
+      add('watched', watched ? icons.check : icons.uncheck, watched ? 'Watched' : 'Mark watched', () => {
         if (!watched) {
           logWatched(film, st => { watched = st.watched; myRating = st.rating; if (alive) renderButtons(); });
           return;
@@ -180,14 +175,42 @@ export function RequestTitleScreen(initial, { openItem }) {
         ] });
       });
     }
+    const keep = new Set(specs.map(s => s.key));
+    for (const [k, rec] of btnByKey.entries()) {
+      if (!keep.has(k)) {
+        if (rec.el.parentNode === buttonsEl) buttonsEl.removeChild(rec.el);
+        btnByKey.delete(k);
+      }
+    }
+    buttons = [];
+    const needMeasure = [];
+    specs.forEach((s, i) => {
+      const sig = s.icon + '\0' + s.label;
+      let rec = btnByKey.get(s.key);
+      if (!rec) {
+        const b = h('div', 'btn');
+        b.innerHTML = s.icon;
+        h('span', '', b).textContent = s.label;
+        rec = { el: b, sig };
+        btnByKey.set(s.key, rec);
+        needMeasure.push(b);
+      } else if (rec.sig !== sig) {
+        rec.el.innerHTML = s.icon;
+        h('span', '', rec.el).textContent = s.label;
+        rec.sig = sig;
+        needMeasure.push(rec.el);
+      }
+      if (buttonsEl.children[i] !== rec.el) buttonsEl.insertBefore(rec.el, buttonsEl.children[i] || null);
+      buttons.push({ el: rec.el, run: s.run });
+    });
     index = Math.max(0, Math.min(index, buttons.length - 1));
-    measureButtons();
     focusButtons(false);
+    if (needMeasure.length) measureButtons(needMeasure);
   }
 
-  function measureButtons() {
-    buttons.forEach(b => {
-      const sp = b.el.querySelector('span');
+  function measureButtons(list) {
+    (list || buttons.map(b => b.el)).forEach(el => {
+      const sp = el.querySelector('span');
       if (sp) sp.style.setProperty('--w', sp.scrollWidth + 'px');
     });
   }

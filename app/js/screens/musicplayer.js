@@ -5,7 +5,7 @@
 import { addClock } from '../ui/clock.js';
 import { h, setText, setTransform, toggleClass, fitText } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
-import { serverOf } from '../session.js';
+import { onUserChange, serverOf } from '../session.js';
 import { clock, uuid } from '../util/format.js';
 import * as icons from '../ui/icons.js';
 import * as router from '../router.js';
@@ -293,8 +293,48 @@ export function normalizeLevels(raw) {
   });
 }
 
-export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
+// Background music playback: backing out of MusicPlayerScreen while a track is
+// playing parks the screen here so audio, queue, and timeline keep running.
+let bgPlayer = null;
+const bgListeners = new Set();
+
+function notifyBg() {
+  const state = bgPlayer ? bgPlayer.getState() : null;
+  bgListeners.forEach(fn => { try { fn(state); } catch (e) {} });
+}
+
+export function getBackgroundMusic() {
+  return bgPlayer ? bgPlayer.getState() : null;
+}
+
+export function onBackgroundMusic(fn) {
+  bgListeners.add(fn);
+  return () => bgListeners.delete(fn);
+}
+
+export function reopenMusicPlayer() {
+  if (!bgPlayer) return false;
+  const p = bgPlayer;
+  bgPlayer = null;
+  notifyBg();
+  router.push(p);
+  return true;
+}
+
+export function stopBackgroundMusic() {
+  if (!bgPlayer) return;
+  const p = bgPlayer;
+  bgPlayer = null;
+  p.forceDestroy();
+  notifyBg();
+}
+
+onUserChange(stopBackgroundMusic);
+
+export function MusicPlayerScreen(initial, { queue = [], history = [], radioRefill = null } = {}) {
+  stopBackgroundMusic();
   stopTheme(true);
+  let forceStop = false;
   const el = h('div', 'screen music-player');
   const ambience = useAmbience(initial.UltraBlurColors);
   const pageClock = addClock(el, { page: true });
@@ -331,7 +371,8 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
 
   const audio = document.createElement('audio');
   audio.preload = 'auto';
-  el.appendChild(audio);
+  audio.autoplay = true;
+  document.body.appendChild(audio);
 
   let tracks = history.concat([initial], queue);
   let index = history.length;
@@ -364,8 +405,9 @@ export function MusicPlayerScreen(initial, { queue = [], history = [] } = {}) {
   let lyricsCloseTimer = 0;
   const lyricsCache = new Map();
 
-  // Background preloading of the next PRELOAD_COUNT tracks (metadata + audio buffer).
-  const preloaded = new Map(); // ratingKey -> HTMLAudioElement
+  // Background preloading of the next PRELOAD_COUNT tracks (metadata + artwork only;
+  // never create a second <audio> element, which preempts Tizen's single hardware
+  // audio pipeline and immediately pauses the playing track).
   let preloadedForGen = -1;
 
   const current = () => tracks[index];
@@ -755,19 +797,7 @@ function artAccentMode() {
     if (loadTimer) { clearTimeout(loadTimer); loadTimer = 0; }
   }
 
-  function disposePreload(elAudio) {
-    if (!elAudio) return;
-    elAudio.pause();
-    elAudio.removeAttribute('src');
-    elAudio.load();
-  }
-
-  function clearPreloads() {
-    for (const a of preloaded.values()) disposePreload(a);
-    preloaded.clear();
-  }
-
-  // Preload metadata, artwork, and audio buffers for the next PRELOAD_COUNT tracks.
+  // Preload metadata and artwork for the next PRELOAD_COUNT tracks.
   function preloadUpcoming(gen) {
     if (!alive || gen !== openGen || preloadedForGen === gen) return;
     preloadedForGen = gen;
@@ -781,17 +811,9 @@ function artAccentMode() {
       if (ti === index || upcomingIndices.includes(ti)) continue;
       upcomingIndices.push(ti);
     }
-    const keepKeys = new Set(upcomingIndices.map(ti => String(tracks[ti].ratingKey)));
-    for (const [k, a] of preloaded.entries()) {
-      if (!keepKeys.has(k)) {
-        disposePreload(a);
-        preloaded.delete(k);
-      }
-    }
     upcomingIndices.forEach(async ti => {
       let t = tracks[ti];
       if (!t || !t.ratingKey) return;
-      const key = String(t.ratingKey);
       const srv = serverOf(t);
       const thumb = t.thumb || t.parentThumb || t.grandparentThumb;
       if (thumb) new Image().src = srv.image(thumb, 600, 600);
@@ -800,20 +822,11 @@ function artAccentMode() {
         try {
           const full = await srv.metadata(t.ratingKey);
           if (!alive || gen !== openGen) return;
-          if (full) {
-            tracks[ti] = full;
-            t = full;
-            part = t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0];
-          }
+          if (full) tracks[ti] = full;
         } catch (e) {
           return;
         }
       }
-      if (!alive || gen !== openGen || !part || !part.key || preloaded.has(key)) return;
-      const a = document.createElement('audio');
-      a.preload = 'metadata';
-      a.src = srv.url(part.key);
-      preloaded.set(key, a);
     });
   }
 
@@ -931,6 +944,7 @@ function artAccentMode() {
       hasLyrics = !!(cached && cached.lines && cached.lines.length);
       renderControls();
       if (lyricsOpen) renderLyricsData(cached);
+      else if (hasLyrics && pref('musicAutoLyrics')) toggleLyrics();
       return;
     }
     hasLyrics = null;
@@ -972,6 +986,7 @@ function artAccentMode() {
       hasLyrics = !!(parsed && parsed.lines.length);
       renderControls();
       if (lyricsOpen) renderLyricsData(parsed);
+      else if (hasLyrics && pref('musicAutoLyrics')) toggleLyrics();
     } catch (e) {
       if (!alive || gen !== openGen) return;
       warn('lyrics load failed', e.message);
@@ -1037,7 +1052,6 @@ function artAccentMode() {
     clearTimeout(extrasTimer);
     extrasTimer = 0;
     extrasForGen = -1;
-    clearPreloads();
     const cachedWave = pref('musicWaveform') && tracks[i] && tracks[i].ratingKey
       ? waveCache.get(String(tracks[i].ratingKey)) : null;
     waveLevels = cachedWave || null;
@@ -1083,6 +1097,7 @@ function artAccentMode() {
       const url = srv.url(part.key);
       log('music direct play', t.title, codec);
       audio.src = url;
+      audio.load();
       armLoadTimer(gen, url);
       audio.play().catch(e => {
         if (!alive || gen !== openGen) return;
@@ -1102,8 +1117,28 @@ function artAccentMode() {
     }
   }
 
+  let radioRefilling = false;
+  async function topUpRadio() {
+    if (!radioRefill || radioRefilling) return;
+    radioRefilling = true;
+    try {
+      while (alive && tracks.length - index < 20) {
+        const next = await radioRefill();
+        if (!alive || !next) break;
+        tracks.push(next);
+        if (index + 1 === tracks.length - 1) {
+          setText(upNextEl, 'Up next:  ' + next.title + (next.grandparentTitle ? '  ·  ' + next.grandparentTitle : ''));
+        }
+      }
+    } catch (e) {
+      warn('radio refill failed', e.message);
+    } finally {
+      radioRefilling = false;
+    }
+  }
+
   function nextTrack() {
-    if (index + 1 < tracks.length) loadTrack(index + 1);
+    if (index + 1 < tracks.length) { loadTrack(index + 1); topUpRadio(); }
     else if (repeat === 'all' && tracks.length) loadTrack(0);
   }
 
@@ -1133,6 +1168,9 @@ function artAccentMode() {
     });
   }
 
+  audio.addEventListener('loadeddata', () => {
+    if (alive && wantPlay && audio.paused) audio.play().catch(e => warn('audio loadeddata play failed', e.message));
+  });
   audio.addEventListener('canplay', () => {
     if (!alive) return;
     clearLoadTimer();
@@ -1175,7 +1213,7 @@ function artAccentMode() {
       audio.play().catch(() => {});
       return;
     }
-    if (index + 1 < tracks.length) loadTrack(index + 1);
+    if (index + 1 < tracks.length) { loadTrack(index + 1); topUpRadio(); }
     else if (repeat === 'all' && tracks.length) loadTrack(0);
     else { playing = false; renderControls(); }
   });
@@ -1199,10 +1237,37 @@ function artAccentMode() {
 
   loadTrack(index);
 
-  return {
+  function teardown() {
+    alive = false;
+    clearLoadTimer();
+    clearTimeout(extrasTimer);
+    clearTimeout(seekTimer);
+    clearTimeout(lyricsCloseTimer);
+    clearInterval(timelineTimer);
+    reportTimeline('stopped');
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    if (audio.parentNode) audio.parentNode.removeChild(audio);
+    pageClock.stop();
+  }
+
+  function getState() {
+    const t = tracks[index] || initial;
+    return {
+      title: (t && t.title) || '',
+      artist: (t && (t.originalTitle || t.grandparentTitle)) || '',
+      thumb: artImg.src || '',
+      playing: !audio.paused,
+    };
+  }
+
+  const screen = {
     el,
     name: 'musicplayer',
-    onShow() { ambience.restore(); renderControls(); },
+    getState,
+    forceDestroy() { forceStop = true; teardown(); },
+    onShow() { ambience.restore(); applyArtColor(waveColor); renderControls(); },
     onKey(action) {
       if (zone === 'bar') {
         switch (action) {
@@ -1227,7 +1292,7 @@ function artAccentMode() {
           case 'playpause': togglePlay(); return true;
           case 'next': nextTrack(); return true;
           case 'prev': prevTrack(); return true;
-          case 'stop': router.back(); return true;
+          case 'stop': forceStop = true; router.back(); return true;
         }
         return false;
       }
@@ -1249,7 +1314,7 @@ function artAccentMode() {
         case 'prev': prevTrack(); return true;
         case 'ff': if (isFinite(audio.duration)) { audio.currentTime = Math.min(audio.duration, audio.currentTime + SEEK_STEP); updateProgress(); syncLyrics(true); } return true;
         case 'rw': audio.currentTime = Math.max(0, audio.currentTime - SEEK_STEP); updateProgress(); syncLyrics(true); return true;
-        case 'stop': router.back(); return true;
+        case 'stop': forceStop = true; router.back(); return true;
         case 'back':
           if (lyricsOpen) { toggleLyrics(); return true; }
           return false;
@@ -1257,18 +1322,17 @@ function artAccentMode() {
       return false;
     },
     destroy() {
-      alive = false;
-      clearLoadTimer();
-      clearTimeout(extrasTimer);
-      clearTimeout(seekTimer);
-      clearTimeout(lyricsCloseTimer);
-      clearInterval(timelineTimer);
-      clearPreloads();
-      reportTimeline('stopped');
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
-      pageClock.stop();
+      if (!forceStop && alive && (!audio.paused || wantPlay)) {
+        bgPlayer = screen;
+        notifyBg();
+        return;
+      }
+      if (bgPlayer === screen) { bgPlayer = null; notifyBg(); }
+      teardown();
     },
   };
+  audio.addEventListener('play', () => { if (bgPlayer === screen) notifyBg(); });
+  audio.addEventListener('pause', () => { if (bgPlayer === screen) notifyBg(); });
+  audio.addEventListener('loadedmetadata', () => { if (bgPlayer === screen) notifyBg(); });
+  return screen;
 }

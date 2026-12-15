@@ -24,7 +24,7 @@ import { metaLine, duration, clock } from '../util/format.js';
 import * as store from '../util/store.js';
 import { pref, prefsVersion, SPACING, hidesWatched, isWatched } from '../util/prefs.js';
 import { onLibraryChange, onTitleChange } from '../plex/events.js';
-import { cachedAwards, loadAwards, cachedCriticRating, loadCriticRating, warmDetails } from '../plex/discover.js';
+import { cachedAwards, loadAwards, cachedCriticRating, loadCriticRating } from '../plex/discover.js';
 
 const PAGE = 140;
 // Server filters offered under Filter, in this order (unwatched has its own button;
@@ -220,6 +220,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   }
 
   let ready = false;
+  let ambTimer = 0; // the backdrop's colours, held back while the focus races
   const gridTop = 200;
   let grid = makeGrid(gridShape());
   let builtWith = prefsVersion();
@@ -237,10 +238,13 @@ export function LibraryScreen(section, { collection = null, collections = false,
         }
       }
       lightRail();
-      warmDetails(item);
       if (!item) { setFocusLine(focusInfo, ''); return; }
       setFocusLine(focusInfo, item.title, item.type === 'collectionGroup' ? item.childCount + ' collections' : item.type === 'collection' ? (item.childCount || 0) + ' ' + (item.subtype === 'show' ? 'shows' : 'movies') : metaLine(item, { year: false, seasons: false }));
-      ambience.set(item.UltraBlurColors);
+      // Held a rush down a long list: the colours come once it settles (a
+      // change every step repaints the backdrop mid-scroll).
+      clearTimeout(ambTimer);
+      if (isFast()) ambTimer = setTimeout(() => { ambTimer = 0; ambience.set(item.UltraBlurColors); }, 200);
+      else ambience.set(item.UltraBlurColors);
     },
     onSelect: item => (item.type === 'collectionGroup' ? openCollectionGroup(section, { key: item.key, title: item.title })
       : item.type === 'collection' ? openCollection(item, section) : openItem(item)),
@@ -1026,7 +1030,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
   return {
     el,
     name: 'library',
-    destroy() { if (topBar) topBar.destroy(); clearInterval(refreshTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchTitles(); },
+    destroy() { if (topBar) topBar.destroy(); clearTimeout(ambTimer); clearInterval(refreshTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchTitles(); },
     onHide() { visible = false; },
     onShow() {
       visible = true;

@@ -142,7 +142,6 @@ export class Grid {
       const slot = this.rows[r % this.poolRows];
       if (slot.row !== r) {
         slot.row = r;
-        slot.el.style.visibility = '';
         setTransform(slot.el, 'translateY(' + r * this.stepY + 'px)');
         for (let c = 0; c < this.cols; c++) {
           const i = r * this.cols + c;
@@ -155,6 +154,11 @@ export class Grid {
           }
         }
       }
+      // Hide the row scrolled off the top so it doesn't poke into the top PAD
+      // strip (over the focus-info line), without a full-grid mask or overlay.
+      // It stays filled in the pool so scrolling back up is instant.
+      const vis = r < this.scrollRow ? 'hidden' : '';
+      if (slot.el.style.visibility !== vis) slot.el.style.visibility = vis;
       // Focus styles (focusfx.js): the focused tile and those near it (after fillTile so marquee measures real text).
       for (let c = 0; c < this.cols; c++) {
         const d = Math.abs(r - focusRow) + Math.abs(c - col);

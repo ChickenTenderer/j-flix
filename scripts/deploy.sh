@@ -5,19 +5,21 @@
 #   ./scripts/deploy.sh --build-only  just produce build/app (no TV needed)
 #   ./scripts/deploy.sh --no-run      install but don't launch
 #   ./scripts/deploy.sh --bundle      one classic script instead of ES modules (needed on Tizen 6.0)
+#   ./scripts/deploy.sh --store       Samsung TV Store build: no partner-only services; sign it after (implies --build-only)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$ROOT/.env" ] || { echo "No .env yet. Run ./scripts/setup.sh first." >&2; exit 1; }
 set -a; source "$ROOT/.env"; set +a
 
-DEV=0; RUN=1; INSTALL=1; BUNDLE=0
+DEV=0; RUN=1; INSTALL=1; BUNDLE=0; STORE=0
 for arg in "$@"; do
   case "$arg" in
     --dev) DEV=1 ;;
     --no-run) RUN=0 ;;
     --build-only) INSTALL=0 ;;
     --bundle) BUNDLE=1 ;;
+    --store) STORE=1; INSTALL=0 ;;
   esac
 done
 
@@ -26,6 +28,13 @@ OUT="$ROOT/build/app"
 rm -rf "$OUT" && mkdir -p "$ROOT/build"
 cp -R "$ROOT/app" "$OUT"
 VERSION=$(sed -n 's/.*widget.* version="\([^"]*\)".*/\1/p' "$ROOT/app/config.xml")
+if [ "$STORE" = 1 ]; then
+  # The TV Store only accepts <tizen:service> from partner accounts. Without the
+  # home bar preview and recap player services the app still works: recaps open
+  # Samsung's YouTube app, and the preview tiles are skipped.
+  perl -0pi -e 's/\s*<!--[^>]*(?:Smart Hub Preview|Season recaps)[^>]*-->//g; s/\s*<tizen:service\b.*?<\/tizen:service>//gs; s/\s*<tizen:metadata key="http:\/\/samsung\.com\/tv\/metadata\/use\.preview"[^>]*\/>//g' "$OUT/config.xml"
+  rm -rf "$OUT/service"
+fi
 if [ "$DEV" = 1 ]; then
   PLEX_URL=""; [ "${DEV_SKIP_LOGIN:-0}" = 1 ] && PLEX_URL="${PLEX_SERVER_URL:-}"
   cat > "$OUT/js/config.js" <<EOF
@@ -76,6 +85,7 @@ else
   sed -i.bak "s|</head>|$PRELOADS</head>|" "$OUT/index.html" && rm "$OUT/index.html.bak"
 fi
 echo "built $([ "$DEV" = 1 ] && echo dev || echo release) $VERSION → build/app"
+[ "$STORE" = 1 ] && echo "store build: services removed. Sign it with: tizen package -t wgt -s <profile> -o build -- build/app"
 [ "$INSTALL" = 1 ] || exit 0
 
 # --- package, sign, install, launch -------------------------------------------

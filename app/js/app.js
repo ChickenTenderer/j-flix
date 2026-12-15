@@ -14,7 +14,9 @@ import { PlayerScreen } from './screens/player.js';
 import { LoginScreen } from './screens/login.js';
 import { initHud } from './ui/hud.js';
 import { TopNav } from './ui/topnav.js';
-import { h, toggleClass } from './util/dom.js';
+import { h, setText, toggleClass } from './util/dom.js';
+import { clockMode } from './util/format.js';
+import { getBackgroundMusic, onBackgroundMusic, reopenMusicPlayer, stopBackgroundMusic } from './screens/musicplayer.js';
 import { log, warn } from './util/log.js';
 import * as nav from './nav.js';
 import * as store from './util/store.js';
@@ -210,33 +212,84 @@ export function boot() {
   let globalSide = null;
   let globalSideActive = false;
   let globalSideFocused = false;
+  function setGlobalSideFocus(on) {
+    globalSideFocused = on;
+    toggleClass(appEl, 'sidenav-focus', on);
+    if (globalSide) globalSide.focus(on);
+  }
   function syncGlobalSide(screen) {
-    globalSideFocused = false;
+    setGlobalSideFocus(false);
     const show = pref('menuBar') === 'left' && !!screen && !NO_SIDENAV[screen.name] && !screen.el.querySelector('.sidenav-rail');
     globalSideActive = show;
     toggleClass(globalSideHost, 'hidden', !show);
-    if (!show) { if (globalSide) globalSide.focus(false); return; }
+    if (!show) return;
     if (!globalSide) { globalSide = TopNav(globalSideHost, { current: '' }); globalSide.load(); }
     globalSide.focus(false);
     globalSide.show();
   }
+  // Global mini music widget: top-right, just left of the clock, while music
+  // plays in the background. Selectable and clickable to return to the player.
+  const NO_MINIMUSIC = { player: 1, musicplayer: 1, login: 1, whoswatching: 1, splash: 1 };
+  const miniMusicEl = h('div', 'mini-music hidden', appEl);
+  const miniArt = h('img', 'mini-music-art', miniMusicEl);
+  miniArt.alt = '';
+  const miniText = h('div', 'mini-music-text', miniMusicEl);
+  const miniTitle = h('div', 'mini-music-title', miniText);
+  const miniArtist = h('div', 'mini-music-artist', miniText);
+  const miniEq = h('div', 'mini-music-eq', miniMusicEl);
+  h('i', '', miniEq); h('i', '', miniEq); h('i', '', miniEq);
+  let miniMusicActive = false;
+  let miniMusicFocused = false;
+  function setMiniMusicFocus(on) {
+    miniMusicFocused = on;
+    toggleClass(miniMusicEl, 'focus', on);
+    toggleClass(appEl, 'minimusic-focus', on);
+  }
+  function syncMiniMusic(screen) {
+    const cur = screen !== undefined ? screen : router.top();
+    const bg = getBackgroundMusic();
+    const show = !!bg && !!cur && !NO_MINIMUSIC[cur.name];
+    miniMusicActive = show;
+    toggleClass(miniMusicEl, 'hidden', !show);
+    if (!show) { setMiniMusicFocus(false); return; }
+    toggleClass(miniMusicEl, 'no-clock', clockMode() === 'off');
+    toggleClass(miniMusicEl, 'paused', !bg.playing);
+    if (bg.thumb) miniArt.src = bg.thumb;
+    setText(miniTitle, bg.title || 'Now Playing');
+    setText(miniArtist, bg.artist || '');
+  }
+  miniMusicEl.addEventListener('click', () => {
+    if (!miniMusicActive) return;
+    setMiniMusicFocus(false);
+    reopenMusicPlayer();
+  });
+  onBackgroundMusic(() => syncMiniMusic());
+
   function onGlobalKey(action) {
+    if (miniMusicActive && (action === 'up' || action === 'right')) {
+      setMiniMusicFocus(true);
+      return true;
+    }
     if (!globalSideActive || !globalSide) return false;
     if (action === 'left') {
-      globalSideFocused = true;
-      globalSide.focus(true);
+      setGlobalSideFocus(true);
       return true;
     }
     return false;
   }
   router.init(appEl, onGlobalKey);
-  router.onReveal(syncGlobalSide);
+  router.onReveal(screen => { syncGlobalSide(screen); syncMiniMusic(screen); });
   router.setKeyGuard(action => {
     if (wake(action)) return true;
-    if (globalSideActive && globalSideFocused && globalSide) {
+    if (miniMusicActive && miniMusicFocused && !router.hasModal()) {
+      if (action === 'enter') { setMiniMusicFocus(false); reopenMusicPlayer(); return true; }
+      if (action === 'stop') { setMiniMusicFocus(false); stopBackgroundMusic(); return true; }
+      if (action === 'down' || action === 'left' || action === 'back') { setMiniMusicFocus(false); return true; }
+      return true;
+    }
+    if (globalSideActive && globalSideFocused && globalSide && !router.hasModal()) {
       if (globalSide.onKey(action)) return true;
-      globalSideFocused = false;
-      globalSide.focus(false);
+      setGlobalSideFocus(false);
       return action === 'right';
     }
     return false;
@@ -244,7 +297,7 @@ export function boot() {
   initScreensaver();
   initHud(() => (router.top() && router.top().name) || '');
   window.addEventListener('jflix:restart', start);
-  // A home-bar tile chosen while the app is already running.
+  // A home-bar tile chosen while the app was running in the background.
   window.addEventListener('appcontrol', () => {
     if (!session.token || !session.server) return;
     goHome();
@@ -252,22 +305,75 @@ export function boot() {
   });
   // Dev builds only; release builds don't ship js/dev/.
   if (DEV && DEV_HOST) import('./dev/remote.js').then(m => m.startDevRemote());
-  start();
-  const splash = document.getElementById('splash');
-  if (splash) {
-    const dismiss = () => {
-      splash.classList.add('gone');
-      setTimeout(() => splash.parentNode && splash.parentNode.removeChild(splash), 400);
+  const SPLASH_VOL = { quiet: 0.25, normal: 0.56, loud: 1 };
+  let splashPlaying = false;
+  function playSplash(splash, onReadyToBoot) {
+    let booted = false;
+    const bootApp = () => {
+      if (booted || !onReadyToBoot) return;
+      booted = true;
+      onReadyToBoot();
     };
-    // Start the animation after fitWindow() and goHome() have laid out, so
-    // the logo doesn't snap into place or lose its first frames to boot work.
-    if (pref('startupAnimation')) {
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        splash.classList.add('play');
-        setTimeout(dismiss, 2000);
-      }));
-    } else {
-      setTimeout(dismiss, 500);
+    if (!splash || splashPlaying) { bootApp(); return; }
+    splashPlaying = true;
+    const vid = splash.querySelector('.splash-video');
+    let dismissed = false;
+    let fallbackTimer = 0;
+    let bootTimer = 0;
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
+      splashPlaying = false;
+      clearTimeout(fallbackTimer);
+      clearTimeout(bootTimer);
+      bootApp();
+      splash.classList.add('gone');
+      setTimeout(() => {
+        if (vid) { vid.pause(); vid.removeAttribute('src'); vid.load(); }
+        if (splash.parentNode) splash.parentNode.removeChild(splash);
+      }, 400);
+    };
+    if (!vid) {
+      bootApp();
+      setTimeout(dismiss, 900);
+      return;
     }
+    const vol = pref('uiSoundsMode') === 'none' ? 0 : (SPLASH_VOL[pref('uiSounds')] || SPLASH_VOL.normal);
+    vid.muted = !vol;
+    if (vol) vid.volume = vol;
+    vid.playsInline = true;
+    const tryPlay = () => {
+      if (dismissed || !vid.paused) return;
+      const p = vid.play();
+      if (p && p.catch) p.catch(e => {
+        // Desktop browsers may block unmuted autoplay; retry muted.
+        if (!vid.muted) {
+          vid.muted = true;
+          const p2 = vid.play();
+          if (p2 && p2.catch) p2.catch(err => warn('splash play failed', err && err.message));
+        } else {
+          warn('splash play failed', e && e.message);
+        }
+      });
+    };
+    // Start Home's boot (its Plex fetches and row building) once the video is
+    // actually playing: the intro is a hardware-decoded video, so this doesn't
+    // stall the first frame, and the data arrives during the rest of the splash.
+    vid.addEventListener('playing', () => {
+      clearTimeout(bootTimer);
+      bootTimer = setTimeout(bootApp, 50);
+    }, { once: true });
+    vid.addEventListener('loadeddata', tryPlay, { once: true });
+    vid.addEventListener('canplay', tryPlay, { once: true });
+    vid.addEventListener('ended', dismiss, { once: true });
+    vid.addEventListener('error', () => {
+      warn('splash video error', vid.error && vid.error.code);
+      dismiss();
+    }, { once: true });
+    bootTimer = setTimeout(bootApp, 2200);
+    fallbackTimer = setTimeout(dismiss, 4500);
+    if (vid.readyState === 0) vid.load();
+    tryPlay();
   }
+  playSplash(document.getElementById('splash'), start);
 }

@@ -4,7 +4,7 @@ import * as store from './store.js';
 const DEFAULTS = {
   updateCheck: true,
   serverDot: true,       // a shared server's colour dot on its titles' posters (ui/tile.js)     // Settings → About: look on GitHub for a newer J-FLIX (ui/update.js)
-  sharedLibsInBar: 'dropdown', // other servers' libraries in the top bar: 'dropdown' (in Movies/TV menus and More) or 'more' (in More only)
+  sharedLibsInBar: 'more', // other servers' libraries in the top bar: 'dropdown' (in Movies/TV menus and More) or 'more' (in More only)
   sharedOnHome: true,    // show other servers' media (Continue Watching, New from friends) on Home
   skipBack: 10,          // seconds, the control left of play/pause
   skipForward: 30,       // seconds, the control right of it
@@ -23,16 +23,19 @@ const DEFAULTS = {
   screensaverLayout: 'single', // posters and photos: 'single' (featured) or 'collage' (multi-image wall)
   screensaverPhotoLibrary: '', // photos: '' (all photo libraries) or a photo section key
   textSize: 'medium',    // overview text on Home and the detail pages: 'small', 'medium' or 'large'
-  uiSounds: 'normal',    // synthesized UI navigation clicks: 'off', 'quiet', 'normal' or 'loud' (ui/sfx.js)
+  uiSounds: 'normal',    // UI sound volume: 'quiet', 'normal' or 'loud' (ui/sfx.js)
+  uiSoundsMode: 'all',   // which UI sounds play: 'none', 'all' or 'confirm' (Enter / Back)
   themeMusic: true,      // a show's theme tune on its pages
+  themeMusicVolume: 35,  // theme tune volume on show pages (5–100%)
+  singleSeasonPoster: true, // TV shows with one season: show season poster (false = episodes directly)
   startupAnimation: true, // J-FLIX logo animation while the app starts
   homeLogo: true,        // J-FLIX logo at the left of the home top bar
   menuBar: 'top',        // where the main menu lives: 'top' (horizontal bar) or 'left' (floating left rail + drawer)
-  stillWatching: 2,      // hours of autoplay with no key press before asking "Still watching?"; 0 = never
-  stillWatchingEpisodes: 0, // or after this many episodes autoplayed in a row with no key press; 0 = no limit
+  stillWatching: 3,      // hours of autoplay with no key press before asking "Still watching?"; 0 = never
+  stillWatchingEpisodes: 3, // or after this many episodes autoplayed in a row with no key press; 0 = no limit
   libsInBar: 'fit',      // libraries in Home's top bar: 'fit' (as many as fit, rest in More), 'list' (all in Libraries) or 'scroll' (all in the bar)
   shelvesInBar: 'fit',   // pinned collections and playlists in Home's top bar: 'fit' (as many as fit, the rest in the Pinned list) or 'list' (all in the list)
-  homeRefresh: 2,        // minutes between automatic refreshes of Home while it's showing; 0 = off
+  homeRefresh: 5,        // minutes between automatic refreshes of Home while it's showing; 0 = off
   hideWatched: 'off',    // watched titles left out: 'off', 'home' (Home's rows but Continue Watching) or 'all' (also libraries, Recommended, collections, a show's episodes)
   libraryOrder: [],      // Settings → Account → Libraries: section keys in order
   libraryHidden: null,   // null: movies & shows only; array: section keys hidden from J-FLIX
@@ -45,9 +48,10 @@ const DEFAULTS = {
   homeTrailers: 'off',   // Home and Recommended: 'on', 'muted' or 'off' (ui/trailer.js)
   homeTileSize: 'medium', // Home's poster and wide rows: 'small', 'medium' or 'large' (ui/tile.js homeTileSize)
   heroCarousel: true,    // Home: the hero rotates through featured items until you move into the rows
-  carouselSource: 'mixed', // what it shows: ui/carousel.js CAROUSEL_SOURCES
-  carouselMinScore: 7,   // ...only titles the audience rated this high (out of 10; 0 any)
-  carouselReleased: '-180d', // ...only titles released within: '', '-90d', '-180d', '-1y' or '-2y' (ui/carousel.js RELEASED)
+  carouselSource: ['movies', 'shows', 'theme'], // what it shows: ui/carousel.js CAROUSEL_SOURCES
+  carouselMinScore: 6,   // ...only titles the audience rated this high (out of 10; 0 any)
+  carouselReleased: '', // ...only titles released within: '', '-90d', '-180d', '-1y' or '-2y' (ui/carousel.js RELEASED)
+  carouselAction: 'page', // OK on a featured carousel slide: 'page' opens its title page, 'play' plays it
   episodeAction: 'page', // OK on an episode tile (outside Continue Watching): 'page' opens it, 'play' plays
   startupSection: 'home', // 'home' or a library section key to open at launch
   libraryView: 'grid',   // libraries: 'grid' or 'list' (each library can override with its toolbar button)
@@ -56,7 +60,8 @@ const DEFAULTS = {
   episodeArt: 'series',  // episodes in poster rows: 'series' poster, 'season' poster or 'thumb' (wide rows with the episode's own picture)
   showEpisodeNumber: true, // "S1 · E2" chip on episode tiles
   preferredLanguage: 'eng', // your Plex account's subtitle language (plex/tracklangs.js), for subtitles while rewinding and recap captions
-  cinemaTrailers: 0,    // trailers before a movie played from the start (Plex's Cinema Trailers, with the server's pre-roll video): 0–5
+  cinemaTrailers: 0,    // trailers before a movie played from the start (Plex's Cinema Trailers): 0–5
+  cinemaPreroll: true, // play the server's pre-roll video before a movie played from the start
   rewindSubs: true,     // player: with subtitles off, a rewind shows them until it's back where it was
   allowDelete: false,   // the admin's item menu: Delete…, files and all (nav.js)
   smartRows: true,      // Home: J-FLIX's own rows (plex/smartrows.js)
@@ -81,9 +86,14 @@ const DEFAULTS = {
   focusAnimation: true,  // off: focus and rows jump instead of sliding or fading
   scrollTitles: true,    // a cut-off title (focused tile, menu title) scrolls round in a loop (ui/focusfx.js); off: it ends in "…"
   focusGlow: true,       // the soft glow around the focus border
+  scrollSpeed: 'smooth', // vertical row scroll on Home & Recommended: 'fast' (280ms) or 'smooth' (450ms)
+  transparencyEffects: !/Tizen [1-6]\./.test(navigator.userAgent), // soft edge fades on rows, the top bar and scrollable lists (off on Tizen 6: Velox's TV build has none)
   ratingLogos: 'colour', // rating source logos: 'colour' or 'mono' (one colour)
   ratingOrder: ['rt', 'imdb', 'tmdb', 'oscars'],
   ratingHidden: [],
+  homeRatingLogos: 'colour', // rating source logos on Home: 'colour' or 'mono' (separate from title pages)
+  homeRatingOrder: ['rt', 'imdb', 'tmdb', 'oscars'],
+  homeRatingHidden: [],
   showOscars: true,
   reviews: 'critics',    // title pages' Ratings & Reviews row: 'both' (Plex users and Rotten Tomatoes critics), 'users', 'critics' or 'off'
   showAdvisory: true,    // Common Sense Media's age and one line on detail pages (from plex.tv)      // a film's Oscars next to its ratings (from plex.tv)
@@ -95,10 +105,11 @@ const DEFAULTS = {
   musicWaveform: true,   // music player progress bar: loudness waveform coloured from album art (off: straight bar)
   musicArtAccent: 'all', // music player album art colour: 'all', 'text', 'waveform' or 'off' (use J-FLIX accent)
   musicTrackInfo: true,  // music player: show file type, bitrate (kbps) and year
+  musicAutoLyrics: false, // music player: open the lyrics pane automatically when a song has lyrics
   pickUserAtStart: false, // Plex Home: "Who's watching?" when the app starts (off: the last user)
   buttonLabels: 'always', // title pages' buttons: 'always' icon and words, 'focused' (icons, words on the focused one) or 'never' (icons only)
   castShape: 'round',    // cast & crew photos: 'round' or 'rounded' (rounded square)
-  requests: true,       // Settings → Library → Requests: Seerr requests at all (the address is kept when off)
+  requests: false,       // Settings → Library → Requests: Seerr requests at all (the address is kept when off)
   seerrUrl: '',         // Seerr (Overseerr / Jellyseerr), e.g. http://seerr.home:5055; empty: no requests
   seerrApiKey: '',      // Seerr's API key: the TV can't keep Seerr's sign-in cookie, so calls carry the key and the person's Seerr id
   seerrHomeRow: true,   // Home: a Requests row of what's asked for and not here yet
@@ -106,12 +117,12 @@ const DEFAULTS = {
   showExplore: true,     // Explore (Plex Discover suggestions) in the Home top bar
   audioChannels: 'original', // most audio channels sent to the TV: 'original', '6' (5.1) or '2' (stereo); more is converted
   osdSummary: 'off',     // the player's controls: the summary under the title: 'off', 'paused' (only while paused) or 'always'
-  osdArt: 'off',         // ...and beside it the poster ('poster'), or the title's logo in place of its name ('logo')
-  streamTags: false,     // the player's controls tag what plays (4K · HEVC · Dolby Vision, EAC3 5.1), and what Plex converts
+  osdArt: 'logo',         // ...and beside it the poster ('poster'), or the title's logo in place of its name ('logo')
+  streamTags: true,     // the player's controls tag what plays (4K · HEVC · Dolby Vision, EAC3 5.1), and what Plex converts
   castOnPause: true,     // ...and while paused, who's starring (▲ focuses a face, OK opens their page)
   displayMode: 'fit',    // video: 'fit' (whole picture, black bars) or 'stretch' (fills the screen)
   fileSubStyle: true,    // subtitles: use the style built into an MKV file (placement, colours) or J-FLIX's style
-  recapButton: true,    // YouTube recaps (plex/recap.js): Recap… in a show's menu, Recap of the season before in a season's
+  recapButton: false,    // YouTube recaps (plex/recap.js): Recap… in a show's menu, Recap of the season before in a season's
   youtubeKey: '',       // YouTube Data API key for finding recaps; empty: asked for on first use
   recapSubs: true,      // recaps: YouTube's captions on (written ones first, else automatic)
   recapSubLanguage: '', // ...in this language (ISO 639-2); '': J-FLIX's preferred language. English if the video hasn't it
@@ -189,7 +200,7 @@ export function setPref(key, value) {
   store.set('pref:' + key, value);
   if (value === undefined) delete cache[key]; else cache[key] = value; // undefined: back to the default
   version++;
-  if (key === 'badgeStyle' || key === 'tileCorners' || key === 'castShape' || key === 'focusStyle' || key === 'focusAnimation' || key === 'focusGlow' || key === 'ratingLogos' || key === 'buttonLabels') applyBadgeStyle();
+  if (key === 'badgeStyle' || key === 'tileCorners' || key === 'castShape' || key === 'focusStyle' || key === 'focusAnimation' || key === 'focusGlow' || key === 'scrollSpeed' || key === 'transparencyEffects' || key === 'ratingLogos' || key === 'buttonLabels') applyBadgeStyle();
   if (key === 'textSize') applyTextSize();
 }
 
@@ -202,12 +213,20 @@ export function applyBadgeStyle() {
   const focus = pref('focusStyle');
   root.classList.toggle('no-anim', !pref('focusAnimation'));
   root.classList.toggle('no-glow', !pref('focusGlow'));
+  root.classList.toggle('scroll-smooth', pref('scrollSpeed') === 'smooth');
+  root.classList.toggle('no-transparency', !pref('transparencyEffects'));
   root.classList.toggle('mono-ratings', pref('ratingLogos') === 'mono');
   root.classList.toggle('btn-icons', pref('buttonLabels') === 'focused');
   root.classList.toggle('btn-icons-only', pref('buttonLabels') === 'never');
   // Pop is Magnify's growing poster without the spread or the dimming (app.css).
-  root.classList.toggle('focus-magnify', focus === 'magnify' || focus === 'pop');
-  root.classList.toggle('focus-pop', focus === 'pop');
+  root.classList.toggle('focus-magnify', focus === 'magnify' || focus === 'pop' || focus === 'popThick');
+  root.classList.toggle('focus-pop', focus === 'pop' || focus === 'popThick');
+  root.classList.toggle('focus-pop-thick', focus === 'popThick');
+  root.classList.toggle('focus-glow', focus === 'glow');
+  root.classList.toggle('focus-lift', focus === 'lift');
+  root.classList.toggle('focus-underline', focus === 'underline');
+  root.classList.toggle('focus-corners', focus === 'corners');
+  root.classList.toggle('focus-double', focus === 'double');
   root.classList.toggle('dim-others', focus === 'spotlight' || focus === 'magnify');
 }
 

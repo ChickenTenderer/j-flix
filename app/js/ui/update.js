@@ -13,6 +13,21 @@ const LATEST = 'https://api.github.com/repos/ChickenTenderer/J-FLIX/releases/lat
 const TV_STORE = 'A2STVStore.Store';
 const EVERY = 12 * 3600 * 1000; // between automatic looks
 
+const RELEASE_NOTES = [
+  { version: '1.1.7', date: '2026-12-16', notes: 'New video splash with earlier Home loading, smoother row scrolling, multi-source carousel with Theme of the day header, faster playback with local TV rewatch tracking, background music playback with mini player widget, Tizen 6 painted backdrop edges, and new focus styles.' },
+  { version: '1.1.6', date: '2026-12-14', notes: '- Global left navigation rail\n- Faster Explore, Watchlist and Insights loading\n- Richer Music pages with similar artists and popular tracks\n- Trailer and library polish' },
+  { version: '1.1.5', date: '2026-12-13', notes: '- Account-based audio and subtitle track selection\n- Smoother detail page reveal with multi-server resume memory\n- Seek-bar chapter marks\n- UI polish' },
+  { version: '1.1.4', date: '2026-12-12', notes: '- Home poster size option\n- Music player track info\n- Instant artwork and metadata refresh\n- Faster Watchlist preloading\n- Reliable Plex account language and auth handling' },
+  { version: '1.1.3', date: '2026-12-11', notes: '- Upgraded server picker with live status and shared-server avatars\n- Streamlined season and library browsing\n- Settings, Insights and top bar polish' },
+  { version: '1.1.2', date: '2026-12-11', notes: '- Parental controls\n- Music player waveform and album-art accents\n- Direct MKV text subtitles\n- UI and settings polish' },
+  { version: '1.1.1', date: '2026-12-10', notes: '- New J-FLIX startup animation and screensaver logo assets\n- Expanded Insights and Diary\n- Home and Settings refinements' },
+  { version: '1.1.0', date: '2026-12-10', notes: '- Full Music support and music player\n- Unified top navigation bar\n- New J-FLIX logo and icon\n- Library, Insights and player improvements' },
+  { version: '1.0.3', date: '2026-12-10', notes: '- Live settings previews\n- Expanded Home Shuffle\n- Per-row and rating controls\n- Screensaver and detail polish' },
+  { version: '1.0.2', date: '2026-12-10', notes: '- Performance enhancement for scrolling.' },
+  { version: '1.0.1', date: '2026-12-10', notes: '- Bug fixes and stability improvements' },
+  { version: '1.0.0', date: '2026-12-10', notes: '- Initial release of J-FLIX.' },
+];
+
 // 'v1.6.1' newer than '1.6.0'?
 export function isNewer(a, b) {
   const p = v => String(v || '').replace(/^v/i, '').split(/[.-]/).map(n => parseInt(n, 10) || 0);
@@ -78,6 +93,36 @@ function openTvStore() {
       const ctl = new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/default', null, null, null, data);
       tizen.application.launchAppControl(ctl, TV_STORE, resolve, reject, null);
     } catch (e) { reject(e); }
+  });
+}
+
+// Plain-text release notes for every version, scrollable with Up/Down.
+export function showReleaseNotes() {
+  const el = h('div', 'menu-overlay', document.body);
+  const box = h('div', 'update-box', el);
+  h('div', 'menu-title', box).textContent = 'Release notes';
+  h('div', 'menu-sub', box).textContent = 'You have ' + VERSION + '. Use Up and Down to scroll.';
+  const clip = h('div', 'update-clip', box);
+  const notes = h('div', 'update-notes', clip);
+  RELEASE_NOTES.forEach(r => {
+    h('div', 'update-h', notes).textContent = 'v' + r.version;
+    noteBlocks(r.notes, notes);
+  });
+  const bar = h('div', 'update-buttons', box);
+  const ok = h('div', 'menu-row update-button focus', bar);
+  ok.textContent = 'Close';
+  let y = 0;
+  const render = () => { setTransform(notes, 'translateY(' + (-y) + 'px)'); };
+  render();
+  const close = () => { router.setModal(null); if (el.parentNode) el.parentNode.removeChild(el); };
+  router.setModal({
+    onKey(action) {
+      const room = Math.max(0, notes.offsetHeight - clip.clientHeight);
+      if (action === 'up') y = Math.max(0, y - 160);
+      else if (action === 'down') y = Math.min(room, y + 160);
+      else if (action === 'back' || action === 'menu' || action === 'enter') { close(); return; }
+      render();
+    },
   });
 }
 

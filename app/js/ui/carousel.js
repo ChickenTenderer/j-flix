@@ -11,11 +11,11 @@ import * as store from '../util/store.js';
 
 export const CAROUSEL_SOURCES = {
   mixed: 'Mixed', continue: 'Continue Watching', recent: 'Recently added',
-  movies: 'Random movies', shows: 'Random shows', episodes: 'Random episodes', both: 'Random movies & shows',
+  movies: 'Random movies', shows: 'Random shows', episodes: 'Random episodes',
   toprated: 'Top rated', theme: 'Theme of the day', surprise: 'Surprise me',
 };
 const SIZE = 6;
-const SURPRISES = ['continue', 'recent', 'movies', 'shows', 'episodes', 'both', 'toprated', 'theme'];
+const SURPRISES = ['continue', 'recent', 'movies', 'shows', 'episodes', 'toprated', 'theme'];
 let surprise = SURPRISES[Math.floor(Math.random() * SURPRISES.length)]; // once per app start
 const picked = new Map(); // source + server → Promise<{ items, label }>
 onUserChange(() => picked.clear());
@@ -52,8 +52,10 @@ function serverQuery() {
 }
 const filterSig = () => (+pref('carouselMinScore') || 0) + '|' + (pref('carouselReleased') || '');
 
+const isMedia = m => !!m && (m.type === 'movie' || m.type === 'show' || m.type === 'episode' || m.type === 'season');
+
 function passes(m, gone) {
-  if (!m || (m.type !== 'movie' && m.type !== 'show' && m.type !== 'episode' && m.type !== 'season')) return false;
+  if (!isMedia(m)) return false;
   if (gone.has(hiddenKey(m))) return false;
   const min = +pref('carouselMinScore') || 0;
   if (min && m.type !== 'episode' && m.audienceRating != null && m.audienceRating < min) return false;
@@ -86,7 +88,7 @@ function fromHubs(source, hubs) {
   const gone = hidden();
   const add = (m, mine) => {
     if (m.seerr || m.remote || m.missing) return; // not on the server (the Requests row): nothing to play
-    if (m.type !== 'movie' && m.type !== 'show' && m.type !== 'episode' && m.type !== 'season') return;
+    if (!isMedia(m)) return;
     if (!mine && !passes(m, gone)) return;
     const k = keyOf(m);
     if (out.length < SIZE && !seen.has(k)) { seen.add(k); out.push(m); }
@@ -109,10 +111,11 @@ const TYPES = { movie: 1, show: 2, episode: 4 };
 
 async function random(server, sections, kind, { sort = 'random', size = SIZE, query = null } = {}) {
   const want = kind === 'movie' ? 'movie' : 'show';
-  const q = Object.assign({}, kind === 'episode' ? { 'originallyAvailableAt>>': serverQuery()['originallyAvailableAt>>'] } : serverQuery(), query || {});
+  const sq = serverQuery();
+  const q = Object.assign({}, kind === 'episode' ? { includeCollections: 0, 'originallyAvailableAt>>': sq['originallyAvailableAt>>'] } : sq, query || {});
   const lists = await Promise.all(sections.filter(s => s.type === want).map(s =>
-    server.items(s.key, 0, size, { sort, type: TYPES[kind], unwatched: true, query: q, summary: true })
-      .then(r => r.items, () => [])));
+    server.items(s.key, 0, size + 4, { sort, type: TYPES[kind], unwatched: true, query: q, summary: true })
+      .then(r => r.items.filter(isMedia), () => [])));
   return [].concat.apply([], lists);
 }
 
@@ -135,8 +138,8 @@ async function genreTheme(server, sections) {
   for (let t = 0; t < Math.min(6, names.length); t++) {
     const name = names[(day * 7 + t) % names.length];
     const lists = await Promise.all(byName.get(name).map(g =>
-      server.items(g.section.key, 0, SIZE, { sort: 'random', type: g.section.type === 'show' ? 2 : 1, unwatched: true, query: Object.assign(serverQuery(), { genre: g.key }), summary: true })
-        .then(r => r.items, () => [])));
+      server.items(g.section.key, 0, SIZE + 4, { sort: 'random', type: g.section.type === 'show' ? 2 : 1, unwatched: true, query: Object.assign(serverQuery(), { genre: g.key }), summary: true })
+        .then(r => r.items.filter(isMedia), () => [])));
     const items = shuffle([].concat.apply([], lists)).slice(0, SIZE);
     if (items.length >= 3) return { items, label: name + ' night' };
   }
@@ -178,8 +181,10 @@ export function carouselSources(val) {
   const raw = Array.isArray(val) ? val : [val];
   const out = [];
   raw.forEach(s => {
-    const id = s === 'surprise' ? surprise : s;
-    if (CAROUSEL_SOURCES[id] && out.indexOf(id) === -1) out.push(id);
+    const ids = s === 'both' ? ['movies', 'shows'] : [s === 'surprise' ? surprise : s];
+    ids.forEach(id => {
+      if (CAROUSEL_SOURCES[id] && out.indexOf(id) === -1) out.push(id);
+    });
   });
   return out.length ? out : ['mixed'];
 }
@@ -215,7 +220,7 @@ export function pickCarousel(prefVal, { hubs, sections, server }, later) {
     return { items: items.length ? items : fromHubs('recent', hubs), label: '' };
   }
   const gone = hidden();
-  const kept = list => list.filter(m => !gone.has(hiddenKey(m)));
+  const kept = list => list.filter(m => isMedia(m) && !gone.has(hiddenKey(m)));
   const getAsync = s => {
     const key = s + '|' + server.id + '|' + filterSig();
     let p = picked.get(key);
@@ -234,9 +239,12 @@ export function pickCarousel(prefVal, { hubs, sections, server }, later) {
     return p;
   };
   const combine = results => {
-    const items = mergeCarouselLists(results.map(r => kept(r.items)));
-    const label = results.map(r => r.label).filter(Boolean)[0] || '';
-    return items.length ? { items, label } : { items: fromHubs('mixed', hubs), label: '' };
+    const tagged = results.map(r => {
+      const list = kept(r.items);
+      return r.label ? list.map(m => Object.assign({}, m, { _carouselLabel: r.label })) : list;
+    });
+    const items = mergeCarouselLists(tagged);
+    return items.length ? { items, label: '' } : { items: fromHubs('mixed', hubs), label: '' };
   };
   const ready = [];
   let pending = false;

@@ -466,6 +466,8 @@ export function TopNav(parent, { current = 'home' } = {}) {
     }
     else if (n.id === 'moreLibs') {
       const libIcon = type => type === 'show' ? icons.tv : type === 'artist' ? icons.music : type === 'photo' ? icons.picture : icons.film;
+      const fromSide = isSide() && !!n.sideEl;
+      const anchor = fromSide ? n.sideEl : n.el;
       const menuItems = n.libs.map(x => ({
         icon: libIcon(x.section.type),
         end: isShared(x.section) ? serverDot(serverOf(x.section)) : undefined,
@@ -479,11 +481,11 @@ export function TopNav(parent, { current = 'home' } = {}) {
           menuItems.push({
             end: serverDot(srv),
             label: title,
-            run: () => serverLibrariesMenu(srv, n.el, libIcon),
+            run: () => serverLibrariesMenu(srv, anchor, libIcon, fromSide),
           });
         });
       }
-      showMenu({ title: n.label, anchor: n.el, oneLine: true, items: menuItems });
+      showMenu({ title: n.label, anchor, beside: fromSide, oneLine: true, items: menuItems });
     }
     else if (n.id === 'playlists') from(() => openPlaylists());
     else if (n.id === 'shuffle') from(() => homeShuffle(sections.filter(s => s.type === 'movie' || s.type === 'show')));
@@ -496,13 +498,14 @@ export function TopNav(parent, { current = 'home' } = {}) {
   }
 
   // One connected secondary server's libraries, opened from the bottom of More.
-  async function serverLibrariesMenu(srv, anchor, libIcon) {
+  async function serverLibrariesMenu(srv, anchor, libIcon, beside = false) {
     let libs = shared.filter(s => serverOf(s) === srv);
     if (!libs.length) libs = await srv.sections().catch(() => []);
     if (!alive) return;
     showMenu({
       title: srv.name,
       anchor,
+      beside,
       oneLine: true,
       items: libs.length
         ? libs.map(s => ({ icon: libIcon(s.type), label: s.title, run: () => from(() => openLibrary(s)) }))
@@ -518,7 +521,8 @@ export function TopNav(parent, { current = 'home' } = {}) {
     const libs = own.concat(n.also);
     const all = type === 'show' ? 'All TV shows' : type === 'artist' ? 'All music' : 'All movies';
     const icon = type === 'show' ? icons.tv : type === 'artist' ? icons.music : icons.film;
-    showMenu({ title: n.label, anchor: n.el, oneLine: true, items: [
+    const fromSide = isSide() && !!n.sideEl;
+    showMenu({ title: n.label, anchor: fromSide ? n.sideEl : n.el, beside: fromSide, oneLine: true, items: [
       { icon, label: all, run: () => from(() => openMergedLibrary(all, libs)) },
       null,
     ].concat(libs.map(s => ({ end: isShared(s) ? serverDot(serverOf(s)) : undefined, label: sectionLabel(s), run: () => from(() => openLibrary(s)) }))) });

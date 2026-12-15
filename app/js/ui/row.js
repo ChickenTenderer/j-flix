@@ -1,5 +1,5 @@
 // Horizontal, virtualized row. The focused tile stays in the first place and
-// the track slides under it (Settings → Look → Row focus: or focus moves right
+// the track slides under it (Settings → Appearance → Row focus: or focus moves right
 // until the middle, the track slides under it there, and near the end the
 // track stops and the ring moves on to the last tile). Every move is compositor-only transforms; the ring never repaints.
 // more: { onSelect } adds a "View all" tile after the last item.
@@ -19,8 +19,9 @@ const MUSIC_TYPES = { artist: 1, album: 1, track: 1 };
 const isMusicRow = list => list && list.length && list.every(it => it && MUSIC_TYPES[it.type]);
 
 export class Row {
-  constructor({ title, kind = 'poster', size, items = [], caption = false, onFocus, onSelect, more = null }) {
+  constructor({ title, kind = 'poster', size, items = [], caption = false, onFocus, onSelect, more = null, held = false }) {
     this.kind = kind;
+    this.held = held; // drawn later (paint): its posters don't compete with the rows on screen
     this.size = size || (kind === 'poster' && isMusicRow(items) ? { w: 240, h: 240 } : KINDS[kind]); // square for music artists/albums/tracks
     this.step = this.size.w + GAP;
     this.items = items;
@@ -70,6 +71,13 @@ export class Row {
       h('div', 'more-label', inner).textContent = 'View all';
       this.moreFx = { el: this.moreTile };
     }
+    if (!this.held) this.render();
+  }
+
+  // A held row draws nothing until paint() is called.
+  paint() {
+    if (!this.held) return;
+    this.held = false;
     this.render();
   }
 
@@ -148,9 +156,10 @@ export class Row {
   }
 
   render() {
+    if (this.held) return;
     const n = this.count();
     const x = this.index * this.step;
-    // Settings → Look → Row focus: 'left' (as Plex's own apps) keeps the
+    // Settings → Appearance → Row focus: 'left' (as Plex's own apps) keeps the
     // focused tile in the first place, the row sliding under it, so moving
     // between rows lands in the same spot; 'middle' keeps it centred, except
     // near either end.

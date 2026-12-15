@@ -1,5 +1,6 @@
 // Detail page for a movie, show or episode (opening a season jumps straight to its episodes).
 import { addClock } from '../ui/clock.js';
+import { getRewatch, setRewatch } from '../util/rewatch.js';
 import { showLogo } from '../ui/logo.js';
 import { h, setText, setSummary, setTransform, toggleClass, fitTitle } from '../util/dom.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
@@ -300,10 +301,37 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     more.classList.remove('hidden');
   }
 
+  function isFullyWatchedShow() {
+    return item.type === 'show' && item.leafCount > 0 && item.viewedLeafCount >= item.leafCount;
+  }
+
+  let rewatchEp = null;
+  function loadRewatchEp() {
+    const rk = item.type === 'show' ? getRewatch(item) : null;
+    if (!rk) { rewatchEp = null; return; }
+    if (rewatchEp && String(rewatchEp.ratingKey) === rk) return;
+    const fromList = episodes && episodes.items.find(e => String(e.ratingKey) === rk);
+    if (fromList) { rewatchEp = fromList; return; }
+    const srv = serverOf(item);
+    if (!srv) return;
+    srv.metadata(rk).then(ep => {
+      if (alive && ep && getRewatch(item) === rk) { rewatchEp = ep; renderButtons(); }
+    }).catch(() => {});
+  }
+
   function target() {
     // What Play acts on: the item itself, or for a show the next episode.
     if (item.missing || item.remote) return null; // not in the library
     if (!isShowLike()) return item;
+    if (item.type === 'show') {
+      const rk = getRewatch(item);
+      if (rk) {
+        if (rewatchEp && String(rewatchEp.ratingKey) === rk) return rewatchEp;
+        const fromList = episodes && episodes.items.find(e => String(e.ratingKey) === rk);
+        if (fromList) { rewatchEp = fromList; return fromList; }
+        loadRewatchEp();
+      }
+    }
     if (item.onDeck) return item.onDeck;
     if (!episodes) return null;
     const eps = episodes.items.filter(e => !e.missing);
@@ -326,72 +354,120 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     requestLabel(it).then(l => { if (alive && item === it && l !== reqLabel) { reqLabel = l; renderButtons(); } });
   }
 
+  const btnByKey = new Map(); // key → { el, sig }
   function renderButtons() {
     if (reqFor !== item) { reqLabel = ''; if (wantsRequest()) setTimeout(refreshRequest, 0); reqFor = item; }
-    clearTimeout(btnAnimTimer);
-    buttonsEl.classList.remove('animating');
-    buttonsEl.innerHTML = '';
-    buttons = [];
+    const specs = [];
+    const add = (key, icon, label, run, extra) => specs.push({ key, icon, label, run, extra: extra || '' });
     const t = target();
-    const add = (icon, label, run) => {
-      const b = h('div', 'btn', buttonsEl);
-      b.innerHTML = icon;
-      h('span', '', b).textContent = label;
-      buttons.push({ el: b, run });
-    };
     if (t) {
       const prefix = isShowLike() ? episodeLabel(t) + '  ' : '';
       const startPlay = () => {
         if (!isShowLike() && allVersions().length > 1) pickVersion(0);
         else playItem(t, { offset: 0 });
       };
+      const rewatchKey = item.type === 'show' ? getRewatch(item) : null;
+      const fullyWatched = isFullyWatchedShow();
       if (t.viewOffset) {
         const left = t.duration ? duration(t.duration - t.viewOffset) : '';
-        add(t.duration ? icons.resume(t.viewOffset / t.duration) : icons.play,
-          prefix + 'Resume' + (left ? ' · ' + left + ' left' : ' ' + clock(t.viewOffset)), () => resumeTarget(t));
-        add(icons.restart, 'From the start', startPlay);
+        add('resume', t.duration ? icons.resume(t.viewOffset / t.duration) : icons.play,
+          'Resume ' + prefix + (left ? '· ' + left + ' left' : clock(t.viewOffset)), () => resumeTarget(t));
+      } else if (item.type === 'show' && fullyWatched && !rewatchKey) {
+        add('play', icons.restart, 'Begin Rewatch', () => {
+          setRewatch(item, t.ratingKey);
+          rewatchEp = t;
+          playItem(t, { offset: 0 });
+        });
+      } else if (item.type === 'show' && (rewatchKey || item.viewedLeafCount > 0)) {
+        add('play', icons.play, 'Resume ' + prefix.trim(), startPlay);
       } else {
-        add(icons.play, isShowLike() ? 'Play ' + prefix : 'Play', startPlay);
+        add('play', icons.play, isShowLike() ? 'Play ' + prefix.trim() : 'Play', startPlay);
       }
     }
     if (item.type === 'show') {
-      add(icons.play, 'Play all', () => playEpisodes(item));
-      add(icons.shuffle, 'Shuffle', () => playEpisodes(item, { random: true }));
+      add('shuffle', icons.shuffle, 'Shuffle', () => playEpisodes(item, { random: true }));
     }
-    if (!hidden() && summary.scrollHeight > summary.clientHeight + 2) add(icons.info, 'Synopsis', openMore);
-    if (item.type === 'episode' && seasonInfo && seasonInfo.summary) add(icons.info, 'Season synopsis', openSeasonSynopsis);
+    if (!hidden() && summary.scrollHeight > summary.clientHeight + 2) add('synopsis', icons.info, 'Synopsis', openMore);
+    if (item.type === 'episode' && seasonInfo && seasonInfo.summary) add('seasonSynopsis', icons.info, 'Season synopsis', openSeasonSynopsis);
     const trailer = item.type === 'movie' && item.Extras && (item.Extras.Metadata || []).find(x => x.subtype === 'trailer');
-    if (trailer) add(icons.film, 'Trailer', () => playItem(trailer, { offset: 0 }));
+    if (trailer) add('trailer', icons.film, 'Trailer', () => playItem(trailer, { offset: 0 }));
     const wlId = item.type !== 'episode' && discoverId(item);
     if (wlId && (!item.missing || item.remote)) {
-      add(watchlisted ? icons.bookmarkFilled : icons.bookmark, watchlisted ? 'On Watchlist' : 'Watchlist', () => {
+      add('watchlist', watchlisted ? icons.bookmarkFilled : icons.bookmark, watchlisted ? 'On Watchlist' : 'Watchlist', () => {
         const next = !watchlisted;
         setWatchlisted(wlId, next).then(() => { watchlisted = next; renderButtons(); }, e => error('watchlist failed', e));
       });
     }
     // Seerr: a missing episode (its season, or alone through Sonarr), or a
     // show with missing seasons or episodes.
-    if (wantsRequest()) add(icons.plusCircle, reqLabel || 'Request', () => openRequest(item, refreshRequest));
+    if (wantsRequest()) add('request', icons.plusCircle, reqLabel || 'Request', () => openRequest(item, refreshRequest));
     if (item.type === 'episode' && item.grandparentRatingKey) {
-      add(icons.tv, 'Go to show', () => router.push(DetailScreen({ ratingKey: item.grandparentRatingKey, type: 'show', title: item.grandparentTitle, $srv: item.$srv })));
+      add('show', icons.tv, 'Go to show', () => router.push(DetailScreen({ ratingKey: item.grandparentRatingKey, type: 'show', title: item.grandparentTitle, $srv: item.$srv })));
     }
     if (hasActivity()) {
       const ps = people();
-      const b = h('div', 'btn btn-activity' + (actAnimate ? ' btn-enter' : ''), buttonsEl);
-      const faces = h('div', 'act-faces', b);
-      ps.slice(0, 3).forEach(p => face(faces, p.name, p.avatar, 'act-face'));
-      h('span', '', b).textContent = names(ps);
-      buttons.push({ el: b, run: openActivity });
+      const actNames = names(ps);
+      const actSig = ps.slice(0, 3).map(p => (p.name || '') + '|' + (p.avatar || '')).join(',') + '\0' + actNames;
+      specs.push({
+        key: 'activity', sig: actSig, run: openActivity,
+        make() {
+          const b = h('div', 'btn btn-activity' + (actAnimate ? ' btn-enter' : ''));
+          const faces = h('div', 'act-faces', b);
+          ps.slice(0, 3).forEach(p => face(faces, p.name, p.avatar, 'act-face'));
+          h('span', '', b).textContent = actNames;
+          return b;
+        },
+      });
     }
     // ⋯: everything else (the same menu as holding OK), with audio and
     // subtitles first.
-    if (!item.missing) {
-      add(icons.dots, '', () => moreMenu());
-      buttons[buttons.length - 1].el.classList.add('btn-icon');
+    if (!item.missing) add('more', icons.dots, '', () => moreMenu(), 'btn-icon');
+
+    // Reconcile buttons in place by key so adding async buttons (e.g. Friends
+    // activity, Watchlist, Trailer) never destroys or flickers the focused button.
+    const keep = new Set(specs.map(s => s.key));
+    for (const [k, rec] of btnByKey.entries()) {
+      if (!keep.has(k)) {
+        if (rec.el.parentNode === buttonsEl) buttonsEl.removeChild(rec.el);
+        btnByKey.delete(k);
+      }
     }
+    buttons = [];
+    const needMeasure = [];
+    specs.forEach((s, i) => {
+      const sig = s.sig != null ? s.sig : (s.icon + '\0' + s.label + '\0' + s.extra);
+      let rec = btnByKey.get(s.key);
+      if (!rec) {
+        let b;
+        if (s.make) {
+          b = s.make();
+        } else {
+          b = h('div', 'btn' + (s.extra ? ' ' + s.extra : ''));
+          b.innerHTML = s.icon;
+          h('span', '', b).textContent = s.label;
+        }
+        rec = { el: b, sig };
+        btnByKey.set(s.key, rec);
+        needMeasure.push(b);
+      } else if (rec.sig !== sig) {
+        if (s.make) {
+          const next = s.make();
+          if (rec.el.classList.contains('focus')) next.classList.add('focus');
+          if (rec.el.parentNode === buttonsEl) buttonsEl.replaceChild(next, rec.el);
+          rec.el = next;
+        } else {
+          rec.el.innerHTML = s.icon;
+          h('span', '', rec.el).textContent = s.label;
+        }
+        rec.sig = sig;
+        needMeasure.push(rec.el);
+      }
+      if (buttonsEl.children[i] !== rec.el) buttonsEl.insertBefore(rec.el, buttonsEl.children[i] || null);
+      buttons.push({ el: rec.el, run: s.run });
+    });
     buttonIndex = Math.max(0, Math.min(buttonIndex, buttons.length - 1));
-    measureButtons();
     renderFocus();
+    if (needMeasure.length) measureButtons(needMeasure);
   }
 
   let btnAnimTimer = 0;
@@ -401,9 +477,9 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     btnAnimTimer = setTimeout(() => { buttonsEl.classList.remove('animating'); }, 180);
   }
 
-  function measureButtons() {
-    buttons.forEach(b => {
-      const sp = b.el.querySelector('span');
+  function measureButtons(list) {
+    (list || buttons.map(b => b.el)).forEach(el => {
+      const sp = el.querySelector('span');
       if (sp && sp.scrollWidth) sp.style.setProperty('--w', sp.scrollWidth + 'px');
     });
   }
@@ -514,11 +590,12 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   // Season posters, like the official app; OK opens the season's own page. A
-  // single season shows its episodes here instead.
+  // single season shows its poster by default, or its episodes directly when
+  // Settings → Title pages → Single-season shows is set to Show episodes.
   function renderSeasons() {
     seasonsEl.innerHTML = '';
     seasonRow = null;
-    if (seasons.length < 2) { seasonsEl.style.height = ''; renderFocus(); return; }
+    if (!seasons.length || (seasons.length < 2 && !pref('singleSeasonPoster'))) { seasonsEl.style.height = ''; renderFocus(); return; }
     const items = seasons.map(s => Object.assign({}, s, { sub: (s.leafCount || 0) + (s.leafCount === 1 ? ' episode' : ' episodes') }));
     seasonRow = new Row({
       title: 'Seasons', kind: 'poster', caption: true, items,

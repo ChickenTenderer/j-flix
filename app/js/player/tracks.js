@@ -173,9 +173,11 @@ export async function applyTrackChoice(item, part, acct) {
   const audioId = audio && audio !== curAudio ? audio.id : null;
   const subId = sub !== curSub ? (sub ? sub.id : 0) : null;
   if (audioId == null && subId == null) return false;
-  await serverOf(item).selectStreams(part.id, { audioStreamID: audioId, subtitleStreamID: subId });
   if (audioId != null) audios.forEach(s => { s.selected = s.id === audioId; });
   if (subId != null) subs.forEach(s => { s.selected = s.id === subId; });
+  // Saved on the server in the background (selectStreams never rejects): the
+  // stream URL names the tracks itself, so playback doesn't wait for the save.
+  serverOf(item).selectStreams(part.id, { audioStreamID: audioId, subtitleStreamID: subId });
   log('tracks: ' + (item.title || '') + ' by your choice or your account (audio ' + (audioId != null ? audioId : '-') + ', subtitles ' + (subId != null ? subId : '-') + ')');
   return true;
 }

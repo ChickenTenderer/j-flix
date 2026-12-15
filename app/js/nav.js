@@ -597,6 +597,10 @@ export function openExplore() {
   const tools = filterTools(filters, c => { c.refreshTools(); redraw(); });
   // Wireframe first (titles and spacing as soon as the hub list lands), then
   // each hub's posters and library badges fill in as they arrive.
+  const queueLibrary = (items, rowIdx) => {
+    if (rowIdx < 3) { markLibrary(items, alive, redrawSoon); return; }
+    setTimeout(() => { if (alive()) markLibrary(items, alive, redrawSoon); }, 400 + (rowIdx - 3) * 180);
+  };
   const absorbed = [];
   const absorb = pages => {
     if (!hubs.length) hubs = pages.map(hb => ({ title: hb.title, items: null }));
@@ -609,22 +613,31 @@ export function openExplore() {
         const items = hb.items.map(discoverTile).filter(Boolean);
         hubs[i] = { title: hb.title, items };
         syncWatchlist(items);
-        markLibrary(items, alive, redrawSoon);
+        queueLibrary(items, i);
       } else {
         const extra = hb.items.slice(prev).map(discoverTile).filter(Boolean);
         if (extra.length) {
           hubs[i] = { title: hb.title, items: hubs[i].items.concat(extra) };
           syncWatchlist(extra);
-          markLibrary(extra, alive, redrawSoon);
+          queueLibrary(extra, i);
         }
       }
     });
   };
   screen = RowsScreen('Explore', async emit => {
     emit([{ title: '\u00a0', items: wireframe() }, { title: '\u00a0', items: wireframe() }, { title: '\u00a0', items: wireframe() }]);
-    const pagesP = exploreHubs(20, partial => { absorb(partial); emit(groups()); }, alive);
-    const watchlistP = loadWatchlist().then(() => { if (hubs.length) emit(groups()); });
+    let emitTimer = 0;
+    let emittedOnce = false;
+    const emitCoalesced = () => {
+      if (!emittedOnce) { emittedOnce = true; emit(groups()); return; }
+      if (emitTimer) return;
+      emitTimer = setTimeout(() => { emitTimer = 0; if (alive()) emit(groups()); }, 220);
+    };
+    const pagesP = exploreHubs(20, partial => { absorb(partial); emitCoalesced(); }, alive);
+    const watchlistP = loadWatchlist().then(() => { if (hubs.length) emitCoalesced(); });
     const [pages] = await Promise.all([pagesP, watchlistP]);
+    clearTimeout(emitTimer);
+    emitTimer = 0;
     absorb(pages);
     return groups();
   }, { tools, bar: 'explore' });

@@ -4,10 +4,11 @@ import { h, setText, setSummary, setTransform, toggleClass, fitText } from '../u
 import { Row } from '../ui/row.js';
 import { pickCarousel, notInterested } from '../ui/carousel.js';
 import { showLogo } from '../ui/logo.js';
-import { prefetch } from '../ui/images.js';
+import { prefetch, busy } from '../ui/images.js';
 import { loadDetails } from '../plex/discover.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
-import { stepDetails, stepLeft, DETAILS_H } from '../ui/stepinfo.js';
+import { stepDetails, stepLeft, focusSettle, DETAILS_H } from '../ui/stepinfo.js';
+import { showWhatsNew, showThankYou, checkWhatsNew, maybeShowThankYou } from '../ui/support.js';
 import { session, serverOf } from '../session.js';
 import { sharedHubs, mergeHubs, onSharedChange, sharedSections } from '../plex/shared.js';
 import { metaLine } from '../util/format.js';
@@ -30,7 +31,7 @@ import { publishPreview } from '../platform/preview.js';
 import { TopNav } from '../ui/topnav.js';
 import { showMenu } from '../ui/menu.js';
 
-const ROWS_TOP = 516;
+const ROWS_TOP = 586; // moves with .home .hero-info in app.css, so hero and rows keep their gaps
 
 export function heroArtPath(item) {
   if (item.type === 'episode' || item.type === 'season') return item.grandparentArt || item.art;
@@ -74,6 +75,12 @@ export function HomeScreen() {
   let rows = [];
   let offsets = [];
   let rowIndex = 0;
+  // The first rows paint at once (their posters first). The rest are held until
+  // those posters have loaded, or HOLD_MS has passed, then paint one row at a time.
+  const FIRST_ROWS = 2;
+  const HOLD_MS = 1500;
+  let releaseTimer = 0;
+  let holdSince = 0;
   let zone = pref('heroCarousel') ? 'hero' : 'rows';
   let featured = [];
   let featuredLabel = '';    // e.g. Theme of the day's "Thriller night"
@@ -96,7 +103,72 @@ export function HomeScreen() {
   let heroTimer = 0;
   let artTimer = 0;
   let warmTimer = 0;
+  let along = false; // the focus is moving along a row (◀ ▶), not between rows
   let reportedPaint = false;
+  const fullRatings = new Map(); // serverId:ratingKey → Rating[] (hub list items only carry flat rating/audienceRating)
+  const ratingInflight = new Set();
+  function fillRatings(items) {
+    const list = Array.isArray(items) ? items : [items];
+    const byServer = new Map();
+    for (const it of list) {
+      if (!it || it.Rating || !it.ratingKey || it.seerr || it.remote) continue;
+      const s = serverOf(it);
+      if (!s) continue;
+      const key = s.id + ':' + it.ratingKey;
+      if (fullRatings.has(key)) {
+        it.Rating = fullRatings.get(key);
+        if (heroItem === it) renderRatings(heroRatings, it, 'home');
+        continue;
+      }
+      if (ratingInflight.has(key)) continue;
+      ratingInflight.add(key);
+      let entry = byServer.get(s);
+      if (!entry) { entry = { items: new Map(), keys: [] }; byServer.set(s, entry); }
+      entry.keys.push(String(it.ratingKey));
+      entry.items.set(String(it.ratingKey), it);
+    }
+    byServer.forEach((entry, s) => {
+      for (let i = 0; i < entry.keys.length; i += 20) {
+        const chunk = entry.keys.slice(i, i + 20);
+        s.ratingsBatch(chunk).then(meta => {
+          const found = new Set();
+          for (const full of meta) {
+            const rk = String(full.ratingKey);
+            found.add(rk);
+            const key = s.id + ':' + rk;
+            ratingInflight.delete(key);
+            const rlist = full.Rating || [];
+            fullRatings.set(key, rlist);
+            const it = entry.items.get(rk);
+            if (it) {
+              it.Rating = rlist;
+              if (full.Guid && !it.Guid) it.Guid = full.Guid;
+              if (!dead && heroItem === it) renderRatings(heroRatings, it, 'home');
+            }
+          }
+          for (const rk of chunk) {
+            if (!found.has(rk)) {
+              const key = s.id + ':' + rk;
+              ratingInflight.delete(key);
+              fullRatings.set(key, []);
+            }
+          }
+        }, () => {
+          for (const rk of chunk) ratingInflight.delete(s.id + ':' + rk);
+        });
+      }
+    });
+  }
+  function ratingWindow() {
+    const cur = rows[rowIndex];
+    if (!cur) return [];
+    const out = cur.items.slice(Math.max(0, cur.index - 2), cur.index + 8);
+    const next = rows[rowIndex + 1];
+    if (next) out.push(...next.items.slice(Math.max(0, next.index - 1), next.index + 5));
+    const prev = rows[rowIndex - 1];
+    if (prev && prev.current()) out.push(prev.current());
+    return out;
+  }
 
   let builtShelves = shelvesVersion();
 
@@ -126,7 +198,21 @@ export function HomeScreen() {
       : item.type === 'season' ? item.title + (item.leafCount ? '\u00a0\u00a0\u00a0' + item.leafCount + (item.leafCount === 1 ? ' episode' : ' episodes') : '') : '';
     const rest = metaLine(item, { score: false });
     setText(heroMeta, which && rest ? which + '\u00a0\u00a0\u00a0' + rest : which || rest);
-    renderRatings(heroRatings, item);
+    if (!item.Rating && item.ratingKey && !item.seerr && !item.remote && server) {
+      const cached = fullRatings.get(server.id + ':' + item.ratingKey);
+      if (cached) {
+        item.Rating = cached;
+        renderRatings(heroRatings, item, 'home');
+      } else {
+        heroRatings._item = item;
+        heroRatings._html = '';
+        heroRatings.innerHTML = '';
+        // Grab the focused item plus the nearby window in one lightweight batch.
+        fillRatings(zone === 'rows' ? [item].concat(ratingWindow()) : item);
+      }
+    } else {
+      renderRatings(heroRatings, item, 'home');
+    }
     setSummary(heroSummary, item.summary || '');
     // A season without a summary of its own gets its show's.
     if (item.type === 'season' && !item.summary) {
@@ -149,37 +235,51 @@ export function HomeScreen() {
     clearTimeout(warmTimer);
     warmTimer = setTimeout(() => {
       if (dead || !visible || isFast()) return;
-      if (zone === 'hero') { if (heroItem) loadDetails(heroItem).catch(() => {}); return; }
+      if (zone === 'hero') { if (heroItem) { loadDetails(heroItem).catch(() => {}); fillRatings(heroItem); } return; }
       if (zone !== 'rows') return;
       const cur = rows[rowIndex];
       if (!cur) return;
       // The focused title's plex.tv record, so its advisory and ratings are ready for OK.
       if (cur.current()) loadDetails(cur.current()).catch(() => {});
-      const near = [cur.items[cur.index - 1], cur.items[cur.index + 1], rows[rowIndex + 1] && rows[rowIndex + 1].current()].filter(Boolean);
+      // Batch-warm ratings for the visible row window + next row in one lightweight request.
+      fillRatings(ratingWindow());
+      // Logos for the next 5 tiles in the row (+ prev & row below); 1344×756 backdrops wait until focused.
+      const near = cur.items.slice(Math.max(0, cur.index - 1), cur.index + 6);
+      if (rows[rowIndex + 1] && rows[rowIndex + 1].current()) near.push(rows[rowIndex + 1].current());
       const urls = [];
       near.forEach(it => {
+        if (!it || it === cur.current()) return;
         const s = serverOf(it);
         if (!s) return;
         const lp = clearLogo(it);
         if (lp) urls.push(s.image(lp, 640, 200, { format: 'png' }));
-        const ap = heroArtPath(it);
-        if (ap) urls.push(s.image(ap, 1344, 756));
       });
       if (urls.length) prefetch(urls);
     }, 260);
   }
 
   let pendingHero = null;
+  // Quick moves along a row (ui/stepinfo.js focusSettle): the details stay on
+  // the title last landed on and its picture goes; they come in once it settles.
+  const settle = focusSettle(() => {
+    clearTimeout(heroTimer); heroTimer = null;
+    clearTimeout(artTimer);
+    hero.set(''); hero.playTrailer(null);
+  }, item => {
+    if (!dead && zone === 'rows') showHero(item);
+  });
   function onFocusItem(item) {
     if (zone === 'hero') return; // the carousel owns the hero
     pendingHero = item;
+    if (!along) settle.cancel();
+    else if (settle.move(item)) return;
     // Defer hero text/logo/spoiler updates so the focus transition commits on
     // frame 0 with no synchronous layout work blocking it, without starving
     // updates while holding Up/Down.
     if (!heroTimer) {
       heroTimer = setTimeout(() => {
         heroTimer = null;
-        if (pendingHero) showHero(pendingHero);
+        if (zone === 'rows' && pendingHero) showHero(pendingHero);
       }, isFast() ? 120 : 60);
     }
   }
@@ -190,13 +290,30 @@ export function HomeScreen() {
     featured = r.items;
     featuredLabel = r.label || '';
     slide = Math.max(0, featured.findIndex(m => m.ratingKey === was));
+    const logoUrls = [];
+    fillRatings(featured);
+    featured.forEach(it => {
+      const s = serverOf(it);
+      const lp = s && clearLogo(it);
+      if (lp) logoUrls.push(s.image(lp, 640, 200, { format: 'png' }));
+    });
+    if (logoUrls.length) prefetch(logoUrls);
   }
 
   function showSlide() {
     const item = featured[slide];
-    setText(heroEyebrow, item ? featuredLabel : '');
+    const eyebrow = item ? (item._carouselLabel || featuredLabel) : '';
+    setText(heroEyebrow, eyebrow);
+    heroEyebrow.style.visibility = '';
     if (!item) return;
     showHero(item);
+    // Avoid the eyebrow jumping upward when a logo finishes decoding above it.
+    if (eyebrow && clearLogo(item) && !(heroLogo.complete && heroLogo.naturalHeight)) {
+      heroEyebrow.style.visibility = 'hidden';
+      const reveal = () => { if (heroItem === item) heroEyebrow.style.visibility = ''; };
+      heroLogo.addEventListener('load', reveal, { once: true });
+      heroLogo.addEventListener('error', reveal, { once: true });
+    }
     setText(heroPlayLabel, item.viewOffset ? 'Resume' : item.type === 'show' || item.type === 'season' ? 'Play next' : 'Play');
     if (heroDots.children.length !== featured.length) {
       heroDots.innerHTML = '';
@@ -223,7 +340,12 @@ export function HomeScreen() {
 
   function setZone(z) {
     zone = z;
-    if (zone !== 'rows') hero.stopTrailer(); // the carousel turns its slides over
+    if (zone !== 'rows') {
+      clearTimeout(heroTimer);
+      heroTimer = null;
+      pendingHero = null;
+      hero.stopTrailer(); // the carousel turns its slides over
+    }
     toggleClass(el, 'in-hero', zone === 'hero');
     renderNav();
     renderRows();
@@ -239,18 +361,38 @@ export function HomeScreen() {
     let y = 0;
     rows.forEach(r => {
       offsets.push(y);
+      r.el.style.top = y + 'px';
       y += r.height;
     });
   }
 
   // Rows above the focused one stand the details' height higher; the track
   // puts the focused row at ROWS_TOP.
+  // Paints held rows (see FIRST_ROWS): one at a time, after the posters on screen.
+  function paintHeldRows() {
+    releaseTimer = 0;
+    if (dead) return;
+    const next = rows.find(r => r.held);
+    if (!next) return;
+    if (busy() && Date.now() - holdSince < HOLD_MS) { releaseTimer = setTimeout(paintHeldRows, 100); return; }
+    next.paint();
+    releaseTimer = setTimeout(paintHeldRows, 120);
+  }
+
+  function scheduleHeldRows() {
+    if (releaseTimer || !rows.some(r => r.held)) return;
+    holdSince = Date.now();
+    releaseTimer = setTimeout(paintHeldRows, 100);
+  }
+
   function renderRows() {
+    // The row in focus, and the one below it, always paint.
+    [rowIndex, rowIndex + 1].forEach(i => rows[i] && rows[i].paint());
     rows.forEach((r, i) => {
       r.setActive(zone === 'rows' && i === rowIndex);
       toggleClass(r.el, 'above', i < rowIndex);
       toggleClass(r.el, 'row-far', Math.abs(i - rowIndex) > 2);
-      setTransform(r.el, 'translateY(' + ((offsets[i] || 0) - (i < rowIndex ? DETAILS_H : 0)) + 'px)');
+      setTransform(r.el, i < rowIndex ? 'translateY(' + (-DETAILS_H) + 'px)' : '');
     });
     setTransform(track, 'translateY(' + (ROWS_TOP - (offsets[rowIndex] || 0)) + 'px)');
   }
@@ -278,46 +420,60 @@ export function HomeScreen() {
     // into wide rows of their own pictures, with captions.
     const thumbs = pref('episodeArt') === 'thumb';
     const kindFor = hb => (thumbs && hb.Metadata.filter(m => m.type === 'episode').length * 2 >= hb.Metadata.length ? 'wide' : 'poster');
-    const sameShape = hubs.length === rows.length && builtWith === prefsVersion()
-      && hubs.every((hb, i) => rows[i].hubId === hb.hubIdentifier && rows[i].kind === kindFor(hb) && !!rows[i].more === !!(hb.more && hb.key));
-    const focusedKey = rows[rowIndex] && rows[rowIndex].current() && rows[rowIndex].current().ratingKey;
-    if (sameShape) {
-      hubs.forEach((hb, i) => rows[i].setItems(hb.Metadata, i === rowIndex ? focusedKey : null));
-    } else {
-      track.innerHTML = '';
-      rows = hubs.map(hb => {
-        const resumable = /continue|ondeck/i.test(hb.hubIdentifier);
-        // Settings → Continue Watching: OK can resume instead of opening the page.
-        // Settings → Home → Episode: OK can play instead of opening the page.
-        const select = item => {
-          if (resumable && pref('continueWatching') === 'play') playItem(item, { offset: item.viewOffset || 0 });
-          else if (!resumable && item.type === 'episode') selectEpisode(item);
-          else openItem(item);
-        };
-        const kind = kindFor(hb);
-        const isMusic = /^(artist|album|track)$/.test(hb.type || '')
-          || (hb.Metadata && hb.Metadata.length && hb.Metadata.every(m => m && /^(artist|album|track)$/.test(m.type || '')));
-        const baseSize = homeTileSize(kind);
-        const tileSize = isMusic && kind === 'poster' ? { w: baseSize.w, h: baseSize.w } : baseSize;
-        const menu = (item, _reload, anchor) => itemMenu(item, { continueWatching: resumable, onChange: load, anchor, beside: !!anchor });
-        // Plex says there's more than the row holds: a View all tile at the end.
-        const more = hb.more && hb.key
-          ? { onSelect: () => openHub({ title: hb.title, key: hb.key, $srv: hb.$srv }, { select, menu, play: item => playItem(item), square: isMusic }) }
-          : null;
-        const row = new Row({
-          // Posters by default, Continue Watching included (an episode shows its
-          // show's poster, with the progress bar).
-          title: hb.title, kind, caption: kind === 'wide', items: hb.Metadata, size: tileSize,
-          onFocus: onFocusItem, onSelect: select, more,
-        });
-        row.hubId = hb.hubIdentifier;
-        track.appendChild(row.el);
-        return row;
+    const focusedRow = rows[rowIndex];
+    const focusedHubId = focusedRow && focusedRow.hubId;
+    const focusedKey = focusedRow && focusedRow.current() && focusedRow.current().ratingKey;
+    const canReuse = builtWith === prefsVersion();
+    const byId = new Map();
+    if (canReuse) rows.forEach(r => { if (r.hubId) byId.set(r.hubId, r); });
+    const kept = new Set();
+    const nextRows = hubs.map((hb, i) => {
+      const kind = kindFor(hb);
+      const hasMore = !!(hb.more && hb.key);
+      const existing = canReuse ? byId.get(hb.hubIdentifier) : null;
+      if (existing && !kept.has(existing) && existing.kind === kind && !!existing.more === hasMore) {
+        kept.add(existing);
+        existing.setItems(hb.Metadata, existing === focusedRow ? focusedKey : null);
+        return existing;
+      }
+      const resumable = /continue|ondeck/i.test(hb.hubIdentifier);
+      // Settings → Continue Watching: OK can resume instead of opening the page.
+      // Settings → Home → Episode: OK can play instead of opening the page.
+      const select = item => {
+        if (resumable && pref('continueWatching') === 'play') playItem(item, { offset: item.viewOffset || 0 });
+        else if (!resumable && item.type === 'episode') selectEpisode(item);
+        else openItem(item);
+      };
+      const isMusic = /^(artist|album|track)$/.test(hb.type || '')
+        || (hb.Metadata && hb.Metadata.length && hb.Metadata.every(m => m && /^(artist|album|track)$/.test(m.type || '')));
+      const baseSize = homeTileSize(kind);
+      const tileSize = isMusic && kind === 'poster' ? { w: baseSize.w, h: baseSize.w } : baseSize;
+      const menu = (item, _reload, anchor) => itemMenu(item, { continueWatching: resumable, onChange: load, anchor, beside: !!anchor });
+      // Plex says there's more than the row holds: a View all tile at the end.
+      const more = hasMore
+        ? { onSelect: () => openHub({ title: hb.title, key: hb.key, $srv: hb.$srv }, { select, menu, play: item => playItem(item), square: isMusic }) }
+        : null;
+      const row = new Row({
+        // Posters by default, Continue Watching included (an episode shows its
+        // show's poster, with the progress bar).
+        title: hb.title, kind, caption: kind === 'wide', items: hb.Metadata, size: tileSize,
+        onFocus: onFocusItem, onSelect: select, more, held: i >= FIRST_ROWS,
       });
-      builtWith = prefsVersion();
-      rowIndex = Math.min(rowIndex, Math.max(0, rows.length - 1));
-      layoutRows();
+      row.hubId = hb.hubIdentifier;
+      return row;
+    });
+    if (!canReuse) {
+      track.innerHTML = '';
+    } else {
+      rows.forEach(r => { if (!kept.has(r) && r.el.parentNode === track) track.removeChild(r.el); });
     }
+    rows = nextRows;
+    builtWith = prefsVersion();
+    const keptFocus = focusedHubId ? rows.findIndex(r => r.hubId === focusedHubId) : -1;
+    rowIndex = keptFocus >= 0 ? keptFocus : Math.min(rowIndex, Math.max(0, rows.length - 1));
+    layoutRows();
+    rows.forEach(r => { if (r.el.parentNode !== track) track.appendChild(r.el); });
+    scheduleHeldRows();
     // Settings → Home → Carousel shows. A pick from the server arrives later.
     const pick = pickCarousel(pref('carouselSource'), { hubs, sections: homeSections, server: session.server }, r => {
       if (dead) return;
@@ -461,7 +617,7 @@ export function HomeScreen() {
   return {
     el,
     name: 'home',
-    destroy() { dead = true; unwatchSeerr(); bar.destroy(); clearInterval(refreshTimer); clearInterval(slideTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchShared(); unwatchTitles(); hero.destroy(); },
+    destroy() { dead = true; settle.cancel(); unwatchSeerr(); bar.destroy(); clearTimeout(releaseTimer); clearInterval(refreshTimer); clearInterval(slideTimer); document.removeEventListener('visibilitychange', onWake); unwatch(); unwatchShared(); unwatchTitles(); hero.destroy(); },
     onHide() { visible = false; armSlides(); hero.stopTrailer(); },
     onShow() {
       visible = true;
@@ -491,8 +647,12 @@ export function HomeScreen() {
       const fromArtwork = router.pushCount('artwork') !== artRuns;
       artRuns = router.pushCount('artwork');
       if (!fromArtwork && (Date.now() - loadedAt > 5000 || builtShelves !== shelvesVersion())) load();
+      checkWhatsNew();
+      maybeShowThankYou();
     },
     onKey(action) {
+      if (action === 'pageup') { showWhatsNew(); return true; }
+      if (action === 'pagedown') { showThankYou(); return true; }
       if (zone === 'nav') {
         if (bar.onKey(action)) return true;
         if (bar.isSide && action === 'right') { setZone(heroOn() && rowIndex === 0 ? 'hero' : rows.length ? 'rows' : 'hero'); return true; }
@@ -510,9 +670,10 @@ export function HomeScreen() {
             if (bar.isSide && slide === 0) { setZone('nav'); return true; }
             moveSlide(-1); return true;
           case 'right': moveSlide(1); return true;
-          case 'up': if (!bar.isSide) setZone('nav'); return true;
+          case 'up': if (!bar.isSide) { setZone('nav'); return true; } return false;
           case 'down': if (rows.length) setZone('rows'); return true;
-          case 'enter': case 'play': case 'playpause': if (item) playItem(item, { offset: item.viewOffset || 0 }); return true;
+          case 'enter': if (item) { if (pref('carouselAction') === 'play') playItem(item, { offset: item.viewOffset || 0 }); else openItem(item); } return true;
+          case 'play': case 'playpause': if (item) playItem(item, { offset: item.viewOffset || 0 }); return true;
           case 'info': if (item) openItem(item); return true;
           // Hold OK: the item's menu, with Not interested first (out of the carousel for good).
           case 'menu': if (item) itemMenu(item, { onChange: load, extra: [{ icon: icons.close, label: 'Not interested', run: () => { notInterested(item); load(); } }] }); return true;
@@ -529,13 +690,13 @@ export function HomeScreen() {
         return false;
       }
       switch (action) {
-        case 'left': if (!row.move(-1) && bar.isSide) setZone('nav'); return true;
-        case 'right': row.move(1); return true;
+        case 'left': along = true; if (!row.move(-1) && bar.isSide) setZone('nav'); along = false; return true;
+        case 'right': along = true; row.move(1); along = false; return true;
         case 'up':
           if (rowIndex === 0) {
-            if (heroOn()) setZone('hero');
-            else if (!bar.isSide) setZone('nav');
-            return true;
+            if (heroOn()) { setZone('hero'); return true; }
+            if (!bar.isSide) { setZone('nav'); return true; }
+            return false;
           }
           // The old details tuck down behind their row; the new come down with theirs.
           stepDetails(info, rows[rowIndex - 1].height, -(rows[rowIndex - 1].height + DETAILS_H));

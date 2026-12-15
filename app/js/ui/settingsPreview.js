@@ -248,20 +248,20 @@ function previewMedia() {
 const PREVIEW_KEYS = {
   theme: 1,
   textSize: 1, clock: 1, clockOnDetails: 1,
-  rowFocus: 1, focusStyle: 1, scrollTitles: 1, focusGlow: 1,
+  rowFocus: 1, focusStyle: 1, scrollTitles: 1, focusGlow: 1, scrollSpeed: 1, transparencyEffects: 1, uiSoundsMode: 1,
   tileCorners: 1, badgeStyle: 1, episodeArt: 1, showEpisodeNumber: 1,
-  buttonLabels: 1, ratingLogos: 1, ratingOrder: 1,
-  showAdvisory: 1, reviews: 1, originalTitle: 1, hideSpoilers: 1, showMissing: 1,
+  buttonLabels: 1, ratingLogos: 1, ratingOrder: 1, homeRatingLogos: 1, homeRatingOrder: 1,
+  showAdvisory: 1, reviews: 1, originalTitle: 1, hideSpoilers: 1, showMissing: 1, singleSeasonPoster: 1,
   castShape: 1, showActivity: 1,
   libraryView: 1, libraryDensity: 1, gridSpacing: 1,
   hideWatched: 1, showWatched: 1, showUnwatchedCount: 1,
   homeLogo: 1, shelvesInBar: 1, smartRows: 1, airingRows: 1,
-  heroCarousel: 1, previewTiles: 1,
+  heroCarousel: 1, carouselAction: 1, previewTiles: 1,
   displayMode: 1, playbackInfo: 1, streamTags: 1,
   introSkip: 1, credits: 1, recapSkip: 1, adSkip: 1,
   osdSummary: 1, osdArt: 1, castOnPause: 1,
   screensaverLogo: 1, screensaverLayout: 1, screensaverText: 1, screensaverGradient: 1, screensaverScene: 1,
-  musicWaveform: 1, musicArtAccent: 1,
+  musicWaveform: 1, musicArtAccent: 1, musicTrackInfo: 1, musicAutoLyrics: 1,
   hud: 1,
 };
 
@@ -299,8 +299,8 @@ export function createSettingPreview(parent) {
       const cap = h('div', 'tile-cap', tile);
       if (o.marquee) {
         const mq = h('span', 'mq', cap);
-        mq.style.setProperty('--mq-d', '-320px');
-        mq.style.setProperty('--mq-t', '6s');
+        mq.style.setProperty('--mq', '-320px');
+        mq.style.animationDuration = '6s';
         h('span', 'mq-a', mq).textContent = o.cap;
         h('span', 'mq-b', mq).textContent = o.cap;
       } else {
@@ -414,7 +414,7 @@ export function createSettingPreview(parent) {
       return;
     }
 
-    if (key === 'musicWaveform' || key === 'musicArtAccent') {
+    if (key === 'musicWaveform' || key === 'musicArtAccent' || key === 'musicTrackInfo' || key === 'musicAutoLyrics') {
       const waveOn = !!pref('musicWaveform');
       const rawMode = pref('musicArtAccent');
       const mode = rawMode === true ? 'all' : rawMode === false ? 'off' : (rawMode || 'all');
@@ -446,13 +446,17 @@ export function createSettingPreview(parent) {
       const meta = h('div', 'sp-music-meta', top);
       h('div', 'sp-music-title', meta).textContent = (m && m.title) || 'Now Playing';
       h('div', 'sp-music-artist', meta).textContent = (m && m.artist) || 'Your Music Library';
-      h('div', 'sp-music-status', meta).textContent = (m && m.codec) || 'Direct Play';
+      if (pref('musicTrackInfo')) h('div', 'sp-music-status', meta).textContent = (m && m.codec) || 'FLAC · 942 kbps · 2024';
 
       const lyric = h('div', 'sp-music-lyric', card);
-      const l0 = (m && m.lyrics && m.lyrics[0]) || '♪  Playing from your library…';
-      const l1 = (m && m.lyrics && m.lyrics[1]) || (m && m.album) || '';
-      h('div', 'sp-music-lyric-line active', lyric).textContent = l0;
-      if (l1) h('div', 'sp-music-lyric-line', lyric).textContent = l1;
+      if (key === 'musicAutoLyrics' && !pref('musicAutoLyrics')) {
+        h('div', 'sp-music-lyric-line', lyric).textContent = 'Lyrics closed until opened';
+      } else {
+        const l0 = (m && m.lyrics && m.lyrics[0]) || '♪  Playing from your library…';
+        const l1 = (m && m.lyrics && m.lyrics[1]) || (m && m.album) || '';
+        h('div', 'sp-music-lyric-line active', lyric).textContent = l0;
+        if (l1) h('div', 'sp-music-lyric-line', lyric).textContent = l1;
+      }
 
       const durMs = (m && m.durationMs) || 266000;
       const barRow = h('div', 'sp-music-bar-row', card);
@@ -554,6 +558,57 @@ export function createSettingPreview(parent) {
       return;
     }
 
+    if (key === 'scrollSpeed') {
+      const smooth = pref('scrollSpeed') === 'smooth';
+      const stage = h('div', 'sp-stage', el);
+      const note = h('div', 'sp-hero-sub', stage);
+      note.style.position = 'absolute';
+      note.style.left = '24px';
+      note.style.top = '12px';
+      note.textContent = smooth ? 'Smooth · gentle glide (450 ms)' : 'Fast · snappy step (280 ms)';
+      const makeStrip = (y, active, urls) => {
+        const r = h('div', 'row' + (active ? ' active' : ''), stage);
+        r.style.top = y + 'px';
+        r.style.left = '24px';
+        urls.forEach((u, i) => {
+          const t = makeTile(100, 150, { cls: active && i === 0 ? 'mag0' : 'mag1', url: u });
+          t.style.left = (i * 122) + 'px';
+          t.style.top = '0';
+          r.appendChild(t);
+        });
+      };
+      makeStrip(52, true, [p0, p1, p2, p0]);
+      makeStrip(218, false, [p2, p0, p1, p2]);
+      return;
+    }
+
+    if (key === 'uiSoundsMode') {
+      const mode = pref('uiSoundsMode');
+      const card = h('div', 'sp-card', el);
+      h('div', 'sp-card-title', card).textContent = mode === 'none' ? 'None' : mode === 'confirm' ? 'Enter / Back' : 'All';
+      h('div', 'sp-muted', card).textContent = mode === 'none'
+        ? 'Interface stays silent.'
+        : mode === 'confirm'
+          ? 'Plays on Enter and Back; silent while scrolling.'
+          : 'Plays on arrows, Enter, Back and menus.';
+      return;
+    }
+
+    if (key === 'transparencyEffects') {
+      const vp = h('div', 'row-clip sp-row', el);
+      vp.style.position = 'relative';
+      vp.style.height = '380px';
+      const xs = [-40, 146, 332, 518];
+      const urls = [p0, p1, p2, p0];
+      xs.forEach((x, i) => {
+        const t = makeTile(164, 246, { cls: i === 1 ? 'mag0' : 'mag1', url: urls[i] });
+        t.style.left = x + 'px';
+        t.style.top = '66px';
+        vp.appendChild(t);
+      });
+      return;
+    }
+
     if (key === 'focusGlow') {
       const stage = h('div', 'sp-stage', el);
       const t = makeTile(224, 336, { cls: 'mag0', url: p0 });
@@ -618,13 +673,14 @@ export function createSettingPreview(parent) {
       return;
     }
 
-    if (key === 'ratingLogos' || key === 'ratingOrder') {
+    if (key === 'ratingLogos' || key === 'ratingOrder' || key === 'homeRatingLogos' || key === 'homeRatingOrder') {
+      const scope = key === 'homeRatingLogos' || key === 'homeRatingOrder' ? 'home' : 'detail';
       const card = h('div', 'sp-card', el);
       h('div', 'sp-card-title', card).textContent = 'Spirited Away';
       const row = h('div', 'ratings sp-ratings', card);
-      const isMono = pref('ratingLogos') === 'mono';
+      const isMono = pref(scope === 'home' ? 'homeRatingLogos' : 'ratingLogos') === 'mono';
       const mono = isMono ? ' class="mono"' : '';
-      const { order, hidden } = ratingConfig();
+      const { order, hidden } = ratingConfig(scope);
       const samples = {
         rt: '<span class="rating rating-rtFresh"><img' + mono + ' src="img/ratings/rtFresh.png" alt="">96%</span>',
         imdb: '<span class="rating rating-imdb"><img' + mono + ' src="img/ratings/imdb.png" alt="">8.6</span>',
@@ -715,6 +771,33 @@ export function createSettingPreview(parent) {
         t2.style.left = '336px';
         t2.style.top = '90px';
         stage.appendChild(t2);
+      }
+      return;
+    }
+
+    if (key === 'singleSeasonPoster') {
+      const stage = h('div', 'sp-stage', el);
+      const showPoster = pref('singleSeasonPoster');
+      const heading = h('div', 'sp-label', stage);
+      heading.style.position = 'absolute';
+      heading.style.left = '44px';
+      heading.style.top = '34px';
+      heading.textContent = showPoster ? 'Seasons' : 'Episodes';
+      if (showPoster) {
+        const posterUrl = (media.shows && media.shows[0]) || (ep && ep.series) || p0;
+        const poster = makeTile(160, 240, { url: posterUrl, cap: 'Season 1', sub: '8 episodes', focus: true });
+        poster.style.left = '44px';
+        poster.style.top = '72px';
+        stage.appendChild(poster);
+      } else {
+        const e1 = makeTile(260, 146, { url: ep && ep.thumb, ep: 'E1', cap: (ep && ep.title) || 'Pilot', focus: true });
+        e1.style.left = '44px';
+        e1.style.top = '90px';
+        stage.appendChild(e1);
+        const e2 = makeTile(260, 146, { url: ep && ep.thumb, ep: 'E2', cap: 'Episode 2' });
+        e2.style.left = '336px';
+        e2.style.top = '90px';
+        stage.appendChild(e2);
       }
       return;
     }
@@ -896,19 +979,23 @@ export function createSettingPreview(parent) {
       return;
     }
 
-    if (key === 'heroCarousel') {
+    if (key === 'heroCarousel' || key === 'carouselAction') {
       const wrap = h('div', 'sp-home-wrap', el);
       const listItems = media.items.length ? media.items : [{ url: p0 }, { url: p1 }, { url: p2 }];
-      if (pref('heroCarousel')) {
+      if (key === 'carouselAction' || pref('heroCarousel')) {
         const feat = listItems.find(x => x.art) || listItems[0];
         const hero = h('div', 'sp-hero-box', wrap);
         const img = h('img', 'tile-img', hero);
         if (feat && (feat.art || feat.url)) load(img, feat.art || feat.url);
         const overlay = h('div', 'sp-hero-info', hero);
         h('div', 'sp-hero-title', overlay).textContent = (feat && feat.title) || 'Featured';
+        if (key === 'carouselAction') {
+          h('div', 'sp-hero-sub', overlay).textContent = pref('carouselAction') === 'play' ? 'OK → Play' : 'OK → Open details';
+        }
         const dots = h('div', 'sp-hero-dots', overlay);
         [1, 0, 0, 0].forEach(on => h('i', on ? 'on' : '', dots));
       }
+      if (key === 'carouselAction') return;
       h('div', 'sp-row-head', wrap).textContent = 'Continue Watching';
       const strip = h('div', 'sp-strip', wrap);
       for (let i = 0; i < 4; i++) {

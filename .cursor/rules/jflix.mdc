@@ -26,7 +26,7 @@ Do not add npm dependencies, a framework, TypeScript, or a new build step. `scri
 ## Quality bar
 
 - Smallest change that solves the problem. Do not reformat or rename surrounding code.
-- A new user-facing option needs a default in `util/prefs.js` and a row with a one-line `tip()` in `screens/settings.js`, in the category it belongs to.
+- A new user-facing option needs a default in `util/prefs.js`, a row with a one-line `tip()` in `screens/settings.js` (in the category it belongs to), and a live preview in `ui/settingsPreview.js` (keep preview text clear of images so nothing is hidden behind them).
 - On-screen text is short and plain, the same voice as the existing settings. No API names, codec jargon, or "error: " prefixes in the UI.
 - Every screen can be left without a Back key. Up from the top row must reach Home (or an on-screen control that does). Tab switches use `router.replace`, so Back still leaves the library.
 - An async result that can arrive after the user has moved on must be dropped (`alive`, `openGen`, `generation`, or the same pattern already in that file).

@@ -12,12 +12,14 @@ const LOGOS = { rtFresh: 1, rtRotten: 1, rtUpright: 1, rtSpilled: 1, imdb: 1, tm
 export const RATING_SOURCES = { rt: 'Rotten Tomatoes', imdb: 'IMDb', tmdb: 'TMDB', oscars: 'Awards' };
 const DEFAULT_ORDER = ['rt', 'imdb', 'tmdb', 'oscars'];
 
-export function ratingConfig() {
-  const saved = Array.isArray(pref('ratingOrder')) ? pref('ratingOrder') : [];
+export function ratingConfig(scope = 'detail') {
+  const orderKey = scope === 'home' ? 'homeRatingOrder' : 'ratingOrder';
+  const hiddenKey = scope === 'home' ? 'homeRatingHidden' : 'ratingHidden';
+  const saved = Array.isArray(pref(orderKey)) ? pref(orderKey) : [];
   const order = saved.filter(k => RATING_SOURCES[k]);
   DEFAULT_ORDER.forEach(k => { if (!order.includes(k)) order.push(k); });
-  const rawHidden = Array.isArray(pref('ratingHidden')) ? pref('ratingHidden').slice() : [];
-  if (!rawHidden.length && pref('showOscars') === false) rawHidden.push('oscars');
+  const rawHidden = Array.isArray(pref(hiddenKey)) ? pref(hiddenKey).slice() : [];
+  if (scope !== 'home' && !rawHidden.length && pref('showOscars') === false) rawHidden.push('oscars');
   const hidden = rawHidden.filter(k => RATING_SOURCES[k]);
   return { order, hidden };
 }
@@ -29,8 +31,8 @@ function sourceOf(icon) {
   return 'other';
 }
 
-function logo(icon) {
-  return '<img' + (pref('ratingLogos') === 'mono' ? ' class="mono"' : '') + ' src="img/ratings/' + icon + '.png" alt="">';
+function logo(icon, isMono) {
+  return '<img' + (isMono ? ' class="mono"' : '') + ' src="img/ratings/' + icon + '.png" alt="">';
 }
 
 // "×4" for wins; a title only nominated shows its nominations, "4 nom.".
@@ -38,13 +40,14 @@ function awardText(o) {
   return o.wins ? '×' + o.wins : o.nominations + ' nom.';
 }
 
-export function renderRatings(el, item) {
-  const { order, hidden } = ratingConfig();
+export function renderRatings(el, item, scope = 'detail') {
+  const { order, hidden } = ratingConfig(scope);
+  const isMono = pref(scope === 'home' ? 'homeRatingLogos' : 'ratingLogos') === 'mono';
   const bySource = { rt: [], imdb: [], tmdb: [], other: [] };
   ratings(item).forEach(r => {
     const src = sourceOf(r.icon);
     if (hidden.includes(src)) return;
-    bySource[src].push('<span class="rating rating-' + r.icon + '">' + (LOGOS[r.icon] ? logo(r.icon) : icons[r.icon]) + r.text + '</span>');
+    bySource[src].push('<span class="rating rating-' + r.icon + '">' + (LOGOS[r.icon] ? logo(r.icon, isMono) : icons[r.icon]) + r.text + '</span>');
   });
   const showAwards = !hidden.includes('oscars');
   const awards = showAwards ? cachedAwards(item) : null;
@@ -54,7 +57,6 @@ export function renderRatings(el, item) {
     if (src === 'oscars') {
       if (awards) {
         const isEmmy = awards.kind === 'emmy';
-        const isMono = pref('ratingLogos') === 'mono';
         const iconSvg = isEmmy ? (isMono ? icons.emmyMono : icons.emmy) : (isMono ? icons.statuetteMono : icons.statuette);
         parts.push('<span class="rating ' + (isEmmy ? 'rating-emmy' : 'rating-oscar') + '" title="' + (isEmmy ? 'Emmys' : 'Oscars') + '">' + iconSvg + awardText(awards) + '</span>');
       }
@@ -71,5 +73,5 @@ export function renderRatings(el, item) {
     el.innerHTML = html;
   }
   // Not asked yet: ask, and redraw if this item is still the one shown.
-  if (awards === undefined) loadAwards(item).then(o => { if (o && el._item === item) renderRatings(el, item); });
+  if (awards === undefined) loadAwards(item).then(o => { if (o && el._item === item) renderRatings(el, item, scope); });
 }

@@ -11,7 +11,18 @@
 import { h, toggleClass, overflows } from '../util/dom.js';
 import { pref } from '../util/prefs.js';
 
-export const FOCUS_STYLES = { slide: 'Border', spotlight: 'Spotlight', magnify: 'Magnify', pop: 'Pop' };
+export const FOCUS_STYLES = {
+  slide: 'Border',
+  spotlight: 'Spotlight',
+  magnify: 'Magnify',
+  pop: 'Pop',
+  popThick: 'Pop (thick)',
+  glow: 'Glow',
+  lift: 'Lift',
+  underline: 'Underline',
+  corners: 'Corner brackets',
+  double: 'Double frame',
+};
 
 // Thumbnails (episode pictures, wide art) and list rows mark only the focused
 // one: few fit on screen, so spreading would set every tile moving.
@@ -49,7 +60,6 @@ function marqueeSoon(tile) {
     h('span', 'mq-a', run).textContent = text;
     h('span', 'mq-b', run).textContent = text;
     const step = run.firstChild.offsetWidth;
-    run.style.setProperty('--mq', -step + 'px');
     run.style.animationDuration = Math.max(3, step / MARQUEE_SPEED).toFixed(1) + 's'; // steady, no stop
     cap._mqText = text;
   }, MARQUEE_WAIT);
@@ -66,7 +76,6 @@ export function loopText(el, wait = MARQUEE_WAIT) {
     h('span', 'mq-a', run).textContent = text;
     h('span', 'mq-b', run).textContent = text;
     const step = run.firstChild.offsetWidth;
-    run.style.setProperty('--mq', -step + 'px');
     run.style.animationDuration = Math.max(3, step / MARQUEE_SPEED).toFixed(1) + 's';
   }, wait);
 }

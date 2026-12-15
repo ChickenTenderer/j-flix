@@ -3,10 +3,11 @@
 // leaving them fades it out. Settings → Theme music turns it off.
 import { serverOf } from '../session.js';
 import { pref } from '../util/prefs.js';
+import { getBackgroundMusic } from '../screens/musicplayer.js';
 import { warn } from '../util/log.js';
 
-const VOLUME = 0.35;
 const FADE_MS = 800;
+const targetVolume = () => Math.max(0.05, Math.min(1, (Number(pref('themeMusicVolume')) || 35) / 100));
 
 let audio = null;
 let current = '';
@@ -27,6 +28,7 @@ function fade(to, done) {
 
 // item: a show, season or episode (its show's theme is used).
 export function playTheme(item) {
+  if (getBackgroundMusic()) { stopTheme(true); return; }
   const path = item && (item.theme || item.parentTheme || item.grandparentTheme);
   clearTimeout(leaveTimer);
   if (!path || !pref('themeMusic')) { stopTheme(); return; }
@@ -36,7 +38,7 @@ export function playTheme(item) {
   audio.src = serverOf(item).url(path); // a shared show's theme is on its own server
   audio.volume = 0;
   // Stopped (or switched) before play() resolved: don't fade back in.
-  audio.play().then(() => { if (current === path) fade(VOLUME); }, e => warn('theme music failed', e && e.message));
+  audio.play().then(() => { if (current === path) fade(targetVolume()); }, e => warn('theme music failed', e && e.message));
 }
 
 // A themed page went away: fade out, unless the next page plays the same theme.
@@ -48,6 +50,13 @@ export function leaveTheme() {
 // For dev tools: what's playing.
 export function themeState() {
   return audio ? { current, paused: audio.paused, volume: Math.round(audio.volume * 100) / 100, time: Math.round(audio.currentTime) } : null;
+}
+
+// Update the playing theme's volume immediately (e.g. from Settings preview).
+export function setThemeVolume() {
+  if (!audio || !current) return;
+  clearInterval(fadeTimer);
+  audio.volume = targetVolume();
 }
 
 export function stopTheme(now) {

@@ -48,10 +48,12 @@
   --dim: rgba(var(--cream-rgb), 0.62);
   --faint: rgba(var(--cream-rgb), 0.10);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --step: 280ms; --step-ease: cubic-bezier(0.16, 1, 0.3, 1); /* Home's rows stepping (ui/stepinfo.js): pure ease-out */
+  --step: 280ms; --step-ease: cubic-bezier(0.16, 1, 0.3, 1); /* horizontal stepping: snappy ease-out */
+  --vstep: 280ms; --vstep-ease: cubic-bezier(0.16, 1, 0.3, 1); /* vertical row stepping (Settings → Appearance → Row scroll) */
   --display: 'PlexCircular', 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen-Sans, Ubuntu, Cantarell, 'Helvetica Neue', sans-serif;
   --body: 'Inter', 'SamsungOneUI', sans-serif;
 }
+html.scroll-smooth { --vstep: 450ms; --vstep-ease: cubic-bezier(0.45, 0, 0.2, 1); }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -77,37 +79,22 @@ html.playing .ambience { display: none; }
 
 #splash {
   position: absolute; top: 0; left: 0; width: var(--W); height: var(--H);
-  z-index: 50; background: var(--bg);
-  transition: opacity 350ms ease;
+  z-index: 50; background: #0B0D12; overflow: hidden;
+  transition: opacity 380ms ease;
   will-change: opacity;
 }
 #splash.gone { opacity: 0; }
-/* Startup animation: the J pops in tilted, the dash and F, L, I, X slide in
-   one at a time, then the J snaps upright to spell J-FLIX.
-   The J pivots on its own centre (44px 130px in the 561x260 image). */
-.splash-logo {
-  position: absolute; left: 50%; top: 50%; width: 561px; height: 260px; margin: -130px 0 0 -280.5px;
-  transform: scale(var(--unzoom, 1)); /* centred, and the same size whatever the interface size */
+.splash-video {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  object-fit: cover; display: block;
 }
-.splash-logo img { position: absolute; left: 0; top: 0; width: 561px; height: 260px; opacity: 0; will-change: transform, opacity; }
-#splash.play .splash-j { transform-origin: 44px 130px; animation: splash-j 1600ms both; }
-#splash.play .splash-letter { animation: splash-letter 340ms cubic-bezier(0.2, 0.8, 0.3, 1) both; }
-#splash.play .splash-dash { animation-delay: 240ms; }
-#splash.play .splash-f { animation-delay: 380ms; }
-#splash.play .splash-l { animation-delay: 510ms; }
-#splash.play .splash-i { animation-delay: 640ms; }
-#splash.play .splash-x { animation-delay: 770ms; }
-@keyframes splash-j {
-  0% { opacity: 0; transform: rotate(-18deg) scale(0.5); animation-timing-function: ease-out; }
-  12% { opacity: 1; transform: rotate(-18deg) scale(0.72); }
-  66% { opacity: 1; transform: rotate(-18deg) scale(0.72); animation-timing-function: cubic-bezier(0.25, 0.9, 0.3, 1.3); }
-  100% { opacity: 1; transform: none; }
+.splash-still-img {
+  display: none; position: absolute; left: 50%; top: 50%;
+  width: 561px; height: auto; transform: translate(-50%, -50%) scale(var(--unzoom, 1));
 }
-@keyframes splash-letter {
-  from { opacity: 0; transform: translateX(-26px) scale(0.92); }
-  to { opacity: 1; transform: none; }
-}
-#splash.still .splash-logo img { opacity: 1; animation: none; }
+#splash.still { background: var(--bg); }
+#splash.still .splash-video { display: none; }
+#splash.still .splash-still-img { display: block; }
 
 .screen { position: absolute; top: 0; left: 0; width: var(--W); height: var(--H); overflow: hidden; }
 
@@ -119,7 +106,7 @@ html.playing .ambience { display: none; }
 .amb-layer { opacity: 0; transition: opacity 700ms ease; }
 .amb-layer.on { opacity: 1; }
 
-.hero-art { position: absolute; overflow: hidden; }
+.hero-art { position: absolute; overflow: hidden; z-index: 0; }
 .hero-img {
   position: absolute; top: 0; left: 0; width: 100%; height: 100%;
   object-fit: cover; opacity: 0;
@@ -136,7 +123,7 @@ html.playing .ambience { display: none; }
 /* Hidden, loading: only under where the picture is solid (its mask fades it left of 42% and below 55%). */
 .hero-trailer-clip.loading { left: calc(var(--W) - 1344px + 600px); top: 40px; width: 700px; height: 380px; }
 .hero-art.trailer-on .hero-img { transition: opacity 900ms ease; opacity: 0; }
-.hero-fade { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.hero-fade { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; } /* over both pictures (backdrop.js set: z-index 1 is the one fading in) */
 
 .home-art {
   left: calc(var(--W) - 1344px); top: 0; width: 1344px; height: 756px;
@@ -144,6 +131,15 @@ html.playing .ambience { display: none; }
   -webkit-mask-composite: source-in;
 }
 .home-art .hero-fade { background: linear-gradient(180deg, rgba(0, 0, 0, 0.7) 0%, rgba(0, 0, 0, 0.35) 12%, transparent 24%), linear-gradient(90deg, rgba(var(--bg-rgb), 0.75) 0%, rgba(var(--bg-rgb), 0.35) 18%, transparent 36%), linear-gradient(0deg, rgba(var(--bg-rgb), 0.45) 0%, transparent 26%); }
+/* Tizen 6 (ui/backdrop.js PAINTED_EDGES): the soft edges are painted by a small
+   WebGL layer instead of this mask, which Chromium 76 drew with hard edges. */
+html.painted-edges .home-art { -webkit-mask-image: none; }
+.hero-edges { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 2; }
+/* A trailer has its own edges (ui/trailer.js paintEdges): this layer steps aside. */
+html.painted-edges .hero-art.trailer-on .hero-edges { display: none; }
+/* Tizen 6 redraws a soft shadow round every letter each time a summary changes;
+   at 10 px that costs Home's frame rate there, so a tighter one. */
+html.painted-edges .hero-summary, html.painted-edges .detail-summary { text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7); }
 
 .detail-art {
   left: calc(var(--W) - 1344px); top: 0; width: 1344px; height: 756px;
@@ -220,7 +216,7 @@ html.no-anim .topbar-drawer, html.no-anim .topbar-cue { transition: none; }
 
 /* ---------- home ---------- */
 
-.hero-info { position: absolute; left: 102px; bottom: calc(var(--H) - 480px); width: 960px; } /* text grows up from a fixed line */
+.hero-info { position: absolute; left: 102px; bottom: calc(var(--H) - 473px); width: 960px; } /* text grows up from a fixed line */
 .hero-logo { display: block; max-width: 560px; max-height: 140px; object-fit: contain; object-position: left bottom; }
 .hero-title {
   font: 700 calc(64px * var(--ts, 1)) / 1.1 var(--display);
@@ -233,13 +229,13 @@ html.no-anim .topbar-drawer, html.no-anim .topbar-cue { transition: none; }
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
   max-height: calc(105px * var(--ts, 1));
 }
-.home.in-nav .hero-info { opacity: 0.5; }
-/* Stepping between rows (ui/stepinfo.js): the details move with their row. */
-.hero-info.info-step, .info-ghost { transition: transform var(--step) var(--step-ease), opacity var(--step) ease; }
-.info-ghost { pointer-events: none; }
 /* The carousel's theme ("Thriller night"), over the title while the hero has focus. */
 .hero-eyebrow { display: none; }
-.home.in-hero .hero-eyebrow:not(:empty) { display: block; margin-bottom: 14px; font: 700 24px var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.home.in-hero .hero-eyebrow:not(:empty) { display: block; margin-bottom: 15px; font: 700 20px var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.home.in-nav .hero-info { opacity: 0.5; }
+/* Stepping between rows (ui/stepinfo.js): the details move with their row. */
+.hero-info.info-step, .info-ghost { transition: transform var(--vstep) var(--vstep-ease), opacity var(--vstep) ease; }
+.info-ghost { pointer-events: none; }
 /* Featured carousel: Play and page dots under the summary while the hero has
    focus; the rows slide down out of the way. They hang below the text's fixed
    bottom line, so they stay put whatever the item's logo and summary. */
@@ -258,17 +254,18 @@ html.no-anim .topbar-drawer, html.no-anim .topbar-cue { transition: none; }
 .hero-dots i.on { width: 36px; background: var(--cream); }
 html.no-anim .hero-dots i { transition: none; }
 .home-rows { transition: transform 300ms var(--ease); }
-.home.in-hero .home-rows { transform: translateY(136px); }
+.home.in-hero .home-rows { transform: translateY(129px); }
 .home-rows { position: absolute; left: 0; top: 0; width: var(--W); bottom: 0; overflow: hidden; }
 /* Rows above the focused one glide up past its details and fade (ui/stepinfo.js). */
-.home .row, .rows-hero .row { transition: transform var(--step) var(--step-ease), opacity var(--step) ease; }
-.rows-hero .rows-body { transition: transform var(--step) var(--step-ease); } /* with the rows and details */
+.home .row, .rows-hero .row { transition: transform var(--vstep) var(--vstep-ease), opacity var(--vstep) ease; }
+.rows-hero .rows-body { transition: transform var(--vstep) var(--vstep-ease); } /* with the rows and details */
 html.fast .home .row, html.fast .rows-hero .row, html.no-anim .home .row, html.no-anim .rows-hero .row { transition: none; }
-.home-empty { position: absolute; left: 102px; top: 576px; font: 500 28px var(--body); color: var(--dim); }
+html.scroll-smooth.fast .home .row, html.scroll-smooth.fast .rows-hero .row { transition: transform 110ms var(--vstep-ease), opacity 110ms ease; }
+.home-empty { position: absolute; left: 102px; top: 646px; font: 500 28px var(--body); color: var(--dim); }
 
 .rows-track {
   position: absolute; top: 0; left: 0; width: var(--W);
-  will-change: transform; transition: transform var(--step) var(--step-ease);
+  will-change: transform; transition: transform var(--vstep) var(--vstep-ease);
 }
 
 /* ---------- rows + tiles ---------- */
@@ -287,10 +284,26 @@ html.fast .home .row, html.fast .rows-hero .row, html.no-anim .home .row, html.n
   height: 40px; margin-left: 102px;
   font: 600 30px/40px var(--display); color: var(--cream);
 }
+/* Wider than the screen by one wide tile's step, so the poster sliding in from
+   the right is inside the mask's layer from the start (Chromium 76 pop-in). The
+   fade stays at the screen edge; the extra is off-screen (Settings preview: .sp-row). */
 .row-clip {
-  position: relative; width: var(--W); box-sizing: content-box; padding: 24px 0; margin: -24px 0;
-  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.25) 0, #000 72px, #000 calc(100% - 72px), rgba(0, 0, 0, 0.25) 100%);
+  position: relative; width: calc(var(--row-w, var(--W)) + 480px); box-sizing: content-box; padding: 24px 0; margin: -24px 0;
+  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.25) 0, #000 72px, #000 calc(var(--row-w, var(--W)) - 72px), rgba(0, 0, 0, 0.25) var(--row-w, var(--W)));
 }
+/* Settings → Appearance → Transparency effects: off removes edge-fade masks on
+   rows, the top bar and scrollable lists (also avoids offscreen mask layers on TVs). */
+html.no-transparency .row-clip,
+html.no-transparency .nav.more-right,
+html.no-transparency .nav.more-left,
+html.no-transparency .nav.more-left.more-right,
+html.no-transparency .settings-clip,
+html.no-transparency .diary-clip,
+html.no-transparency .track-viewport.fade-bottom,
+html.no-transparency .track-viewport.fade-top,
+html.no-transparency .track-viewport.fade-top.fade-bottom,
+html.no-transparency .mp-lyrics,
+html.no-transparency .mp-lyrics.scrolled { -webkit-mask-image: none; }
 .row-track {
   position: absolute; top: 36px; left: 102px;
   will-change: transform; transition: transform 180ms var(--step-ease);
@@ -312,10 +325,26 @@ html.no-glow .ring { box-shadow: none; } /* Settings → Border glow off */
 
 .tile { position: absolute; top: 0; left: 0; }
 .tile-frame { position: relative; border-radius: 20px; overflow: hidden; background: var(--raised); }
+/* Chromium 76 (Tizen 6.0) splits GPU layers taller than 256px into 256x256
+   texture tiles; a semi-transparent or opacity-animated 330px skeleton frame
+   draws a 1px horizontal seam at y = 256px (~77% height). Keep skeleton frames
+   opaque and off their own compositor layer (no will-change, no dim-others
+   veil, no opacity animation), and pulse only row 1's first 8 via colour. */
 .tile-skeleton .tile-frame {
-  background: rgba(var(--cream-rgb), 0.05);
-  box-shadow: inset 0 0 0 1px rgba(var(--cream-rgb), 0.1);
-  animation: skel-pulse 1.6s ease-in-out infinite;
+  background: var(--raised);
+  border: 1px solid rgba(var(--cream-rgb), 0.08);
+  box-shadow: none;
+  will-change: auto !important;
+  transform: none !important;
+}
+.tile-skeleton .tile-frame::before,
+.tile-skeleton .tile-frame::after { display: none !important; }
+.row:first-child .tile-skeleton:nth-child(-n+8) .tile-frame {
+  animation: tile-skel-pulse 1.6s ease-in-out infinite;
+}
+@keyframes tile-skel-pulse {
+  0%, 100% { background: var(--bg); border-color: rgba(var(--cream-rgb), 0.05); }
+  50% { background: var(--raised); border-color: rgba(var(--cream-rgb), 0.14); }
 }
 @keyframes skel-pulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
 html.no-anim .tile-skeleton .tile-frame,
@@ -340,13 +369,12 @@ html.no-anim .ins-skel-chart { animation: none; }
   color: var(--cream); opacity: 0.22; pointer-events: none;
 }
 .tile-ph-icon svg { width: 56px; height: 56px; display: block; }
-.tile-ph-text { position: relative; z-index: 1; }
 .tile-img {
   position: absolute; top: 0; left: 0; width: 100%; height: 100%;
   object-fit: cover; opacity: 0; transition: opacity 220ms ease;
 }
 .tile-img.in { opacity: 1; }
-.tile-img.in + .tile-ph { visibility: hidden; }
+.tile-img.in ~ .tile-ph, .tile-img.in ~ .tile-ph-icon { visibility: hidden; }
 .tile-img.now, html.fast .tile-img { transition: none; }
 .tile-bar {
   position: absolute; left: 12px; right: 12px; bottom: 12px; height: 6px;
@@ -436,8 +464,9 @@ html.no-anim .ins-skel-chart { animation: none; }
 }
 /* A cut-off title on the focused tile scrolls in a loop (ui/focusfx.js), only
    in the row or grid in use; elsewhere it's the plain title with its "…". */
-.tile-cap .mq-a { padding-right: 48px; } /* the gap before it comes round again (ui/focusfx.js measures it) */
+.tile-cap .mq-a, .tile-cap .mq-b { padding-right: 48px; } /* equal halves so translateX(-50%) loops seamlessly without var() in @keyframes */
 .tile-cap .mq-b { display: none; }
+.row.active .tile.mag0 .tile-cap, .grid .tile.mag0 .tile-cap { text-overflow: clip; }
 .row.active .tile.mag0 .tile-cap .mq, .grid .tile.mag0 .tile-cap .mq {
   display: inline-block; -webkit-animation: mq-run linear infinite; animation: mq-run linear infinite; will-change: transform;
 }
@@ -446,12 +475,12 @@ html.no-anim .tile-cap .mq { -webkit-animation: none; animation: none; }
 html.no-anim .tile-cap .mq-b { display: none; }
 /* Other cut-off lines that loop (a menu's title: ui/focusfx.js loopText). */
 .mq-loop { text-overflow: clip; }
-.mq-loop .mq { display: block; -webkit-animation: mq-run linear infinite; animation: mq-run linear infinite; will-change: transform; }
-.mq-loop .mq-a { padding-right: 48px; }
+.mq-loop .mq { display: inline-block; -webkit-animation: mq-run linear infinite; animation: mq-run linear infinite; will-change: transform; }
+.mq-loop .mq-a, .mq-loop .mq-b { padding-right: 48px; }
 html.no-anim .mq-loop .mq { -webkit-animation: none; animation: none; }
 html.no-anim .mq-loop .mq-b { display: none; }
-@-webkit-keyframes mq-run { 0% { -webkit-transform: translateX(0); } 100% { -webkit-transform: translateX(var(--mq)); } }
-@keyframes mq-run { 0% { transform: translateX(0); } 100% { transform: translateX(var(--mq)); } }
+@-webkit-keyframes mq-run { 0% { -webkit-transform: translateX(0); } 100% { -webkit-transform: translateX(-50%); } }
+@keyframes mq-run { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
 .tile-sub {
   margin-top: 4px; font: 400 19px/24px var(--body); height: 24px; color: var(--dim);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -540,7 +569,6 @@ html.no-anim .lib-rail, html.no-anim .lib-letter, html.no-anim .lib-letter::befo
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-height: 59px;
 }
 .grid-list .ring { border-radius: 20px; }
-.grid.scrolled { -webkit-mask-image: linear-gradient(to bottom, transparent 32px, #000 40px); }
 
 /* ---------- detail ---------- */
 
@@ -570,10 +598,9 @@ html.no-anim .detail-body { transition: none; }
 .rating img, .rating svg { height: calc(24px * var(--ts, 1)); margin-right: 7px; vertical-align: calc(-5px * var(--ts, 1)); }
 .rating svg { width: calc(22px * var(--ts, 1)); }
 .rating-star svg { color: var(--accent); }
-.rating img.mono, html.mono-ratings .rating img { -webkit-filter: grayscale(1) brightness(1.5); filter: grayscale(1) brightness(1.5); }
+.rating img.mono { -webkit-filter: grayscale(1) brightness(1.5); filter: grayscale(1) brightness(1.5); }
 .rating-oscar svg { width: calc(13px * var(--ts, 1)); } /* the figure is narrow: its viewBox is cropped to it */
 .rating-emmy svg { width: calc(17px * var(--ts, 1)); }
-html.mono-ratings .rating-oscar svg, html.mono-ratings .rating-emmy svg { -webkit-filter: grayscale(1) brightness(1.5); filter: grayscale(1) brightness(1.5); } /* grey like the logos */
 .detail-tags { margin-top: 10px; font: 400 calc(21px * var(--ts, 1)) var(--body); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 1100px; }
 /* Settings → Title pages → Hide spoilers: the summary keeps its place but is
    hidden; ui/spoilertext.js draws it blurred in a canvas over it. */
@@ -618,15 +645,19 @@ html.mono-ratings .rating-oscar svg, html.mono-ratings .rating-emmy svg { -webki
 .btn .stars + span:empty { display: none; }
 .menu-end .stars svg { width: 24px; height: 24px; margin: 0 0 0 2px; color: var(--accent); }
 .menu-row.focus .menu-end .stars svg { color: inherit; }
-.detail-buttons .btn { height: 60px; padding: 0 28px; margin-right: 14px; border-radius: 30px; font-size: 23px; }
+.detail-buttons .btn {
+  height: 60px; padding: 0 28px; margin-right: 14px; border-radius: 30px; font-size: 23px;
+  transition: background 180ms var(--ease), color 180ms var(--ease), transform 180ms var(--ease);
+}
+.detail-buttons .btn.focus { transform: scale(1.07); }
 .detail-buttons .btn svg { width: 24px; height: 24px; margin-right: 12px; }
 .detail-buttons .btn.btn-icon { width: 60px; padding: 0; }
 .detail-buttons .btn.btn-icon svg { width: 28px; height: 28px; margin: 0; }
 /* Settings → Title pages → Button labels: round icons, the focused one
    expanding smoothly to show its label while the previous one contracts. */
 html.btn-icons .detail-buttons .btn:not(.btn-icon) { padding: 0 18px; }
-html.btn-icons .detail-buttons.animating .btn:not(.btn-icon) { transition: padding 160ms var(--ease); }
-html.btn-icons .detail-buttons .btn:not(.btn-icon).focus { padding: 0 28px; }
+html.btn-icons .detail-buttons.animating .btn:not(.btn-icon) { transition: padding 160ms var(--ease), background 180ms var(--ease), color 180ms var(--ease), transform 180ms var(--ease); }
+html.btn-icons .detail-buttons .btn:not(.btn-icon).focus { padding: 0 28px; transform: none; }
 html.btn-icons .detail-buttons .btn:not(.btn-icon) svg { margin-right: 0; }
 html.btn-icons .detail-buttons .btn:not(.btn-icon) span {
   display: inline-block; max-width: 0; margin-left: 0; opacity: 0;
@@ -638,8 +669,8 @@ html.btn-icons .detail-buttons.animating .btn:not(.btn-icon) span {
 html.btn-icons .detail-buttons .btn:not(.btn-icon).focus span {
   max-width: var(--w, 260px); margin-left: 12px; opacity: 1;
 }
-html.no-anim.btn-icons .detail-buttons.animating .btn,
-html.no-anim.btn-icons .detail-buttons.animating .btn span { transition: none; }
+html.no-anim .detail-buttons .btn,
+html.no-anim .detail-buttons.animating .btn span { transition: none; }
 html.btn-icons-only .detail-buttons .btn:not(.btn-icon) { padding: 0 18px; }
 html.btn-icons-only .detail-buttons .btn:not(.btn-icon) svg { margin-right: 0; }
 html.btn-icons-only .detail-buttons .btn span { display: none; }
@@ -754,6 +785,20 @@ html.btn-icons-only .detail-buttons .btn.btn-activity { padding: 0 12px; }
 .menu-nested + .menu-row:not(.menu-nested) { margin-top: 12px; }
 .prompt-box { width: 900px; }
 /* A newer J-FLIX: its notes scroll with ▲▼, the buttons sit under them. */
+.support-box {
+  position: absolute; left: 50%; top: 50%; width: 1020px; transform: translate(-50%, -50%);
+  padding: 40px 48px; border-radius: 26px; background: rgba(var(--raised-rgb), 0.97);
+  border: 1px solid var(--faint); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  display: flex; align-items: center;
+}
+.support-main { flex: 1; min-width: 0; }
+.support-box .menu-title { line-height: 1.3; overflow: visible; white-space: normal; }
+.support-body { margin: 16px 0 28px; font: 400 22px/1.5 var(--body); color: var(--dim); }
+.support-qr { flex: 0 0 auto; margin-left: 56px; text-align: center; }
+.support-qr-code { width: 210px; height: 210px; padding: 10px; border-radius: 14px; background: #fff; box-sizing: border-box; }
+.support-qr-code svg { display: block; width: 100%; height: 100%; }
+.support-qr-note { margin-top: 12px; font: 600 18px var(--body); color: var(--cream); }
+.support-qr-url { margin-top: 4px; font: 400 16px var(--body); color: var(--dim); }
 .update-box {
   position: absolute; left: 50%; top: 50%; width: 1100px; transform: translate(-50%, -50%);
   padding: 40px 36px 30px; border-radius: 26px; background: rgba(var(--raised-rgb), 0.97);
@@ -1146,7 +1191,7 @@ html.no-glow .whos-user.focus .whos-pic { box-shadow: 0 0 0 6px var(--accent); }
 }
 .sp-center { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
 .sp-center .sp-tile { position: relative; }
-.sp-stage, .sp-row { position: relative; width: 640px; height: 380px; }
+.sp-stage, .sp-row { position: relative; width: 640px; height: 380px; --row-w: 640px; }
 .sp-row .tile-cap { text-align: left; }
 /* Higher specificity than html.focus-magnify .ring so Row focus and Border glow
    always show the ring even when Focus style is Pop or Magnify. */
@@ -1593,6 +1638,9 @@ html.focus-magnify .ring { display: none; }
    took a library grid down to about 10 fps on the TV. */
 html.focus-magnify .tile-frame::after { will-change: auto; transition: none; }
 html.focus-magnify .tile-frame { will-change: transform; }
+/* In a grid only the focused tile grows (grid.js spread = 0); promoting all
+   40+ poster frames to GPU layers exhausts Chromium 76's tile memory on TVs. */
+html.focus-magnify .grid .tile-frame { will-change: auto; }
 html.focus-magnify .tile-frame, html.focus-magnify .tile-cap, html.focus-magnify .tile-sub { transition: transform 240ms var(--ease); }
 html.focus-magnify .row.active .tile.mag0 .tile-frame, html.focus-magnify .grid .tile.mag0 .tile-frame { transform: scale(1.1); }
 html.focus-magnify .row.active .tile.mag1 .tile-frame, html.focus-magnify .grid .tile.mag1 .tile-frame { transform: scale(1.05); }
@@ -1632,8 +1680,9 @@ html.focus-magnify .row-title { transform: translateY(-14px); } /* room for the 
    border, in 80 ms; the neighbours keep their size and nothing dims. Only two posters
    change per press, so it costs least of the styles. Border uses a compositor-only
    pseudo-element (opacity) instead of an animated box-shadow. */
+/* No will-change in Pop: promoting the focused poster to its own layer on each press
+   (and dropping it on the last one) costs a re-raster of its row; Velox's Pop has none. */
 html.focus-pop .tile-frame { will-change: auto; }
-html.focus-pop .row.active .tile-frame, html.focus-pop .grid .tile-frame { will-change: transform; }
 html.focus-pop .tile-frame, html.focus-pop .tile-cap, html.focus-pop .tile-sub { transition: transform 80ms ease-out; }
 html.focus-pop .tile-frame::before {
   content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 2;
@@ -1647,6 +1696,47 @@ html.focus-pop .row.active .tile.mag2 .tile-cap, html.focus-pop .row.active .til
 html.focus-pop .row.active .tile.mag0 .tile-frame::before, html.focus-pop .grid:not(.grid-list) .tile.mag0 .tile-frame::before { opacity: 1; }
 html.focus-pop .row-person.active .tile.mag0 .tile-frame::before { opacity: 1; }
 html.focus-pop .season:not(.in-grid) .grid .tile.mag0 .tile-frame::before, html.focus-pop .library.in-tools .grid .tile.mag0 .tile-frame::before { opacity: 0; }
+html.focus-pop-thick .tile-frame::before { border-width: 6px; }
+
+/* Glow: no border, just a soft accent halo around the focused poster. */
+html.focus-glow .ring { border-color: transparent; box-shadow: 0 0 36px 8px var(--accent-glow), 0 0 18px 2px var(--accent); }
+
+/* Lift: the focused tile rises slightly with a deeper shadow; nothing else moves. */
+html.focus-lift .ring { display: none; }
+html.focus-lift .tile-frame { transition: transform 160ms var(--ease), box-shadow 160ms var(--ease); }
+html.focus-lift .row.active .tile.mag0 .tile-frame,
+html.focus-lift .grid:not(.grid-list) .tile.mag0 .tile-frame { transform: translateY(-10px); box-shadow: 0 20px 36px rgba(0, 0, 0, 0.72), 0 0 0 2px rgba(var(--cream-rgb), 0.25); }
+html.focus-lift .season:not(.in-grid) .grid .tile.mag0 .tile-frame,
+html.focus-lift .library.in-tools .grid .tile.mag0 .tile-frame { transform: none; box-shadow: none; }
+
+/* Underline: an accent bar under the focused tile. */
+html.focus-underline .ring { border: none; box-shadow: none; background: none; }
+html.focus-underline .ring::after {
+  content: ''; position: absolute; left: 20%; right: 20%; bottom: -4px; height: 5px;
+  border-radius: 3px; background: var(--accent); box-shadow: 0 0 14px var(--accent-glow);
+}
+html.no-glow.focus-underline .ring::after { box-shadow: none; }
+
+/* Corner brackets: four L-shaped accent marks at the corners of the focused tile. */
+html.focus-corners .ring {
+  border: none; box-shadow: none; border-radius: 0;
+  background:
+    linear-gradient(var(--accent), var(--accent)) 0 0 / 26px 4px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 0 0 / 4px 26px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 100% 0 / 26px 4px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 100% 0 / 4px 26px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 0 100% / 26px 4px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 0 100% / 4px 26px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 100% 100% / 26px 4px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 100% 100% / 4px 26px no-repeat;
+}
+
+/* Double frame: thin outer accent line with a gap and thicker inner line. */
+html.focus-double .ring {
+  border: 2px solid var(--accent);
+  box-shadow: inset 0 0 0 5px var(--bg), inset 0 0 0 9px var(--accent), 0 0 22px var(--accent-glow);
+}
+html.no-glow.focus-double .ring { box-shadow: inset 0 0 0 5px var(--bg), inset 0 0 0 9px var(--accent); }
 
 /* Settings → Appearance → Focus animation off: every style jumps (after the rules above, to win). */
 html.no-anim .tile-list, html.no-anim .tile-list::before,
@@ -2221,6 +2311,12 @@ html.no-anim .diary-track, html.no-anim .diary-row::before { transition: none; }
 /* Library Recommended: match Home's exact hero and row position in Left mode. */
 .menu-left.rows-hero .hero-info { bottom: calc(var(--H) - 472px); }
 .menu-left.rows-hero .home-rows { transform: translateY(-8px); }
+/* Home: everything under the J-FLIX logo / top bar sits 100px lower. The hero (logo,
+   text, Play, dots) and the rows move together, so the gaps between them are as before
+   (ROWS_TOP in screens/home.js, .home-empty above). */
+.home .hero-info { bottom: calc(var(--H) - 543px); }
+.menu-left.home .hero-info { bottom: calc(var(--H) - 542px); }
+.menu-left.no-brand.home .hero-info { bottom: calc(var(--H) - 506px); }
 
 .sidenav-logo-host {
   position: absolute; top: 40px; left: 102px; height: 88px; align-items: center; z-index: 20; pointer-events: none;
@@ -2350,3 +2446,61 @@ html.focus-pop .row.active .tile.tile-review.mag0 .tile-frame { transform: scale
 .global-sidenav { position: absolute; top: 0; left: 0; width: var(--W); height: var(--H); z-index: 35; pointer-events: none; }
 .global-sidenav .sidenav-clock-host,
 .global-sidenav .sidenav-logo-host { display: none !important; }
+/* When the global left rail has focus, hide the underlying screen's focus highlight. */
+#app.sidenav-focus .screen .ring { opacity: 0 !important; }
+#app.sidenav-focus .screen .tile.mag0 .tile-frame { transform: none !important; box-shadow: none !important; }
+#app.sidenav-focus .screen .tile.mag0 .tile-frame::before,
+#app.sidenav-focus .screen .tile.mag0 .tile-frame::after { opacity: 0 !important; }
+#app.sidenav-focus .screen .btn.focus,
+#app.sidenav-focus .screen .act-btn.focus,
+#app.sidenav-focus .screen .chip.focus,
+#app.minimusic-focus .screen .btn.focus,
+#app.minimusic-focus .screen .act-btn.focus,
+#app.minimusic-focus .screen .chip.focus { background: rgba(var(--cream-rgb), 0.14); color: var(--cream); box-shadow: none; transform: none; }
+#app.minimusic-focus .screen .ring { opacity: 0 !important; }
+#app.minimusic-focus .screen .tile.mag0 .tile-frame { transform: none !important; box-shadow: none !important; }
+#app.minimusic-focus .screen .tile.mag0 .tile-frame::before,
+#app.minimusic-focus .screen .tile.mag0 .tile-frame::after { opacity: 0 !important; }
+
+/* Global mini music player pill: top-right, just left of the clock. */
+.mini-music {
+  position: absolute; top: 52px; right: 244px; z-index: 36;
+  display: flex; align-items: center;
+  max-width: 340px; height: 64px; padding: 0 18px 0 8px;
+  border-radius: 999px;
+  background: rgba(16, 16, 20, 0.78);
+  border: 2px solid rgba(var(--cream-rgb), 0.16);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  color: var(--cream); cursor: pointer;
+  transition: transform 160ms var(--ease), background 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease);
+}
+.mini-music.no-clock { right: 102px; }
+.mini-music.focus {
+  background: var(--cream); color: var(--bg); border-color: var(--cream);
+  transform: scale(1.06);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+.mini-music-art {
+  width: 48px; height: 48px; border-radius: 50%; object-fit: cover; flex-shrink: 0;
+  margin-right: 14px;
+  background: rgba(var(--cream-rgb), 0.12);
+}
+.mini-music-text { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.mini-music-title {
+  font: 600 18px/1.2 var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mini-music-artist {
+  margin-top: 2px;
+  font: 400 15px/1.2 var(--body); opacity: 0.72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mini-music-eq { display: flex; align-items: flex-end; height: 18px; flex-shrink: 0; margin-left: 16px; }
+.mini-music-eq i {
+  display: block; width: 3px; border-radius: 2px; background: var(--accent);
+  height: 6px; animation: miniEq 0.9s ease-in-out infinite alternate;
+}
+.mini-music-eq i + i { margin-left: 3px; }
+.mini-music.focus .mini-music-eq i { background: var(--bg); }
+.mini-music-eq i:nth-child(2) { animation-delay: 0.25s; }
+.mini-music-eq i:nth-child(3) { animation-delay: 0.5s; }
+.mini-music.paused .mini-music-eq i { animation: none; height: 4px; opacity: 0.5; }
+@keyframes miniEq { 0% { height: 4px; } 100% { height: 18px; } }
