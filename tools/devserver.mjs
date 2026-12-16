@@ -1,7 +1,7 @@
 // Dev companion for builds made with --dev:
 //  - receives logs and perf samples from the TV (POST /log) and appends them to build/tv.log
 //  - queues commands for the app, which long-polls GET /cmd
-//      curl 'localhost:8790/send?keys=down,down,right,enter'
+//      curl 'localhost:8790/send?keys=down,down,right,enter'.
 //      curl 'localhost:8790/send?eval=document.title'      (result comes back in the log)
 import { createServer } from 'node:http';
 import { appendFileSync, mkdirSync } from 'node:fs';
