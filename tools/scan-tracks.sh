@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Find files with more tracks than Samsung's player handles, by asking Plex
-# from the TV (the dev build has the server and token; see tools/tveval.sh).
+# from the TV (the dev build has the server and token; see tools/tveval.sh)
 #   tools/scan-tracks.sh [min-tracks=30] [section-key ...]
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MIN="${1:-30}"; shift
