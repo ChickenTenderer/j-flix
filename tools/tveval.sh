@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run JS in the dev build on the TV and print the result.
-#   tools/tveval.sh '__bench(["right","right"], 200)' [timeout-seconds]
+#   tools/tveval.sh '__bench(["right","right"], 200)' [timeout-seconds].
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LOG="$ROOT/build/tv.log"
 n=$(wc -l < "$LOG")
