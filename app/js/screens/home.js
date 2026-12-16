@@ -62,7 +62,8 @@ export function HomeScreen() {
   // Featured carousel (Settings → Home): a Play button and page dots under the
   // summary, shown only while focus is on the hero.
   const heroPlay = h('div', 'hero-play', info);
-  heroPlay.innerHTML = icons.play;
+  const heroPlayIcon = h('span', '', heroPlay);
+  heroPlayIcon.innerHTML = icons.play;
   const heroPlayLabel = h('span', '', heroPlay);
   const heroDots = h('div', 'hero-dots', info);
 
@@ -314,7 +315,9 @@ export function HomeScreen() {
       heroLogo.addEventListener('load', reveal, { once: true });
       heroLogo.addEventListener('error', reveal, { once: true });
     }
-    setText(heroPlayLabel, item.viewOffset ? 'Resume' : item.type === 'show' || item.type === 'season' ? 'Play next' : 'Play');
+    const opensPage = pref('carouselAction') !== 'play';
+    heroPlayIcon.innerHTML = opensPage ? icons.info : icons.play;
+    setText(heroPlayLabel, opensPage ? 'Details' : item.viewOffset ? 'Resume' : item.type === 'show' || item.type === 'season' ? 'Play next' : 'Play');
     if (heroDots.children.length !== featured.length) {
       heroDots.innerHTML = '';
       featured.forEach((_, i) => h('i', i === slide ? 'on' : '', heroDots));

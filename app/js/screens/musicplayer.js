@@ -383,6 +383,7 @@ export function MusicPlayerScreen(initial, { queue = [], history = [], radioRefi
   let openGen = 0;
   let playSession = uuid();
   let triedTranscode = false;
+  let transcodeOffset = 0; // seconds offset when a transcoded stream was restarted to seek
   let retriedDirect = false;
   let loadStartedAt = 0;
   let loadTimer = 0;
@@ -732,8 +733,12 @@ function artAccentMode() {
     prefetchWaveforms(gen);
   }
 
+  function currentSec() {
+    return transcodeOffset + (audio.currentTime || 0);
+  }
+
   function updateProgress(overrideSec) {
-    const curSec = overrideSec != null ? overrideSec : (seekTarget != null ? seekTarget : (audio.currentTime || 0));
+    const curSec = overrideSec != null ? overrideSec : (seekTarget != null ? seekTarget : currentSec());
     const durSec = durationSec();
     const curMs = Math.floor(curSec * 1000);
     const durMs = Math.floor(durSec * 1000);
@@ -745,17 +750,67 @@ function artAccentMode() {
     if (waveLevels && pref('musicWaveform')) drawWaveform(pct);
   }
 
+  function inSeekable(sec) {
+    const r = audio.seekable;
+    if (!r || !r.length) return false;
+    for (let i = 0; i < r.length; i++) {
+      if (sec >= r.start(i) - 0.5 && sec <= r.end(i) + 0.5) return true;
+    }
+    return false;
+  }
+
+  async function seekTranscode(target) {
+    const t = current();
+    const gen = openGen;
+    if (!t || !alive) return;
+    const srv = serverOf(t);
+    if (!srv) return;
+    const wasPaused = audio.paused;
+    const off = Math.max(0, Math.floor(target));
+    triedTranscode = true;
+    transcodeOffset = off;
+    playSession = 'jflix-m-' + Math.random().toString(36).slice(2, 10);
+    const tUrl = srv.audioTranscodeUrl(t, { session: playSession, offset: off });
+    updateProgress(off);
+    await srv.transcodeDecision(tUrl).catch(() => {});
+    if (!alive || gen !== openGen) return;
+    audio.src = tUrl;
+    audio.load();
+    if (!wasPaused) {
+      wantPlay = true;
+      audio.play().catch(e => {
+        if (!alive || gen !== openGen) return;
+        warn('audio seek transcode failed', e && e.message);
+      });
+    }
+    updateProgress(off);
+    syncLyrics(true);
+  }
+
+  function seekTo(target) {
+    const dur = durationSec();
+    const clamped = Math.max(0, dur > 0 ? Math.min(dur, target) : target);
+    const local = clamped - transcodeOffset;
+    // Direct play with finite duration or a buffered seekable range seeks locally;
+    // chunked/transcoded streams (duration Infinity, unbuffered target) restart with ?offset=.
+    if (local >= 0 && ((!triedTranscode && isFinite(audio.duration) && audio.duration > 0) || inSeekable(local))) {
+      try {
+        audio.currentTime = isFinite(audio.duration) && audio.duration > 0 ? Math.min(audio.duration, local) : local;
+        updateProgress(clamped);
+        syncLyrics(true);
+        return;
+      } catch (e) {}
+    }
+    seekTranscode(clamped);
+  }
+
   function commitSeek() {
     clearTimeout(seekTimer);
     seekTimer = 0;
     if (seekTarget == null) return;
     const target = seekTarget;
     seekTarget = null;
-    if (isFinite(audio.duration) && audio.duration > 0) {
-      audio.currentTime = Math.max(0, Math.min(audio.duration, target));
-    }
-    updateProgress();
-    syncLyrics(true);
+    seekTo(target);
   }
 
   function cancelSeek() {
@@ -768,7 +823,7 @@ function artAccentMode() {
   function scrubBy(dir) {
     const dur = durationSec();
     if (!dur) return;
-    const from = seekTarget != null ? seekTarget : (audio.currentTime || 0);
+    const from = seekTarget != null ? seekTarget : currentSec();
     seekTarget = Math.max(0, Math.min(Math.max(0, dur - 1), from + dir * SCRUB_STEP));
     updateProgress(seekTarget);
     clearTimeout(seekTimer);
@@ -779,7 +834,7 @@ function artAccentMode() {
     const t = current();
     if (!t || !t.ratingKey) return;
     const srv = serverOf(t);
-    const curMs = Math.floor((audio.currentTime || 0) * 1000);
+    const curMs = Math.floor(currentSec() * 1000);
     const durMs = Math.floor(durationSec() * 1000);
     if (srv && srv.timeline) {
       srv.timeline({
@@ -910,7 +965,7 @@ function artAccentMode() {
 
   function syncLyrics(force) {
     if (!lyricsOpen || !lyricsData || !lyricsData.timed || !lyricsEls.length) return;
-    const now = (audio.currentTime || 0) + 0.15;
+    const now = currentSec() + 0.15;
     let at = -1;
     const lines = lyricsData.lines;
     for (let i = 0; i < lines.length; i++) {
@@ -1042,6 +1097,7 @@ function artAccentMode() {
     const gen = ++openGen;
     playSession = uuid();
     triedTranscode = false;
+    transcodeOffset = 0;
     retriedDirect = false;
     playing = false;
     cancelSeek();
@@ -1143,7 +1199,7 @@ function artAccentMode() {
   }
 
   function prevTrack() {
-    if (audio.currentTime > 3) { audio.currentTime = 0; updateProgress(); syncLyrics(true); return; }
+    if (currentSec() > 3) { seekTo(0); return; }
     if (index > 0) loadTrack(index - 1);
     else if (repeat === 'all' && tracks.length) loadTrack(tracks.length - 1);
   }
@@ -1209,7 +1265,7 @@ function artAccentMode() {
     if (t && t.parentRatingKey) clearArtistListened(t.parentRatingKey);
     reportTimeline('stopped');
     if (repeat === 'one') {
-      audio.currentTime = 0;
+      seekTo(0);
       audio.play().catch(() => {});
       return;
     }
@@ -1312,8 +1368,8 @@ function artAccentMode() {
         case 'playpause': togglePlay(); return true;
         case 'next': nextTrack(); return true;
         case 'prev': prevTrack(); return true;
-        case 'ff': if (isFinite(audio.duration)) { audio.currentTime = Math.min(audio.duration, audio.currentTime + SEEK_STEP); updateProgress(); syncLyrics(true); } return true;
-        case 'rw': audio.currentTime = Math.max(0, audio.currentTime - SEEK_STEP); updateProgress(); syncLyrics(true); return true;
+        case 'ff': seekTo(currentSec() + SEEK_STEP); return true;
+        case 'rw': seekTo(currentSec() - SEEK_STEP); return true;
         case 'stop': forceStop = true; router.back(); return true;
         case 'back':
           if (lyricsOpen) { toggleLyrics(); return true; }

@@ -1,5 +1,6 @@
 // A titled page of rows, e.g. a library's Recommended page (its own hubs).
 import { h, setText, setSummary, setTransform, fitText, toggleClass } from '../util/dom.js';
+import * as icons from '../ui/icons.js';
 import { useAmbience, HeroArt } from '../ui/backdrop.js';
 import { showLogo } from '../ui/logo.js';
 import { prefetch } from '../ui/images.js';
@@ -117,9 +118,17 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
   }) : null;
   let titleEl = null;
   let toolEls = [];
+  const barIcons = { explore: icons.compass, watchlist: icons.bookmark };
+  const barIcon = barId && barIcons[barId];
   if (!libTabs && tools.length) {
     const head = h('header', 'ins-head' + (topBar ? ' under-bar' : ''), el);
-    if (!topBar) { titleEl = h('h1', 'ins-title', head); titleEl.textContent = title; }
+    if (barIcon) {
+      const ico = h('div', 'lib-title lib-icon', head);
+      ico.innerHTML = barIcon;
+    } else if (!topBar) {
+      titleEl = h('h1', 'ins-title', head);
+      titleEl.textContent = title;
+    }
     const choices = h('div', 'ins-choices', head);
     toolEls = tools.map(() => {
       const b = h('div', 'ins-chip', choices);
@@ -127,6 +136,10 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
       b.labelEl = h('span', '', b);
       return b;
     });
+  } else if (!libTabs && barIcon) {
+    const head = h('header', 'ins-head' + (topBar ? ' under-bar' : ''), el);
+    const ico = h('div', 'lib-title lib-icon', head);
+    ico.innerHTML = barIcon;
   } else if (!libTabs && !topBar) {
     titleEl = h('h1', 'lib-title rows-title', el);
     titleEl.textContent = title;

@@ -209,7 +209,7 @@ export function PersonScreen(person) {
           if (rowIndex > 0) { rowIndex--; render(); } else if (hasMore) { onMore = true; render(); } else return false;
           return true;
         case 'down': if (rowIndex < rows.length - 1) { rowIndex++; render(); } return true;
-        case 'left': if (row) row.move(-1); return true;
+        case 'left': if (onMore) return false; return row ? row.move(-1) : false;
         case 'right': if (row) row.move(1); return true;
         case 'enter': if (row) row.select(); return true;
         case 'menu': if (row && row.current() && row.current().remote) openRequestTitle(row.current()); else if (row) itemMenu(row.current()); return true;

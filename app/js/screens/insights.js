@@ -168,6 +168,8 @@ export function InsightsScreen({ createDiary } = {}) {
   const pagesEl = h('div', 'ins-pages', el);
   const diaryHost = h('div', 'hidden', el);
   const head = h('div', 'ins-head under-bar', el);
+  const headIcon = h('div', 'lib-title lib-icon', head);
+  headIcon.innerHTML = icons.insights;
   const choicesEl = h('div', 'ins-choices', head);
   const bar = TopNav(el, { current: 'insights' });
 

@@ -575,11 +575,13 @@ export class Server {
   }
 
   // Fallback audio transcode when the browser/TV cannot direct-play a track.
-  audioTranscodeUrl(item, { session }) {
-    return withQuery(this.uri + '/music/:/transcode/universal/start.mp3', Object.assign({}, identity(), {
+  audioTranscodeUrl(item, { session, offset = 0 }) {
+    const params = Object.assign({}, identity(), {
       path: item.key || ('/library/metadata/' + item.ratingKey),
       mediaIndex: 0, partIndex: 0, protocol: 'http', directPlay: 0, directStream: 1,
       musicBitrate: 320, maxAudioBitrate: 320, session, 'X-Plex-Token': this.token,
-    }));
+    });
+    if (offset > 0) params.offset = Math.floor(offset);
+    return withQuery(this.uri + '/music/:/transcode/universal/start.mp3', params);
   }
 }

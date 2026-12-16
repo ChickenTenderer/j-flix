@@ -1778,14 +1778,14 @@ html.no-anim .tile-frame, html.no-anim .tile-frame::before, html.no-anim .tile-f
 
 /* ---------- insights (screens/insights.js) ---------- */
 
-.ins-head { position: absolute; top: 70px; left: 102px; right: 102px; }
-.ins-head.under-bar { top: 148px; } /* below the top bar (ui/topnav.js) */
+.ins-head { position: absolute; top: 70px; left: 102px; right: 102px; display: flex; align-items: center; }
+.ins-head.under-bar { top: 52px; } /* top bar is a slide-down drawer (ui/topnav.js) */
 .ins-title { font: 700 62px/1.1 var(--display); color: var(--cream); margin: 0 0 26px; }
-.ins-choices { display: flex; }
-.ins-chip { display: inline-flex; align-items: center; height: 54px; padding: 0 22px; border-radius: 27px; font: 600 22px/54px var(--body); color: var(--dim); background: rgba(var(--cream-rgb), 0.05); }
-.ins-chip.on { color: var(--cream); background: rgba(var(--cream-rgb), 0.14); }
-.ins-chip.focus { color: var(--on-focus); background: var(--cream); }
-.ins-chip svg { width: 24px; height: 24px; margin-right: 10px; }
+.ins-choices { position: absolute; top: 101px; right: 0; display: flex; align-items: center; }
+.ins-chip { display: inline-flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 19px; font: 600 21px/38px var(--body); color: var(--cream); background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.27); }
+.ins-chip.on { background: rgba(255, 255, 255, 0.08); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.ins-chip.focus { color: var(--on-focus); background: var(--cream); box-shadow: none; }
+.ins-chip svg { width: 19px; height: 19px; margin-right: 7px; }
 .ins-who { margin-left: 30px; }
 .ins-pages { position: absolute; top: 0; left: 102px; width: calc(var(--W) - 204px); will-change: transform; transition: transform 380ms var(--ease); }
 .ins-page { height: 820px; overflow: hidden; opacity: 0; transition: opacity 300ms var(--ease); }
@@ -1863,7 +1863,7 @@ html.no-anim .tile-frame, html.no-anim .tile-frame::before, html.no-anim .tile-f
 .ins-user-name { flex: 1 1 0; min-width: 0; font: 600 22px var(--body); color: var(--cream); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ins-user-n { width: 110px; font: 500 19px var(--body); color: var(--dim); font-variant-numeric: tabular-nums; }
 /* Flex gaps as margins: Tizen 6.0's browser has no flex gap. */
-.ins-choices > * + * { margin-left: 14px; }
+.ins-choices > * + * { margin-left: 8px; }
 .ins-row > * + * { margin-left: 24px; }
 .ins-gap > * + * { margin-left: 70px; }
 .ins-heading > * + * { margin-left: 26px; }
@@ -1991,7 +1991,7 @@ html.no-anim .osd-face, html.no-anim .osd-person { transition: none; }
 .diary-embed .diary-list { top: 280px; }
 .diary-embed .diary-focus { top: 230px; }
 .diary-embed .diary-note { top: 340px; }
-.diary .lib-head.under-bar { top: 148px; }
+.diary .lib-head.under-bar { top: 52px; }
 .diary-tabs { display: flex; margin-left: auto; align-self: center; }
 .diary-tabs > * + * { margin-left: 14px; }
 .diary-focus { top: 222px; }
@@ -2317,6 +2317,7 @@ html.no-anim .diary-track, html.no-anim .diary-row::before { transition: none; }
 .home .hero-info { bottom: calc(var(--H) - 543px); }
 .menu-left.home .hero-info { bottom: calc(var(--H) - 542px); }
 .menu-left.no-brand.home .hero-info { bottom: calc(var(--H) - 506px); }
+.menu-left.no-brand.home.in-hero .home-rows { transform: translateY(93px); }
 
 .sidenav-logo-host {
   position: absolute; top: 40px; left: 102px; height: 88px; align-items: center; z-index: 20; pointer-events: none;

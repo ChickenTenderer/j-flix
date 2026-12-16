@@ -32,9 +32,9 @@ let lastSideIndex = -1;
 // current: the page the bar is on ('home', or its entry: 'explore', 'watchlist', 'insights', or sectionBarId(section)).
 export function TopNav(parent, { current = 'home' } = {}) {
   // Library screens have their own title and tabs at the top, so the bar slides
-  // down as a drawer; Home and secondary pages (Explore, Watchlist, Collections,
-  // Insights) keep the bar visible.
-  const drawer = current.indexOf('section:') === 0;
+  // Every page other than Home hides the top bar as a slide-down drawer
+  // (with the subtle ^ cue at the top); only Home keeps it pinned open.
+  const drawer = current !== 'home';
   const el = h('header', 'topbar' + (drawer ? ' topbar-drawer' : ''), parent);
   const cue = drawer ? h('div', 'topbar-cue', parent) : null;
   if (cue) cue.innerHTML = '<svg viewBox="0 0 24 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7-6 7 6"/></svg>';
@@ -398,6 +398,7 @@ export function TopNav(parent, { current = 'home' } = {}) {
       if (cur >= 0) index = cur;
     }
     if (entering && isSide()) {
+      sideOpen = true;
       if (lastSideIndex >= 0) sideIndex = Math.min(sideItems.length - 1, lastSideIndex);
       else {
         const curSide = sideItems.findIndex(isCurrent);
@@ -425,8 +426,7 @@ export function TopNav(parent, { current = 'home' } = {}) {
           }
           return true;
         }
-        if (action === 'back') { sideOpen = false; renderSide(); return true; }
-        if (action === 'right') { sideOpen = false; renderSide(); return false; }
+        if (action === 'back' || action === 'right') { sideOpen = false; renderSide(); return false; }
         return true;
       }
       if (action === 'enter') {
