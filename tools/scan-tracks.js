@@ -1,6 +1,6 @@
 // Run on the TV (dev build) by tools/scan-tracks.sh: lists files whose track
 // count (video + audio + embedded subtitles) is over a limit, the "stream
-// count exceeds 30" Samsung case. ARGS = { min, sections } is prepended.
+// count exceeds 30" Samsung case. ARGS = { min, sections } is prepended
 (async function () {
   var s;
   for (var i = 0; i < localStorage.length; i++) {
