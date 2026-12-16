@@ -47,6 +47,7 @@ J-FLIX can run a slow slideshow or collage of backdrops, posters, or your own Pl
 
 ### 6. Seerr and YouTube integrations
 You can pull Seerr requests straight from the TV, and have YouTube provide season recaps when starting a new season of your favourite show.
+
 <img width="250" height="250" alt="image" src="https://github.com/user-attachments/assets/a168ead4-56dc-4349-8b13-955702e3f163" />
 
 ### 7. Fix match and update posters
