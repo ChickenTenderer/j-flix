@@ -22,7 +22,7 @@ import * as nav from './nav.js';
 import * as store from './util/store.js';
 import { applyTheme } from './ui/theme.js';
 import { warm as warmDiscover, warmAwards, warmWatchlist, prefetchActiveWatchlist } from './plex/discover.js';
-import { onEnterDown } from './input.js';
+import { isFast, onEnterDown } from './input.js';
 import { readDeepLink } from './platform/preview.js';
 import { applyBadgeStyle, applyTextSize, pref, setPref } from './util/prefs.js';
 import { initScreensaver, wake, showScreensaver } from './ui/screensaver.js';
@@ -219,7 +219,7 @@ export function boot() {
   }
   function syncGlobalSide(screen) {
     setGlobalSideFocus(false);
-    const show = pref('menuBar') === 'left' && !!screen && !NO_SIDENAV[screen.name] && !screen.el.querySelector('.sidenav-rail');
+    const show = !!screen && !NO_SIDENAV[screen.name] && !screen.el.querySelector('.sidenav-rail');
     globalSideActive = show;
     toggleClass(globalSideHost, 'hidden', !show);
     if (!show) return;
@@ -253,6 +253,8 @@ export function boot() {
     toggleClass(miniMusicEl, 'hidden', !show);
     if (!show) { setMiniMusicFocus(false); return; }
     toggleClass(miniMusicEl, 'no-clock', clockMode() === 'off');
+    const bar = cur.el.querySelector('.topbar');
+    toggleClass(appEl, 'topbar-open', pref('menuBar') !== 'left' && !!bar && (!bar.classList.contains('topbar-drawer') || bar.classList.contains('open')));
     toggleClass(miniMusicEl, 'paused', !bg.playing);
     if (bg.thumb) miniArt.src = bg.thumb;
     setText(miniTitle, bg.title || 'Now Playing');
@@ -265,13 +267,25 @@ export function boot() {
   });
   onBackgroundMusic(() => syncMiniMusic());
 
+  // From the top bar, which keeps every key to itself: ▶ past its last entry,
+  // or ▲. Not a held key: that only means the bar, or its end.
+  function leavesTopBar(action) {
+    const bar = appEl.querySelector('.topbar.open');
+    if (!bar || isFast()) return false;
+    return action === 'up' || action === 'right' && !!bar.querySelector('.nav-item.focus:last-child');
+  }
+
   function onGlobalKey(action) {
+    if (globalSideActive && globalSide && pref('menuBar') !== 'left' && action === 'up') {
+      setGlobalSideFocus(true);
+      return true;
+    }
     if (miniMusicActive && (action === 'up' || action === 'right')) {
       setMiniMusicFocus(true);
       return true;
     }
     if (!globalSideActive || !globalSide) return false;
-    if (action === 'left') {
+    if (action === 'left' && pref('menuBar') === 'left') {
       setGlobalSideFocus(true);
       return true;
     }
@@ -287,10 +301,11 @@ export function boot() {
       if (action === 'down' || action === 'left' || action === 'back') { setMiniMusicFocus(false); return true; }
       return true;
     }
+    if (miniMusicActive && !router.hasModal() && leavesTopBar(action)) { setMiniMusicFocus(true); return true; }
     if (globalSideActive && globalSideFocused && globalSide && !router.hasModal()) {
       if (globalSide.onKey(action)) return true;
       setGlobalSideFocus(false);
-      return action === 'right';
+      return action === 'right' || action === 'down' || action === 'back'; // Back / Down only closes the bar
     }
     return false;
   });

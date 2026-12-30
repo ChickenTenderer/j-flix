@@ -11,7 +11,9 @@ import * as icons from '../ui/icons.js';
 import * as router from '../router.js';
 import { log, warn, error } from '../util/log.js';
 import { stopTheme } from '../ui/themeMusic.js';
-import { showMenu } from '../ui/menu.js';
+import { showMenu, relabel } from '../ui/menu.js';
+import { createBlend } from '../player/blend.js';
+import { lrclibLyrics } from '../plex/lrclib.js';
 import { clearArtistListened } from '../ui/tile.js';
 import { pref } from '../util/prefs.js';
 
@@ -110,7 +112,7 @@ function parseLrc(text) {
   return lines;
 }
 
-function parseLyrics(raw, stream) {
+export function parseLyrics(raw, stream) {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -373,6 +375,7 @@ export function MusicPlayerScreen(initial, { queue = [], history = [], radioRefi
   audio.preload = 'auto';
   audio.autoplay = true;
   document.body.appendChild(audio);
+  const blend = createBlend(audio);
 
   let tracks = history.concat([initial], queue);
   let index = history.length;
@@ -441,6 +444,7 @@ export function MusicPlayerScreen(initial, { queue = [], history = [], radioRefi
       toggleClass(b, 'focus', zone === 'controls' && i === btnIndex);
     });
     if (waveLevels && pref('musicWaveform')) updateProgress();
+    syncQueue();
   }
 
 function themeAccentRgb() {
@@ -788,6 +792,7 @@ function artAccentMode() {
   }
 
   function seekTo(target) {
+    blend.stop();
     const dur = durationSec();
     const clamped = Math.max(0, dur > 0 ? Math.min(dur, target) : target);
     const local = clamped - transcodeOffset;
@@ -830,11 +835,11 @@ function artAccentMode() {
     seekTimer = setTimeout(commitSeek, SEEK_COMMIT_MS);
   }
 
-  function reportTimeline(state) {
+  function reportTimeline(state, atSec = currentSec()) {
     const t = current();
     if (!t || !t.ratingKey) return;
     const srv = serverOf(t);
-    const curMs = Math.floor(currentSec() * 1000);
+    const curMs = Math.floor(atSec * 1000);
     const durMs = Math.floor(durationSec() * 1000);
     if (srv && srv.timeline) {
       srv.timeline({
@@ -1026,18 +1031,23 @@ function artAccentMode() {
     }
     const streams = (part && part.Stream) || [];
     const lyricStream = streams.find(s => s.streamType === 4 && s.key);
-    if (!lyricStream) {
-      lyricsCache.set(key, null);
-      hasLyrics = false;
-      renderControls();
-      if (lyricsOpen) renderLyricsData(null);
-      return;
-    }
     try {
-      const raw = await srv.text(lyricStream.key);
-      if (!alive || gen !== openGen) return;
-      const parsed = parseLyrics(raw, lyricStream);
-      lyricsCache.set(key, parsed);
+      let parsed = null;
+      let failure = null;
+      if (lyricStream) {
+        parsed = await srv.text(lyricStream.key).then(raw => parseLyrics(raw, lyricStream)).catch(e => { failure = e; return null; });
+        if (!alive || gen !== openGen) return;
+      }
+      // Plex has none, or lists some that turn out empty or won't load.
+      let isSettled = !failure;
+      if (!(parsed && parsed.lines.length) && pref('musicLrclib')) {
+        const found = await lrclibLyrics(t);
+        if (!alive || gen !== openGen) return;
+        parsed = parseLyrics(found, null);
+        isSettled = found != null;
+      }
+      if (failure && !(parsed && parsed.lines.length)) throw failure;
+      if (isSettled) lyricsCache.set(key, parsed);
       hasLyrics = !!(parsed && parsed.lines.length);
       renderControls();
       if (lyricsOpen) renderLyricsData(parsed);
@@ -1090,8 +1100,10 @@ function artAccentMode() {
     }
   }
 
-  async function loadTrack(i) {
+  // blended: the song before is still fading out (player/blend.js).
+  async function loadTrack(i, blended = false) {
     if (!alive || i < 0 || i >= tracks.length) return;
+    if (!blended) blend.stop();
     index = i;
     wantPlay = true;
     const gen = ++openGen;
@@ -1166,9 +1178,11 @@ function artAccentMode() {
   function togglePlay() {
     if (audio.paused) {
       wantPlay = true;
+      blend.resume();
       audio.play().catch(e => warn('audio play failed', e.message));
     } else {
       wantPlay = false;
+      blend.pause();
       audio.pause();
     }
   }
@@ -1209,19 +1223,68 @@ function artAccentMode() {
     renderControls();
   }
 
+  // The open queue: its playing row follows the music.
+  let queueItems = null;
+  let queueSig = '';
+  function syncQueue() {
+    const sig = index + ':' + playing;
+    if (!queueItems || queueSig === sig) return;
+    queueSig = sig;
+    queueItems.forEach((it, i) => {
+      if (!it.rowEl) return;
+      const isNow = i === index;
+      if (it.isNow !== isNow) { it.isNow = isNow; relabel(it, it.label, null, isNow ? icons.playingBars : icons.music); }
+      toggleClass(it.rowEl, 'queue-playing', isNow);
+      toggleClass(it.rowEl, 'queue-paused', isNow && !playing);
+    });
+  }
+
   function openQueue() {
+    queueSig = '';
+    queueItems = tracks.map((t, i) => ({
+      icon: icons.music,
+      label: (i + 1) + '.  ' + t.title,
+      end: t.duration ? clock(t.duration) : '',
+      className: 'queue-row',
+      run: () => loadTrack(i),
+    }));
     showMenu({
       title: 'Queue',
       subtitle: tracks.length + (tracks.length === 1 ? ' track' : ' tracks'),
       focus: index,
-      items: tracks.map((t, i) => ({
-        icon: i === index ? icons.play : icons.music,
-        label: (i + 1) + '.  ' + t.title,
-        end: t.duration ? clock(t.duration) : '',
-        className: 'queue-row' + (i === index ? ' queue-playing' : ''),
-        run: () => loadTrack(i),
-      })),
+      items: queueItems,
+      onClose: () => { queueItems = null; },
     });
+    syncQueue();
+  }
+
+  // The song that follows by itself, or -1 (the last one, or repeating this one).
+  function following() {
+    if (repeat === 'one') return -1;
+    if (index + 1 < tracks.length) return index + 1;
+    return repeat === 'all' && tracks.length > 1 ? 0 : -1;
+  }
+
+  // The end of a song, played out or blended into the next.
+  function trackDone(atSec) {
+    const t = current();
+    if (t && t.grandparentRatingKey) clearArtistListened(t.grandparentRatingKey);
+    if (t && t.parentRatingKey) clearArtistListened(t.parentRatingKey);
+    reportTimeline('stopped', atSec);
+  }
+
+  function tryBlend() {
+    if (!pref('musicBlend') || !playing || seekTarget != null) return;
+    const next = following();
+    const t = current();
+    if (next < 0 || !t) return;
+    const seconds = pref('musicBlendTime');
+    const isTime = blend.tick({ srv: serverOf(t), track: t, gen: openGen, now: currentSec(), length: durationSec(), seconds });
+    if (!isTime) return;
+    trackDone(durationSec()); // heard to the end, as far as Plex is concerned
+    blend.fadeIn(seconds, (tracks[next].duration || 0) / 1000 || seconds * 3);
+    loadTrack(next, true);
+    topUpRadio();
   }
 
   audio.addEventListener('loadeddata', () => {
@@ -1257,13 +1320,11 @@ function artAccentMode() {
     if (!alive) return;
     if (seekTarget == null) updateProgress();
     syncLyrics(false);
+    tryBlend();
   });
   audio.addEventListener('ended', () => {
     if (!alive) return;
-    const t = current();
-    if (t && t.grandparentRatingKey) clearArtistListened(t.grandparentRatingKey);
-    if (t && t.parentRatingKey) clearArtistListened(t.parentRatingKey);
-    reportTimeline('stopped');
+    trackDone();
     if (repeat === 'one') {
       seekTo(0);
       audio.play().catch(() => {});
@@ -1301,6 +1362,7 @@ function artAccentMode() {
     clearTimeout(lyricsCloseTimer);
     clearInterval(timelineTimer);
     reportTimeline('stopped');
+    blend.destroy();
     audio.pause();
     audio.removeAttribute('src');
     audio.load();

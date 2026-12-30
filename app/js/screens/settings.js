@@ -15,7 +15,11 @@ import { setHud, hudEnabled } from '../ui/hud.js';
 import * as router from '../router.js';
 import { ServerPicker } from './login.js';
 import { error } from '../util/log.js';
-import { clockMode } from '../util/format.js';
+import { clockMode, releaseDate } from '../util/format.js';
+import { CHECKS, TYPES as CHECK_TYPES, checkState, startCheck, stopCheck, autoFixArtwork, stopAutoFix, recheck, watchCheck } from '../plex/librarycheck.js';
+import { HubScreen } from './hub.js';
+import { itemMenu, openItem } from '../nav.js';
+import { episodeTitle } from '../ui/tile.js';
 import { QUALITIES, qualityLabel } from '../util/quality.js';
 import * as store from '../util/store.js';
 import { accentName, accents, setAccent, accentIndex, THEMES, ROLES, themeId, themeIds, themeName, setTheme, customTheme, setCustomColor, copyIntoCustom, ambientOn, setAmbient, toHsb, fromHsb } from '../ui/theme.js';
@@ -26,7 +30,8 @@ import { UI_SIZES } from '../util/screen.js';
 import { showScreensaver } from '../ui/screensaver.js';
 import { FOCUS_STYLES } from '../ui/focusfx.js';
 import { CAROUSEL_SOURCES, MIN_SCORES, RELEASED, hiddenCount, clearHidden } from '../ui/carousel.js';
-import { shelves, barShelves, homeRows, setHomeRows, arrangeHubs, withShelfRows, setShelfOnHome, moveShelf, unpinShelf } from '../util/shelves.js';
+import { shelves, barShelves, homeRows, setHomeRows, arrangeHubs, exploreRows, setExploreRows, arrangeExploreHubs, withShelfRows, setShelfOnHome, moveShelf, unpinShelf } from '../util/shelves.js';
+import { exploreHubList } from '../plex/discover.js';
 import * as icons from '../ui/icons.js';
 import { SUB_SIZES, SUB_COLOURS, SUB_POSITIONS, SUB_BACKS, SUB_BACK_CLASS, SUB_FONTS, SUB_WEIGHTS, loadSubStyle, saveSubStyle } from '../player/substyle.js';
 import { topBar, setTopBar, arrangeNav, NAV_ICONS, UNHIDEABLE } from '../util/topbar.js';
@@ -82,6 +87,15 @@ function previewBackdrop() {
   return backdropOnce;
 }
 
+const BLEND_TIMES = { 5: '5 seconds', 10: '10 seconds', 15: '15 seconds', 20: '20 seconds', 25: '25 seconds', 30: '30 seconds' };
+const CHECK_HELP = {
+  match: 'Titles Plex couldn\'t identify. OK on one opens its menu, with Fix match.',
+  poster: 'Titles without a poster or cover. OK on one opens its menu, to pick one.',
+  art: 'Movies, shows and artists without a background picture.',
+  logo: 'Movies and shows without a title logo.',
+  summary: 'Movies, shows and artists with nothing written about them.',
+};
+
 export function SettingsScreen() {
   const el = h('div', 'screen settings');
   const ambience = useAmbience();
@@ -130,7 +144,8 @@ export function SettingsScreen() {
   const clip = h('div', 'settings-clip', el);
   const list = h('div', 'settings-list', clip);
 
-  let level = 'cats'; // 'cats', 'sections' or 'rows'
+  let level = 'cats'; // 'cats', 'sections', 'rows', 'servers' or 'check'
+  let checkFrom = null; // where the library check was opened from
   let catIndex = 0;
   let secIndex = 0;
   let sections = [];
@@ -150,9 +165,11 @@ export function SettingsScreen() {
       tip({ label: 'Streaming quality', value: qualityLabel(pref('quality')), run: pickQuality, adjust: moveQuality },
         'Original plays the file as it is. A lower quality makes Plex convert it, for a slow connection.'),
       tip(cycleRow('Display', 'displayMode', DISPLAYS), 'Fit shows the whole picture with bars if needed. Stretch fills the screen.'),
+      tip(toggleRow('Sleeves', 'sleeves'), 'Looks to lay over the picture: dimmed, warm, cool, dark edges, film grain or projector. Pick one while a video plays: Options (the gear), then Sleeves.'),
       tip({ label: 'Playback info', value: store.get('playbackInfo', false) ? 'On' : 'Off', preview: 'playbackInfo', toggle: true, run: () => { store.set('playbackInfo', !store.get('playbackInfo', false)); build(); } },
         'A box in the player with the file, the stream and what\'s being converted.'),
       tip(toggleRow('Stream tags', 'streamTags'), 'Tags at the bottom left of the player\u2019s controls: the picture, sound and subtitles playing, and when Plex converts one, what it plays as and what it was.'),
+      tip(cycleRow('End time', 'endsAt', { credits: 'When the credits roll', file: 'End of the file' }), 'The time shown in the player: “Credits roll at”, or “Ends at”. A video without a mark for its credits shows when it ends.'),
       { heading: 'Audio' },
       ...trackRows('audio'),
       tip(cycleRow('Audio channels', 'audioChannels', AUDIO_CHANNELS), 'The most channels sent to the TV. More than this is mixed down by Plex.'),
@@ -160,6 +177,10 @@ export function SettingsScreen() {
       tip(toggleRow('Waveform progress bar', 'musicWaveform'), 'Show the song\'s loudness as a waveform. Off: a plain bar.'),
       tip(cycleRow('Album art accent', 'musicArtAccent', MUSIC_ART_ACCENT), 'Tint the music player from the album cover: everything, text highlights only, the waveform only, or off (use J-FLIX\'s accent).'),
       tip(toggleRow('Track info', 'musicTrackInfo'), 'Show the file type, bitrate and year in the music player.'),
+      tip(toggleRow('Blend songs', 'musicBlend'), 'The end of a song fades out while the next one fades in.'),
+      ...(pref('musicBlend') ? [tip(cycleRow('Longest blend', 'musicBlendTime', BLEND_TIMES), 'How long the two songs overlap. Short songs blend for less.')] : []),
+      tip({ label: 'Find missing lyrics', value: pref('musicLrclib') ? 'On (sends the song\'s details)' : 'Off', preview: 'musicLrclib', toggle: true, run: () => { setPref('musicLrclib', !pref('musicLrclib')); build(); } },
+        'Look on lrclib.net when Plex has no lyrics. This sends the song\'s name, artist, album and length there.'),
       tip(toggleRow('Auto-show lyrics', 'musicAutoLyrics'), 'Open the lyrics pane automatically when a song has lyrics.'),
       { heading: 'Subtitles' },
       ...trackRows('subtitles'),
@@ -176,7 +197,7 @@ export function SettingsScreen() {
         'Use the style built into an MKV file (placement and colours), or always draw subtitles in J-FLIX\u2019s style.'),
       tip({ label: 'After rewinding', value: pref('rewindSubs') ? 'Show them until it\'s back where it was' : 'Off',
         toggle: true, run: () => { setPref('rewindSubs', !pref('rewindSubs')); build(); } },
-      'With subtitles off, rewinding shows them until the video is back where it was, for “what did they say?”.'),
+      'With subtitles off, rewinding shows them until the video is back where it was, for “what did they say?”. Not when you\'ve turned them off for that title, or want them only for other languages.'),
       { heading: 'Skipping' },
       tip(cycleRow('Skip intro', 'introSkip', SKIPS), 'A Skip button over a show\'s intro, or skip it without asking.'),
       tip(cycleRow('Skip credits', 'credits', SKIPS), 'At the final credits: a button to go on, or go on by itself.'),
@@ -205,18 +226,20 @@ export function SettingsScreen() {
     { name: 'Home', icon: icons.home, blurb: 'What J-FLIX opens on, the top bar, Home\'s rows and carousel.', rows: () => [
       { heading: 'Start and menu bar' },
       tip({ label: 'Start on', value: startLabel(), run: () => pickStart(), adjust: moveStart }, 'What J-FLIX opens at launch: Home, Explore, a library or something pinned. ◀▶ steps through them. Back from it goes to Home.'),
-      tip(cycleRow('Menu bar', 'menuBar', { top: 'Top', left: 'Left' }), 'Where the main menu lives: along the top of the screen, or a floating rail on the left that opens into a full menu.'),
+      tip(cycleRow('Menu bar', 'menuBar', { top: 'Top', left: 'Left' }), 'Where the main menu lives: along the top of the screen, or down the left, tucked behind a slim line until you press ◀.'),
+      ...(pref('menuBar') === 'top' ? [tip(cycleRow('Top menu on Home', 'topBarOnHome', { show: 'Show', hide: 'Hide' }), 'Show the top menu bar on Home, or tuck it behind the top line until you press ▲.')] : []),
       tip({ label: 'Menu items', value: topBarLabel(), chevron: true, run: () => editTopBar() }, 'Order the menu bar\'s entries and hide the ones you don\'t use.'),
       tip(cycleRow('Libraries in bar', 'libsInBar', { fit: 'As many as fit, then a list', list: 'All in one list', scroll: 'All in the bar (scroll)' }), 'Libraries in the top bar: as many as fit with the rest under More, all in one Libraries list, or all in the bar scrolling.'),
       tip(cycleRow('Pinned', 'shelvesInBar', { fit: 'As many as fit, then a list', list: 'All in one list' }), 'Pinned collections and playlists in the top bar: as many as fit, then a list; or all in one list.'),
       tip(cycleRow('Shuffle button plays', 'homeShuffle', SHUFFLE_MODES), 'What the Shuffle button on Home plays.'),
-      tip(toggleRow('J-FLIX logo', 'homeLogo'), 'The J-FLIX logo at the start of the menu bar.'),
+      tip(toggleRow('J-FLIX logo', 'homeLogo'), 'The J-FLIX logo at the top left of Home.'),
       { heading: 'Rows' },
       tip({ label: 'Rows on Home', value: rowsLabel(), chevron: true, run: () => editRows() }, 'Order Home\'s rows, hide some, or add playlists as rows.'),
+      tip({ label: 'Rows in Explore', value: exploreRowsLabel(), chevron: true, run: () => editExploreRows() }, 'Order Explore\'s rows or hide ones you don\'t want.'),
       tip(cycleRow('Poster size', 'homeTileSize', { small: 'Small', medium: 'Medium', large: 'Large' }), 'How big the posters and wide pictures in Home\'s rows are.'),
       tip({ label: 'Additional Rows', value: smartRowsLabel(), preview: 'smartRows', chevron: true, run: () => editSmartRows() },
         'J-FLIX\'s own rows: Top 10 this week, Because you watched, moods, film series and Airing rows (Recently aired and Airing soon).'),
-      tip(refreshRow(), 'How often Home loads its rows again while it\'s showing.'),
+      tip(refreshRow(), 'While Home or a library stays on screen, how often it looks for anything new: titles just added, and what you\'ve watched elsewhere. Only when opened: it stays as it was until you come back to it.'),
       tip(cycleRow('Trailers on Home', 'homeTrailers', HOME_TRAILERS), 'Once the focus rests on a film or show, its trailer plays in place of the backdrop, on Home and Recommended.'),
       { heading: 'Carousel' },
       tip(toggleRow('Featured carousel', 'heroCarousel'), 'Large featured titles at the top of Home.'),
@@ -262,6 +285,11 @@ export function SettingsScreen() {
       tip(toggleRow('Watched marks', 'showWatched'), 'A check on posters of what you\'ve seen.'),
       tip(toggleRow('Unwatched counts', 'showUnwatchedCount'), 'How many episodes are left, on a show\'s or season\'s poster.'),
       ...requestRows(),
+      ...(isAdmin() ? [
+        { heading: 'Library check' },
+        tip({ label: 'Library check', value: checkState() ? checkState().text : 'Not run yet', chevron: true, run: openCheck },
+          'Find missing episodes, and titles without a match, poster, background, logo or synopsis.'),
+      ] : []),
     ] },
     { name: 'Title pages', icon: icons.page, blurb: 'What a movie\'s or show\'s page shows.', rows: () => [
       { heading: 'Buttons' },
@@ -279,6 +307,7 @@ export function SettingsScreen() {
       tip({ label: 'Original title', value: ORIGINAL_TITLES[originalTitleMode()], preview: 'originalTitle', run: () => pickFrom('Original title', 'originalTitle', ORIGINAL_TITLES), adjust: moveOriginalTitle },
         'A title\'s name in its own language under its title, when the server has one that differs: as written, in Latin letters (千と千尋の神隠し → Sen to Chihiro no Kamikakushi, from Wikipedia or worked out here), or both.'),
       tip(spoilerRow(), 'For episodes you haven\'t watched to the end: hide their story; blur their pictures too; and their titles too (“Episode 3”). Home\'s trailers skip shows you\'re partway through. An episode\'s page can still show its story.'),
+      tip(cycleRow('Episode dates', 'episodeDate', { full: 'Full date', month: 'Month and year', year: 'Year only' }), 'How an episode\'s release date is written.'),
       tip(toggleRow('Missing seasons and episodes', 'showMissing'), 'Seasons and episodes that have aired but aren\'t in your library, greyed in their places.'),
       tip({
         label: 'Single-season shows',
@@ -307,7 +336,7 @@ export function SettingsScreen() {
       { heading: 'People and sound' },
       tip({ label: 'Cast photos', value: pref('castShape') === 'rounded' ? 'Rounded squares' : 'Circles', preview: 'castShape',
         toggle: true, run: () => { setPref('castShape', pref('castShape') === 'rounded' ? 'round' : 'rounded'); build(); } }, 'The shape of cast and crew photos.'),
-      tip(toggleRow('Activity from you and friends', 'showActivity'), 'Who of you and your Plex friends watched a title or put it on their Watchlist.'),
+      tip(toggleRow('Activity from you and friends', 'showActivity'), 'Who of you and your Plex friends watched a title or put it on their Watchlist. On your own server, everyone who watched it there.'),
       tip(toggleRow('Theme music', 'themeMusic'), 'A show\'s theme tune plays quietly on its pages.'),
       ...(pref('themeMusic') ? [tip({
         label: 'Theme music volume',
@@ -422,7 +451,7 @@ export function SettingsScreen() {
     'The TV\'s home bar': icons.homeBar, 'Opening and layout': icons.grid3, Watched: icons.eye,
     'Ratings and awards': icons.star, Story: icons.book, Recaps: icons.restart, 'Requests (Seerr)': icons.plusCircle, 'People and sound': icons.people,
     Theme: icons.palette, 'Size and text': icons.textSize, Focus: icons.scope, 'Posters and badges': icons.picture,
-    'Starting up': icons.sparkles, Sound: icons.audio,
+    'Starting up': icons.sparkles, Sound: icons.audio, 'Library check': icons.search,
   };
 
   // A category's sections: its rows split at each heading (rows before the
@@ -450,7 +479,7 @@ export function SettingsScreen() {
     const rows = sec.rows.filter(r => !r.heading);
     return rows.length === 1 && rows.length === sec.rows.length && !rows[0].toggle ? rows[0] : null;
   };
-  const inPlace = it => it && it.adjust && (level === 'rows' || level === 'servers' || it.lone);
+  const inPlace = it => it && it.adjust && (level === 'rows' || level === 'servers' || level === 'check' || it.lone);
 
   function enterCategory(i) {
     catIndex = i;
@@ -475,10 +504,11 @@ export function SettingsScreen() {
     if (level === 'cats') items = CATEGORIES.map((c, i) => ({ label: c.name, value: '', chevron: true, run: () => enterCategory(i) }));
     else if (level === 'sections') items = sections.map((sec, i) => lone(sec) ? Object.assign(lone(sec), { lone: true }) : { label: sec.name, value: '', chevron: true, run: () => enterSection(i) });
     else if (level === 'servers') items = serverRows();
+    else if (level === 'check') items = checkRows();
     else items = sections[secIndex] ? sections[secIndex].rows : [];
     const inSection = level === 'rows' && !single();
-    setText(eyebrow, level === 'servers' ? cat.name : inSection ? cat.name : '');
-    setText(titleEl, level === 'cats' ? 'Settings' : level === 'servers' ? 'Servers' : inSection ? sections[secIndex].name : cat.name);
+    setText(eyebrow, level === 'servers' || level === 'check' ? cat.name : inSection ? cat.name : '');
+    setText(titleEl, level === 'cats' ? 'Settings' : level === 'servers' ? 'Servers' : level === 'check' ? 'Library check' : inSection ? sections[secIndex].name : cat.name);
     list.innerHTML = '';
     index = Math.max(0, Math.min(index, items.length - 1));
     if (items[index] && items[index].heading) index = nextRow(index, 1);
@@ -831,6 +861,56 @@ export function SettingsScreen() {
       };
     }).concat([null, { label: 'Back to Plex\'s order, all shown', run: () => { setHomeRows({ order: [], hidden: [] }); build(); } }]);
     menu = showMenu({ title: 'Rows on Home', subtitle: 'OK shows or hides  ·  ◀ moves up  ·  ▶ moves down', items, focus, onClose: build, oneLine: true });
+  }
+
+  let exploreList = null;
+  function exploreRowsLabel() {
+    const r = exploreRows();
+    if (!r.order.length && !r.hidden.length) return 'As Plex orders them';
+    return r.hidden.length ? r.hidden.length + ' hidden' : 'Your order';
+  }
+  async function editExploreRows(focus = 0) {
+    if (!exploreList) {
+      try {
+        exploreList = await exploreHubList();
+      } catch (e) {
+        error('hubs for explore row settings failed', e);
+        exploreList = [];
+      }
+    }
+    const list = arrangeExploreHubs(exploreList, { keepHidden: true });
+    if (!list.length) {
+      showMenu({ title: 'Rows in Explore', subtitle: 'Couldn\'t load Explore rows.', items: [{ icon: icons.check, label: 'OK', run: () => {} }] });
+      return;
+    }
+    const ids = list.map(x => x.key);
+    let menu = null;
+    const move = (i, dir) => {
+      const j = i + dir;
+      if (j < 0 || j >= ids.length) return;
+      const t = ids[i]; ids[i] = ids[j]; ids[j] = t;
+      setExploreRows({ order: ids, hidden: exploreRows().hidden });
+      menu.close();
+      editExploreRows(j);
+    };
+    const items = list.map((x, i) => {
+      const shown = exploreRows().hidden.indexOf(x.key) === -1;
+      return {
+        icon: shown ? icons.eye : icons.eyeOff,
+        label: x.title,
+        stay: true,
+        run() {
+          const r = exploreRows();
+          r.hidden = shown ? r.hidden.concat([x.key]) : r.hidden.filter(id => id !== x.key);
+          if (!r.order.length) r.order = ids.slice();
+          setExploreRows(r);
+          menu.close();
+          editExploreRows(i);
+        },
+        adjust: dir => move(i, dir),
+      };
+    }).concat([null, { label: 'Back to Plex\'s order, all shown', run: () => { setExploreRows({ order: [], hidden: [] }); build(); } }]);
+    menu = showMenu({ title: 'Rows in Explore', subtitle: 'OK shows or hides  ·  ◀ moves up  ·  ▶ moves down', items, focus, onClose: build, oneLine: true });
   }
 
   // Home's top bar for this user: OK shows or hides an entry, ◀ ▶ move it.
@@ -1663,6 +1743,136 @@ export function SettingsScreen() {
     }));
   }
 
+  // Library → Library check (plex/librarycheck.js): run it, then each kind of
+  // gap with how many titles have it; OK lists them.
+  function openCheck() {
+    checkFrom = { level, index };
+    checkWasRunning = !!(checkState() && checkState().running);
+    fixWasRunning = anyFixRunning(checkState());
+    watchCheck(onCheck);
+    session.server.allSections().then(list => {
+      checkLibs = list.filter(s => CHECK_TYPES[s.type]);
+      if (el.isConnected && level === 'check') build();
+    }, e => error('libraries not listed', e));
+    level = 'check';
+    index = 0;
+    build();
+  }
+
+  let checkWasRunning = false;
+  let fixWasRunning = false;
+  const anyFixRunning = st => !!(st && st.fixes && Object.keys(st.fixes).some(k => st.fixes[k].running));
+  function onCheck() {
+    if (!el.isConnected || level !== 'check') return;
+    const st = checkState();
+    const fixing = anyFixRunning(st);
+    if (st.running !== checkWasRunning || fixing !== fixWasRunning) {
+      checkWasRunning = st.running;
+      fixWasRunning = fixing;
+      build();
+      return;
+    }
+    // Counting up: only the words, so the list isn't rebuilt under the focus.
+    items.forEach(it => {
+      if (!it.count) return;
+      it.value = it.count();
+      const txt = it.el && it.el.querySelector('.setting-text');
+      if (txt) txt.textContent = it.value;
+    });
+  }
+
+  // The libraries it can go through; null until listed.
+  let checkLibs = null;
+  const checkSkips = s => pref('checkSkip').indexOf(String(s.key)) !== -1;
+  function checkLibsLabel() {
+    if (!checkLibs) return '';
+    const n = checkLibs.filter(s => !checkSkips(s)).length;
+    return n === checkLibs.length ? 'All' : n ? n + ' of ' + checkLibs.length : 'None';
+  }
+  function pickCheckLibs() {
+    if (!checkLibs || !checkLibs.length) return;
+    showMenu({ title: 'Libraries to check', oneLine: true, start: 0, focus: 0, onClose: build, items: checkLibs.map(s => {
+      const row = { label: s.title, stay: true, on: !checkSkips(s), run: () => {
+        row.on = !row.on;
+        setPref('checkSkip', pref('checkSkip').filter(k => k !== String(s.key)).concat(row.on ? [] : [String(s.key)]));
+      } };
+      return row;
+    }) });
+  }
+
+  function checkRows() {
+    const st = checkState();
+    const isRunning = !!(st && st.running);
+    const titles = (n, unit) => n + ' ' + unit + (n === 1 ? '' : 's');
+    const row = (label, count, run, help) => tip({ label, value: count(), count, chevron: true, run }, help);
+    const rows = [
+      tip({ label: isRunning ? 'Stop checking' : st ? 'Check again' : 'Check now', value: st ? st.text : '', count: () => (checkState() ? checkState().text : ''),
+        run: () => { if (checkState() && checkState().running) { stopCheck(); onCheck(); } else startCheck(); } },
+        'Goes through the libraries picked below. A big one takes a few minutes; you can leave this page meanwhile.'),
+      tip({ label: 'Libraries', value: checkLibsLabel(), chevron: true, run: () => pickCheckLibs() }, 'Which libraries to go through, from the next check on.'),
+      tip(toggleRow('Include specials', 'checkSpecials'), 'Count missing specials too, from the next check on.'),
+    ];
+    if (!st) return rows;
+    const none = () => {};
+    rows.push({ heading: 'Episodes' }, row('Missing episodes', () => titles(checkState().found.episodes.length, 'show'),
+      () => (checkState().found.episodes.length ? openGaps() : none()), 'Shows with episodes that have aired but aren\'t in your library.'));
+    rows.push({ heading: 'Titles' });
+    const FIX_INFO = {
+      poster: ['Auto-fix posters', 'Automatically sets the first poster Plex has for each title missing one.'],
+      art: ['Auto-fix backgrounds', 'Automatically sets the first background Plex has for each title missing one.'],
+      logo: ['Auto-fix logos', 'Automatically sets the first logo Plex has for each title missing one.'],
+    };
+    Object.keys(CHECKS).forEach(k => {
+      rows.push(row(CHECKS[k], () => titles(checkState().found[k].length, 'title'),
+        () => (checkState().found[k].length ? openProblems(k) : none()), CHECK_HELP[k]));
+      const info = FIX_INFO[k];
+      const fx = st.fixes && st.fixes[k];
+      if (info && (st.found[k].length || fx)) {
+        const fxCount = () => { const s = checkState(); return (s && s.fixes && s.fixes[k] && s.fixes[k].text) || ''; };
+        rows.push(tip({
+          label: fx && fx.running ? 'Stop auto-fix' : info[0],
+          value: fxCount(),
+          count: fxCount,
+          run: () => {
+            const s = checkState();
+            if (s && s.fixes && s.fixes[k] && s.fixes[k].running) { stopAutoFix(); onCheck(); }
+            else if (s && s.found[k].length) autoFixArtwork(k);
+          },
+        }, info[1]));
+      }
+    });
+    return rows;
+  }
+
+  const homeTool = { icon: icons.home, label: 'Home', run: () => router.home() };
+
+  function openGaps() {
+    router.push(HubScreen({ title: 'Missing episodes', loadAll: async () => checkState().found.episodes.map(f => Object.assign({}, f.show, { gaps: f.gaps })) }, {
+      tools: [homeTool],
+      menu: item => itemMenu(item),
+      select: item => showMenu({
+        title: item.title, subtitle: 'Not in your library', oneLine: true,
+        items: [{ icon: icons.tv, label: 'Go to show', run: () => openItem(item) }].concat(item.gaps.map(g => ({
+          icon: '',
+          label: g.episode ? 'S' + (g.season.index || 0) + ' · E' + g.episode.index + '  ' + episodeTitle(g.episode) : (g.season.title || 'Season ' + g.season.index) + '  (all of it)',
+          end: g.episode && g.episode.originallyAvailableAt ? releaseDate(g.episode.originallyAvailableAt) : '',
+          run: () => openItem(item),
+        }))),
+      }),
+    }));
+  }
+
+  // OK or hold OK: the title's menu, where Fix match and the artwork are.
+  function openProblems(k) {
+    const fix = (item, reload) => itemMenu(item, { onChange: () => recheck(item).then(reload, e => error('recheck failed', e)) });
+    const page = HubScreen({ title: CHECKS[k], loadAll: async () => checkState().found[k] }, {
+      tools: [homeTool],
+      menu: item => fix(item, () => page.reload()),
+      select: item => fix(item, () => page.reload()),
+    });
+    router.push(page);
+  }
+
   function toggleRow(label, key) {
     return { label, value: pref(key) ? 'On' : 'Off', preview: key, toggle: true, run: () => { setPref(key, !pref(key)); build(); } };
   }
@@ -1950,6 +2160,7 @@ export function SettingsScreen() {
           return true;
         case 'back':
           if (level === 'servers') { level = 'rows'; index = 0; build(); return true; }
+          if (level === 'check') { level = checkFrom.level; index = checkFrom.index; build(); return true; }
           if (level === 'rows' && !single()) { level = 'sections'; index = secIndex; build(); return true; }
           if (level !== 'cats') { level = 'cats'; index = catIndex; build(); return true; }
           return false;

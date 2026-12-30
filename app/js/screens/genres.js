@@ -99,7 +99,7 @@ export function GenresScreen(section, { onPick, tabs: withTabs = false }) {
     onKey(action) {
       if (inBar) {
         if (topBar.onKey(action)) return true;
-        if (topBar.isSide && action === 'right') { setBar(false); return true; }
+        if (topBar.isSide && (action === 'right' || action === 'back')) { setBar(false); return true; }
         if (topBar.isSide && action === 'up') { setBar(false); if (libTabs) setTabs(true); return true; }
         if (topBar.isSide && action === 'down') { setBar(false); setTabs(false); return true; }
         if (!topBar.isSide && action === 'down') { setBar(false); setTabs(true); return true; }
@@ -112,7 +112,10 @@ export function GenresScreen(section, { onPick, tabs: withTabs = false }) {
         return libTabs.onKey(action);
       }
       switch (action) {
-        case 'left': if (!grid.move(-1, 0) && topBar && topBar.isSide) { setBar(true); } return true;
+        case 'left':
+          if (grid.move(-1, 0)) return true;
+          if (!topBar || !topBar.isSide) return false; // unused: the app's own left bar takes it
+          setBar(true); return true;
         case 'right': grid.move(1, 0); return true;
         case 'up':
           if (grid.index < grid.cols) { if (libTabs) { setTabs(true); return true; } return false; }

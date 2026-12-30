@@ -108,25 +108,33 @@ export function HomeScreen() {
   let reportedPaint = false;
   const fullRatings = new Map(); // serverId:ratingKey → Rating[] (hub list items only carry flat rating/audienceRating)
   const ratingInflight = new Set();
+  // An episode shows under its show's name, so its show's scores go with it:
+  // the episode's own read as a different score for the same show.
+  const ratedKey = it => (it.type === 'episode' && it.grandparentRatingKey) || it.ratingKey;
+  function heroScores(it) {
+    if (ratedKey(it) === it.ratingKey) { renderRatings(heroRatings, it, 'home'); return; }
+    const list = fullRatings.get(serverOf(it).id + ':' + ratedKey(it));
+    renderRatings(heroRatings, Object.assign({}, it, { Rating: list || [], rating: 0, audienceRating: 0 }), 'home');
+  }
   function fillRatings(items) {
     const list = Array.isArray(items) ? items : [items];
     const byServer = new Map();
     for (const it of list) {
-      if (!it || it.Rating || !it.ratingKey || it.seerr || it.remote) continue;
+      if (!it || (it.Rating && ratedKey(it) === it.ratingKey) || !it.ratingKey || it.seerr || it.remote) continue;
       const s = serverOf(it);
       if (!s) continue;
-      const key = s.id + ':' + it.ratingKey;
+      const key = s.id + ':' + ratedKey(it);
       if (fullRatings.has(key)) {
-        it.Rating = fullRatings.get(key);
-        if (heroItem === it) renderRatings(heroRatings, it, 'home');
+        if (ratedKey(it) === it.ratingKey) it.Rating = fullRatings.get(key);
+        if (heroItem === it) heroScores(it);
         continue;
       }
       if (ratingInflight.has(key)) continue;
       ratingInflight.add(key);
       let entry = byServer.get(s);
       if (!entry) { entry = { items: new Map(), keys: [] }; byServer.set(s, entry); }
-      entry.keys.push(String(it.ratingKey));
-      entry.items.set(String(it.ratingKey), it);
+      entry.keys.push(String(ratedKey(it)));
+      if (ratedKey(it) === it.ratingKey) entry.items.set(String(it.ratingKey), it);
     }
     byServer.forEach((entry, s) => {
       for (let i = 0; i < entry.keys.length; i += 20) {
@@ -144,8 +152,8 @@ export function HomeScreen() {
             if (it) {
               it.Rating = rlist;
               if (full.Guid && !it.Guid) it.Guid = full.Guid;
-              if (!dead && heroItem === it) renderRatings(heroRatings, it, 'home');
             }
+            if (!dead && heroItem && heroItem.ratingKey && serverOf(heroItem) === s && String(ratedKey(heroItem)) === rk) heroScores(heroItem);
           }
           for (const rk of chunk) {
             if (!found.has(rk)) {
@@ -199,11 +207,11 @@ export function HomeScreen() {
       : item.type === 'season' ? item.title + (item.leafCount ? '\u00a0\u00a0\u00a0' + item.leafCount + (item.leafCount === 1 ? ' episode' : ' episodes') : '') : '';
     const rest = metaLine(item, { score: false });
     setText(heroMeta, which && rest ? which + '\u00a0\u00a0\u00a0' + rest : which || rest);
-    if (!item.Rating && item.ratingKey && !item.seerr && !item.remote && server) {
-      const cached = fullRatings.get(server.id + ':' + item.ratingKey);
+    if ((!item.Rating || ratedKey(item) !== item.ratingKey) && item.ratingKey && !item.seerr && !item.remote && server) {
+      const cached = fullRatings.get(server.id + ':' + ratedKey(item));
       if (cached) {
-        item.Rating = cached;
-        renderRatings(heroRatings, item, 'home');
+        if (ratedKey(item) === item.ratingKey) item.Rating = cached;
+        heroScores(item);
       } else {
         heroRatings._item = item;
         heroRatings._html = '';
@@ -656,7 +664,7 @@ export function HomeScreen() {
     onKey(action) {
       if (zone === 'nav') {
         if (bar.onKey(action)) return true;
-        if (bar.isSide && action === 'right') { setZone(heroOn() && rowIndex === 0 ? 'hero' : rows.length ? 'rows' : 'hero'); return true; }
+        if (bar.isSide && (action === 'right' || action === 'back')) { setZone(heroOn() && rowIndex === 0 ? 'hero' : rows.length ? 'rows' : 'hero'); return true; }
         if (bar.isSide && action === 'up') { setZone(heroOn() ? 'hero' : 'rows'); return true; }
         if (bar.isSide && action === 'down') { setZone(rows.length ? 'rows' : 'hero'); return true; }
         if (!bar.isSide && action === 'down' && heroOn()) { setZone('hero'); return true; }

@@ -1148,7 +1148,7 @@ export function InsightsScreen({ createDiary } = {}) {
     onKey(action) {
       if (inBar) {
         if (bar.onKey(action)) return true;
-        if (bar.isSide && action === 'right') { inBar = false; bar.focus(false); renderHead(); return true; }
+        if (bar.isSide && (action === 'right' || action === 'back')) { inBar = false; bar.focus(false); renderHead(); return true; }
         if (bar.isSide && action === 'up') { inBar = false; bar.focus(false); inDiary = false; if (diaryView && diaryView.blur) diaryView.blur(); renderHead(); return true; }
         if (bar.isSide && action === 'down') {
           inBar = false; bar.focus(false);

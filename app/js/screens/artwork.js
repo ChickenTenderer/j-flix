@@ -113,7 +113,7 @@ export function ArtworkScreen(item, kind, { onDone } = {}) {
     onKey(action) {
       if (!row) return action !== 'back' && action !== 'up';
       switch (action) {
-        case 'left': row.move(-1); return true;
+        case 'left': return row.move(-1);
         case 'right': row.move(1); return true;
         case 'enter': row.select(); return true;
         case 'up': return false;

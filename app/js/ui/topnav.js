@@ -31,27 +31,21 @@ let lastSideIndex = -1;
 
 // current: the page the bar is on ('home', or its entry: 'explore', 'watchlist', 'insights', or sectionBarId(section)).
 export function TopNav(parent, { current = 'home' } = {}) {
-  // Library screens have their own title and tabs at the top, so the bar slides
-  // Every page other than Home hides the top bar as a slide-down drawer
-  // (with the subtle ^ cue at the top); only Home keeps it pinned open.
-  const drawer = current !== 'home';
-  const el = h('header', 'topbar' + (drawer ? ' topbar-drawer' : ''), parent);
-  const cue = drawer ? h('div', 'topbar-cue', parent) : null;
-  if (cue) cue.innerHTML = '<svg viewBox="0 0 24 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7-6 7 6"/></svg>';
-  const brand = h('div', 'brand', el);
-  const brandImg = h('img', 'brand-logo', brand);
-  brandImg.src = 'img/jflix-logo.png';
-  brandImg.alt = 'J-FLIX';
+  // The top bar is a tab on the top edge, as wide as its entries, with a slim
+  // line at the top as the left menu has at the side. Home keeps it open
+  // (Settings → Home → Top menu on Home); every other page tucks it behind the line.
+  const isDrawer = () => current !== 'home' || pref('topBarOnHome') === 'hide';
+  const el = h('header', 'topbar' + (isDrawer() ? ' topbar-drawer' : ''), parent);
+  const cue = h('div', 'topbar-cue' + (isDrawer() ? '' : ' open'), parent);
   // The nav is a clip with a sliding track, so any number of libraries fits.
   const navEl = h('nav', 'nav', el);
   const navTrack = h('div', 'nav-track', navEl);
-  const clock = addClock(el);
 
-  // Left-side menu mode (Settings → Home → Menu bar → Left): a floating rail
-  // bubble on the left edge that opens into a full J-FLIX drawer, plus a
-  // top-right clock so the top of the screen is free.
+  // Left-side menu mode (Settings → Home → Menu bar → Left): a slim line on
+  // the left edge that a box like the app's other menus slides out from.
   const isSide = () => pref('menuBar') === 'left';
   toggleClass(parent, 'menu-left', isSide());
+  // The page's own logo (Home) and clock, in either mode: they stay put while a menu moves.
   const sideLogoHost = h('div', 'sidenav-logo-host', parent);
   const sideLogoImg = h('img', 'brand-logo', sideLogoHost);
   sideLogoImg.src = 'img/jflix-logo.png';
@@ -59,21 +53,13 @@ export function TopNav(parent, { current = 'home' } = {}) {
   const sideClockHost = h('div', 'sidenav-clock-host', parent);
   const sideClock = addClock(sideClockHost);
   const railEl = h('div', 'sidenav-rail', parent);
-  const railAvatar = h('div', 'sidenav-avatar', railEl);
-  const railIcons = h('div', 'sidenav-rail-icons', railEl);
-  const railSearch = h('div', 'sidenav-rail-ico', railIcons); railSearch.innerHTML = icons.search;
-  const railHome = h('div', 'sidenav-rail-ico', railIcons); railHome.innerHTML = icons.home;
-  const railMenu = h('div', 'sidenav-rail-ico', railIcons);
-  railMenu.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
 
-  const scrimEl = h('div', 'sidenav-scrim', parent);
   const drawerEl = h('aside', 'sidenav-drawer', parent);
-  const drawerHead = h('div', 'sidenav-head', drawerEl);
-  const drawerAvatar = h('div', 'sidenav-avatar sidenav-avatar-lg', drawerHead);
-  const drawerUserWrap = h('div', 'sidenav-user', drawerHead);
-  const drawerUserName = h('div', 'sidenav-user-name', drawerUserWrap);
   const drawerClip = h('div', 'sidenav-clip', drawerEl);
   const drawerTrack = h('div', 'sidenav-track', drawerClip);
+  const drawerFoot = h('div', 'sidenav-foot', drawerEl);
+  const drawerAvatar = h('div', 'sidenav-avatar', drawerFoot);
+  const drawerUserName = h('div', 'sidenav-user-name', drawerFoot);
   function fillAvatar(box) {
     const u = session.user;
     const thumb = (u && u.thumb) || '';
@@ -89,10 +75,10 @@ export function TopNav(parent, { current = 'home' } = {}) {
       h('span', 'sidenav-initial', box).textContent = name.charAt(0).toUpperCase();
     }
   }
-  fillAvatar(railAvatar);
   fillAvatar(drawerAvatar);
 
   const NAV_PAD = 80; // wider than the 64px edge fade in app.css
+  const NAV_SIDE = 340; // kept free each side of the tab, its padding too (.topbar's max-width in app.css)
   const isCurrent = n => !!n && (n.barId || n.id) === current;
   let items = [];
   let sideItems = [];
@@ -204,7 +190,6 @@ export function TopNav(parent, { current = 'home' } = {}) {
   // user's primary order), Pinned (if any), and Secondary menus (in the user's
   // secondary order), respecting hidden items.
   function buildSide(entries, allShelves) {
-    fillAvatar(railAvatar);
     fillAvatar(drawerAvatar);
     const u = session.user;
     drawerUserName.textContent = (u && (u.title || u.username)) || 'J-FLIX';
@@ -237,7 +222,7 @@ export function TopNav(parent, { current = 'home' } = {}) {
       }
     });
     if (session.shared.length) {
-      libEntries.push({ label: 'More...', id: 'moreLibs', libs: [], icon: icons.people });
+      libEntries.push({ label: 'More', id: 'moreLibs', libs: [], icon: icons.people });
     }
 
     sideItems = [];
@@ -291,12 +276,13 @@ export function TopNav(parent, { current = 'home' } = {}) {
     if (sideOpen && n && n.sideEl) {
       const top = n.sideEl.offsetTop;
       const bottom = top + n.sideEl.offsetHeight;
-      const pad = 48;
+      const pad = 72; // clear of the fade at the foot
       if (top - pad < sideScroll) sideScroll = top - pad;
       else if (bottom + pad > sideScroll + room) sideScroll = bottom + pad - room;
     }
     sideScroll = Math.round(Math.max(0, Math.min(max, sideScroll)));
     setTransform(drawerTrack, 'translateY(' + (-sideScroll) + 'px)');
+    toggleClass(drawerClip, 'more', sideScroll < max - 1);
   }
 
   function renderSide() {
@@ -304,9 +290,8 @@ export function TopNav(parent, { current = 'home' } = {}) {
     toggleClass(parent, 'menu-left', side);
     if (!side) return;
     toggleClass(railEl, 'focus', focused && !sideOpen);
-    toggleClass(railEl, 'hidden-rail', sideOpen);
+    toggleClass(railEl, 'open', focused && sideOpen);
     toggleClass(drawerEl, 'open', focused && sideOpen);
-    toggleClass(scrimEl, 'open', focused && sideOpen);
     scrollSide();
     sideItems.forEach((n, i) => {
       toggleClass(n.sideEl, 'focus', focused && sideOpen && i === sideIndex);
@@ -317,10 +302,9 @@ export function TopNav(parent, { current = 'home' } = {}) {
   // Fewer shelves, then fewer libraries in the bar until it fits (measured,
   // so the interface size and the names' widths count).
   function fitNav() {
-    const room = navEl.clientWidth;
-    if (!room) { fitted = false; return; } // hidden: try again when shown
+    if (!navEl.clientWidth) { fitted = false; return; } // hidden: try again when shown
     fitted = true;
-    if (navTrack.offsetWidth <= room) return;
+    if (navTrack.offsetWidth <= parent.clientWidth - NAV_SIDE * 2) return;
     const shelfCount = items.filter(n => n.id === 'shelf').length;
     if (shelfCount > 0) {
       inlineShelves = shelfCount - 1;
@@ -346,7 +330,8 @@ export function TopNav(parent, { current = 'home' } = {}) {
   function scrollNav() {
     const room = navEl.clientWidth;
     if (!room) return; // hidden screen: nothing to measure
-    const max = Math.max(0, navTrack.offsetWidth - room);
+    let max = navTrack.offsetWidth - room;
+    if (max < 2) max = 0; // the tab is as wide as its entries, give or take a rounded pixel
     const n = items[index];
     if (focused && n) {
       const left = n.el.offsetLeft;
@@ -358,6 +343,7 @@ export function TopNav(parent, { current = 'home' } = {}) {
     setTransform(navTrack, 'translateX(' + (-scroll) + 'px)');
     toggleClass(navEl, 'more-left', scroll > 0);
     toggleClass(navEl, 'more-right', scroll < max - 1);
+    return max > 0;
   }
 
   function render() {
@@ -373,7 +359,11 @@ export function TopNav(parent, { current = 'home' } = {}) {
   // bar may have changed (its order, its shelves, a library).
   function show() {
     const showSideLogo = current === 'home' && pref('homeLogo');
-    toggleClass(el, 'no-brand', !pref('homeLogo'));
+    const drawer = isDrawer();
+    toggleClass(el, 'topbar-drawer', drawer);
+    toggleClass(cue, 'open', !drawer || focused);
+    const app = document.getElementById('app');
+    if (app) toggleClass(app, 'topbar-open', !isSide() && (!drawer || focused));
     toggleClass(parent, 'no-brand', !showSideLogo);
     toggleClass(sideLogoHost, 'hidden', !showSideLogo);
     toggleClass(parent, 'menu-left', isSide());
@@ -386,6 +376,7 @@ export function TopNav(parent, { current = 'home' } = {}) {
         session.server.sections().then(list => { if (alive) build(list, shared); }, () => {});
       }
     }
+    if (focused && isSide()) sideOpen = true;
     render();
   }
 
@@ -406,11 +397,13 @@ export function TopNav(parent, { current = 'home' } = {}) {
       }
     }
     toggleClass(el, 'open', on && !isSide());
-    if (cue) toggleClass(cue, 'hidden', on || isSide());
+    toggleClass(cue, 'open', !isDrawer() || on);
+    const app = document.getElementById('app');
+    if (app) toggleClass(app, 'topbar-open', !isSide() && (!isDrawer() || on));
     render();
   }
 
-  // Left, right and OK on the bar (or rail/drawer in Left mode).
+  // Left, right and OK on the bar (or the left menu in Left mode).
   function onKey(action) {
     if (isSide()) {
       if (sideOpen) {
@@ -544,7 +537,6 @@ export function TopNav(parent, { current = 'home' } = {}) {
 
   function destroy() {
     alive = false;
-    clock.stop();
     sideClock.stop();
   }
 

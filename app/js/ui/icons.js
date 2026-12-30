@@ -101,6 +101,44 @@ export const calendar = line('<rect x="3.5" y="5" width="17" height="15.5" rx="2
 export const clockIcon = line('<circle cx="12" cy="12" r="8.6"/><path d="M12 7.5V12l3 2"/>');
 export const trophy = line('<path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M8 6H5a2 2 0 0 0 0 4h3M16 6h3a2 2 0 0 1 0 4h-3M12 13v4M9 20h6M10 17h4"/>');
 export const alert = line('<circle cx="12" cy="12" r="8.6"/><path d="M12 7.5v5.5M12 16.2v.3"/>');
+// The song playing, in the queue: bars that move (app.css, .playing-bars).
+export const playingBars = '<svg class="playing-bars" viewBox="0 0 24 24"><g fill="currentColor"><rect x="4" y="4" width="4" height="16" rx="1.5"/><rect x="10" y="4" width="4" height="16" rx="1.5"/><rect x="16" y="4" width="4" height="16" rx="1.5"/></g></svg>';
+export const columns = line('<path d="M3.5 20.5h17"/><path d="M6.5 17v-5M12 17V5M17.5 17V9"/>');
 export const music = line('<path d="M9 17.5V6.5l10-2v11"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/>');
 export const radio = line('<circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9.2 9.2 0 0 0 0 13M18.5 5.5a9.2 9.2 0 0 1 0 13"/>');
 export const fire = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67zM11.71 19c-1.78 0-3.22-1.4-3.22-3.14 0-1.62 1.05-2.76 2.81-3.12 1.77-.36 3.6-1.21 4.62-2.58.39 1.29.59 2.65.59 4.04 0 2.65-2.15 4.8-4.8 4.8z"/></svg>';
+
+// Explore "Browse By Award" icons, all in the same line() style with distinct
+// trophy/emblem silhouettes for each festival or award.
+const AWARDS = [
+  // Academy Awards (Oscar statuette on tiered pedestal)
+  [/academy|oscar/i, line('<circle cx="12" cy="4.4" r="1.8"/><path d="M9.2 7.5h5.6l-.8 3.6-.8 6.4h-2.4l-.8-6.4zM9.6 10.2h4.8M8.5 17.5h7v1.8h-7zM7 19.3h10v1.7H7z"/>')],
+  // BAFTA (theatrical mask)
+  [/bafta/i, line('<path d="M5.5 4.5h13v7.5c0 4.5-3 7.8-6.5 8.8-3.5-1-6.5-4.3-6.5-8.8V4.5z"/><path d="M8.2 9.8h2.6M13.2 9.8h2.6M12 9.8v3.6M9.4 15.6c1.5 1 3.7 1 5.2 0"/>')],
+  // Berlin (Golden Bear)
+  [/berlin/i, line('<circle cx="9.2" cy="4.6" r="1.1"/><circle cx="14.8" cy="4.6" r="1.1"/><path d="M9 6.2c1.8-.9 4.2-.9 6 0l1.4 2.4c.7 1.3.4 3-.5 4.1l.6 4.8h-2.6l-.6-2.5h-2.6l-.6 2.5H7.5l.6-4.8c-.9-1.1-1.2-2.8-.5-4.1zM6.5 20h11"/>')],
+  // Cannes (Palme d'Or palm frond)
+  [/cannes/i, line('<path d="M12 20.5c0-6 .5-11.5 2.5-16.5"/><path d="M12.3 16.5c-2.8-.4-5-1.8-6.3-3.5M12.6 13c-2.8-.5-4.8-1.7-5.8-3.4M13.1 9.6c-2.3-.5-4-1.6-4.8-3M12.3 16.5c2.6-.6 4.6-2 5.7-3.8M12.6 13c2.5-.6 4.3-1.9 5.2-3.6M13.1 9.6c2-.6 3.5-1.7 4.2-3.1"/>')],
+  // Emmys (winged statuette holding atom)
+  [/emmy/i, line('<circle cx="12" cy="4.8" r="2.2"/><path d="M9.8 4.8h4.4M12 7v2.2M12 9.2L7 6.5c.6 2.6 2 4.3 4 5M12 9.2l5-2.7c-.6 2.6-2 4.3-4 5M10.8 11.5L10 17.5h4l-.8-6M8 17.5h8v2.5H8z"/>')],
+  // Golden Globes (globe wrapped in filmstrip on pedestal)
+  [/golden\s*globe/i, line('<circle cx="12" cy="8.5" r="4.8"/><path d="M6.4 10.2c3.5 1.2 7.7 1.2 11.2-1.8M7.8 6.8c2.8.8 5.8.6 8.4-.8M12 13.3v4.2M8.5 17.5h7v2.5h-7z"/>')],
+  // Independent Spirit (bird perched on pillar)
+  [/spirit/i, line('<path d="M8.5 8.5c1.5-2.5 4.2-3.5 6.8-2.5l1.7-.8-.8 2c-.6 1.5-2 2.5-3.8 2.8l-3.4.3-2 1.2z"/><path d="M10.2 10.5h3.6v7.5h-3.6zM8 18h8v2.5H8z"/>')],
+  // SXSW (South by Southwest arrow star)
+  [/sxsw/i, line('<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/><path d="M12 8.5v7M8.5 12h7"/>')],
+  // Saturn (ringed planet)
+  [/saturn/i, line('<circle cx="12" cy="12" r="4.8"/><ellipse cx="12" cy="12" rx="9.5" ry="3.4" transform="rotate(-24 12 12)"/>')],
+  // Sundance (rising sun over peak)
+  [/sundance/i, line('<path d="M4 17.5l5-5.5 3.5 3.5 2.5-2.5 5 4.5H4z"/><path d="M8.2 12a3.8 3.8 0 0 1 7.6 0M12 4.2v2.2M6.2 6.6l1.5 1.5M17.8 6.6l-1.5 1.5M4.2 11.5h2M17.8 11.5h2"/>')],
+  // Toronto (TIFF maple leaf)
+  [/toronto|tiff/i, line('<path d="M12 3l1.6 4.2 3.2-1.4-1 3.4 3.7 1.2-2.8 2.3.8 2.5-4.3-.6V20h-2.4v-5.4l-4.3.6.8-2.5-2.8-2.3 3.7-1.2-1-3.4 3.2 1.4z"/>')],
+  // Venice (Winged Lion emblem)
+  [/venice/i, line('<path d="M5 17.5h14v2H5zM7.5 17.5V13c0-2.5 1.8-4.5 4.5-4.5h3.5l2 2.2-1.5 1.8v5M9.5 10.5L5.5 6.5c2.2-.2 4.4.6 6 2M15.5 8.5c1-.8 2-1.8 2.2-3.2-1.4.4-2.6 1.2-3.4 2.2"/>')],
+];
+
+export function awardIcon(title) {
+  if (!title) return '';
+  const hit = AWARDS.find(([re]) => re.test(title));
+  return hit ? hit[1] : '';
+}

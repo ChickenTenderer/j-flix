@@ -13,6 +13,7 @@ import * as icons from '../ui/icons.js';
 import * as router from '../router.js';
 import { openItem, playItem, playMusic, itemMenu } from '../nav.js';
 import { error } from '../util/log.js';
+import { parseLyrics } from './musicplayer.js';
 
 const ARTIST_LIST_TOP = 522;
 const ARTIST_SLIDE = 420;
@@ -28,7 +29,28 @@ function releaseDate(item) {
   return item.year ? String(item.year) : '';
 }
 
-function audioTags(tracks) {
+const lyricStreamOf = t => ((t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0] && t.Media[0].Part[0].Stream) || []).find(s => s.streamType === 4 && s.key);
+
+// How many of these songs have lyrics that open. Plex can list some for a
+// song and then have nothing to give, so each is read, a few at a time.
+// null: the page was left, or the server answered for none of them.
+async function countLyrics(srv, tracks, isAlive) {
+  const todo = tracks.map(lyricStreamOf).filter(Boolean);
+  let n = 0;
+  let isSure = !todo.length;
+  const next = async () => {
+    while (todo.length && isAlive()) {
+      const s = todo.shift();
+      const parsed = await srv.text(s.key).then(raw => { isSure = true; return parseLyrics(raw, s); }, e => { if (e.status) isSure = true; return null; });
+      if (parsed && parsed.lines.length) n++;
+    }
+  };
+  await Promise.all([next(), next(), next(), next()]);
+  return isAlive() && isSure ? n : null;
+}
+
+// withLyrics: from countLyrics; null while that isn't known, and no tag.
+function audioTags(tracks, withLyrics) {
   const tags = [];
   const first = tracks.find(t => t.Media && t.Media[0]);
   if (first) {
@@ -43,12 +65,8 @@ function audioTags(tracks) {
     if (spec) tags.push(spec);
     if (m.bitrate) tags.push(m.bitrate + ' kbps');
   }
-  if (tracks.length) {
-    const withLyrics = tracks.filter(t =>
-      ((t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0] && t.Media[0].Part[0].Stream) || [])
-        .some(s => s.streamType === 4)
-    ).length;
-    tags.push(withLyrics === tracks.length ? 'Lyrics' : withLyrics > 0 ? 'Some lyrics' : 'No lyrics');
+  if (tracks.length && withLyrics != null) {
+    tags.push(withLyrics === tracks.length ? 'Lyrics' : withLyrics > 0 ? 'Partial lyrics' : 'No lyrics');
   }
   return tags;
 }
@@ -122,6 +140,7 @@ export function MusicScreen(initial) {
     trackList = h('div', 'track-list', trackViewport);
   }
 
+  let withLyrics = null; // songs on the album whose lyrics open
   function renderHeader() {
     setText(title, item.title || '');
     fitText(title, 70, 42);
@@ -148,7 +167,7 @@ export function MusicScreen(initial) {
       ].filter(Boolean).join('\u00a0\u00a0\u00a0'));
 
       flagsEl.innerHTML = '';
-      audioTags(children).forEach(t => { h('span', 'flag', flagsEl).textContent = t; });
+      audioTags(children, withLyrics).forEach(t => { h('span', 'flag', flagsEl).textContent = t; });
 
       const genres = (item.Genre || []).slice(0, 3).map(g => g.tag);
       const tagItems = genres.concat([
@@ -496,6 +515,7 @@ export function MusicScreen(initial) {
         grid.refresh();
       } else {
         renderTracks();
+        countLyrics(srv, children, () => alive).then(n => { if (n != null) { withLyrics = n; renderHeader(); } });
       }
     } catch (e) {
       error('music page failed', e);
@@ -587,7 +607,7 @@ export function MusicScreen(initial) {
       if (isArtist) {
         const cur = grid.current();
         switch (action) {
-          case 'left': grid.move(-1, 0); return true;
+          case 'left': return grid.move(-1, 0);
           case 'right': grid.move(1, 0); return true;
           case 'up':
             if (grid.index < grid.cols) {

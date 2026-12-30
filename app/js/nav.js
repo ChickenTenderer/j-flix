@@ -13,12 +13,13 @@ import { RowsScreen } from './screens/rows.js';
 import { HubScreen } from './screens/hub.js';
 import { mergedLibrary, sectionLabel, setWatchedEverywhere, PEOPLE } from './plex/shared.js';
 import { logLibraryWatched, unwatchLibrary } from './ui/watchlog.js';
+import { recentPlays, withFeed } from './plex/serverplays.js';
 import { InsightsScreen } from './screens/insights.js';
 import { DiaryScreen } from './screens/diary.js';
 import { ArtworkScreen } from './screens/artwork.js';
 import { isAdmin } from './homeUsers.js';
 import { session, onUserChange, serverOf, isShared } from './session.js';
-import { error } from './util/log.js';
+import { error, log } from './util/log.js';
 import { clock, episodeLabel, duration } from './util/format.js';
 import { episodeTitle, ago } from './ui/tile.js';
 import { showMenu, relabel } from './ui/menu.js';
@@ -29,7 +30,7 @@ import * as icons from './ui/icons.js';
 import { showFileInfo } from './ui/fileinfo.js';
 import { showRating, starIcons } from './ui/rating.js';
 import { showFixMatch } from './ui/fixmatch.js';
-import { discoverId, clipParentId, clipTitleId, onWatchlist, setWatchlisted, isWatchlistedCached, watchlist, watchlistActivity, exploreHubs, browseDiscover, browseDiscoverPage, trailerStream, listed as discoverSeasons, rateDiscover, discoverRatings } from './plex/discover.js';
+import { discoverId, clipParentId, clipTitleId, clipShowTitle, isSeasonName, metadata as discoverMetadata, onWatchlist, setWatchlisted, isWatchlistedCached, watchlist, watchlistActivity, watchActivity, exploreHubs, browseDiscover, browseDiscoverPage, trailerStream, listed as discoverSeasons, rateDiscover, discoverRatings } from './plex/discover.js';
 import { shelfFor, pinShelf, unpinShelf, forgetShelf, setShelfOnHome, renameShelf, inBar, onHome } from './util/shelves.js';
 import { showPrompt } from './ui/menu.js';
 import { editSmartCollection } from './ui/smartedit.js';
@@ -244,7 +245,7 @@ function recommendedScreen(section) {
 }
 
 // The plex.tv Watchlist, split into what this server has and what it hasn't,
-// plus recent Watchlist additions from you and your friends.
+// plus what your friends watched and recent Watchlist additions.
 const wireframe = (n = 8) => Array.from({ length: n }, () => ({ placeholder: true }));
 
 export function openWatchlist() {
@@ -263,24 +264,34 @@ export function openWatchlist() {
     const missing = [];
     let activity = [];
     let actsDone = false;
+    let watched = [];
+    let watchedDone = false;
     const remoteOf = (w, sub) => ({ type: w.type, title: w.title, year: w.year, thumb: w.thumb, guid: w.guid, ratingKey: 'discover:' + w.ratingKey, sub, remote: true });
     const compose = (final = false) => [
       { title: 'In your library', items: mine.length ? mine.slice() : (final ? [] : wireframe()) },
       { title: 'Not in your library', items: missing.length ? missing.slice() : (final ? [] : wireframe()), onSelect: openRequestTitle, onMenu: removeMenu },
-      { title: 'Activity', items: activity.length ? activity : (final || actsDone ? [] : wireframe()), onSelect: openRemote, onMenu: (it, anchor) => menuRemote(it, null, anchor), onPlay: playRemote },
+      { title: 'Watched by friends', items: watched.length ? watched : (final || watchedDone ? [] : wireframe()), onSelect: it => (it.remote ? openRemote(it) : openItem(it)), onMenu: (it, anchor) => (it.remote ? menuRemote(it, null, anchor) : itemMenu(it, { anchor, beside: !!anchor })), onPlay: it => (it.remote ? playRemote(it) : playItem(it)) },
+      { title: 'Added to Watchlists', items: activity.length ? activity : (final || actsDone ? [] : wireframe()), onSelect: openRemote, onMenu: (it, anchor) => menuRemote(it, null, anchor), onPlay: playRemote },
     ];
     const paint = () => emit(compose());
     paint();
-    const actsP = watchlistActivity(40).catch(() => []).then(acts => {
-      activity = acts.map((a, i) => ({
-        type: a.item.type, title: a.item.title, year: a.item.year, thumb: a.item.thumb, guid: a.item.guid,
-        ratingKey: 'activity:' + a.item.id + ':' + i,
-        sub: [isMe(a.name) ? 'You' : a.name, ago(a.date)].filter(Boolean).join('  ·  '),
-        remote: true,
-      }));
-      actsDone = true;
-      paint();
+    const tileOf = kind => (a, i) => ({
+      type: a.item.type, title: a.item.title, year: a.item.year, thumb: a.item.thumb, guid: a.item.guid,
+      ratingKey: kind + ':' + a.item.id + ':' + i,
+      sub: [isMe(a.name) ? 'You' : a.name, a.episode, ago(a.date)].filter(Boolean).join('  ·  '),
+      remote: true,
     });
+    const actsP = Promise.all([
+      watchlistActivity(40).catch(() => []).then(acts => { activity = acts.map(tileOf('activity')); actsDone = true; paint(); }),
+      // Your own server's history has everyone who plays from it; the feed
+      // adds what friends watched elsewhere.
+      Promise.all([watchActivity(100).catch(() => []), recentPlays(server)]).then(([acts, plays]) => {
+        watched = withFeed(plays, acts.filter(a => !isMe(a.name)).map(a => Object.assign({ watched: true }, a))).slice(0, 40)
+          .map((a, i) => (a.key ? Object.assign({}, a.item, { sub: [a.name, a.episode, a.now ? 'watching now' : ago(a.date)].filter(Boolean).join('  ·  ') }) : tileOf('watched')(a, i)));
+        watchedDone = true;
+        paint();
+      }),
+    ]);
     const list = (await watchlist(0, 100)).items; // plex.tv caps a page at 100
     // One lookup per item, a few at a time rather than up to 100 at once.
     await mapLimit(list, 6, w =>
@@ -418,7 +429,8 @@ function discoverTile(w) {
 }
 
 function browseTile(w) {
-  return { type: 'browse', title: w.title, thumb: w.thumb, art: w.art, key: w.key, sub: '', ratingKey: 'browse:' + w.key, remote: true };
+  const icon = icons.awardIcon(w.title);
+  return { type: 'browse', title: w.title, thumb: icon ? '' : w.thumb, art: icon ? '' : w.art, icon, key: w.key, sub: '', ratingKey: 'browse:' + w.key, remote: true };
 }
 
 // What OK (or Play) does on one of Explore's tiles. ctx: { filters, wlChange }.
@@ -430,8 +442,36 @@ async function menuRemote(it, onWlChange, anchor = null) {
   showRemoteMenu(it, onWlChange, anchor);
 }
 
+// The movie or show a trailer is for, asked for once. markLibrary looks it up as
+// the rows load, so holding OK on a trailer opens its menu as fast as a poster's.
+const clipTitles = new Map(); // the trailer's ratingKey → its title, or null
+onUserChange(() => clipTitles.clear());
+function findClipTitle(it) {
+  const key = it.ratingKey;
+  if (!clipTitles.has(key)) {
+    const load = async () => {
+      let m = await discoverMetadata(await clipTitleId(it.trailer));
+      if (m && (m.type === 'season' || m.type === 'episode')) m = await discoverMetadata(m.grandparentRatingKey || m.parentRatingKey);
+      return m && (m.type === 'movie' || m.type === 'show') ? m : null;
+    };
+    const asked = load().catch(() => null).then(m => {
+      if (!m && clipTitles.get(key) === asked) clipTitles.delete(key); // ask again next time
+      return m;
+    });
+    clipTitles.set(key, asked);
+  }
+  return clipTitles.get(key);
+}
+
+async function menuClip(it, onWlChange, anchor = null) {
+  const screen = router.top();
+  const title = await findClipTitle(it);
+  if (router.top() !== screen || router.hasModal()) return; // moved on meanwhile
+  menuRemote(title || Object.assign({}, it, { type: /^plex:\/\/show\//.test(it.guid) ? 'show' : 'movie' }), onWlChange, anchor);
+}
+
 function remoteAction(it, ctx, mode, anchor = null) {
-  if (it.type === 'clip') { if (mode !== 'menu') playClip(it); }
+  if (it.type === 'clip') { if (mode === 'menu') menuClip(it, ctx.wlChange, anchor); else playClip(it); }
   else if (it.type === 'browse') { if (mode !== 'menu') openBrowse(it, ctx.filters); }
   else if (mode === 'play') playRemote(it, ctx.wlChange);
   else if (mode === 'menu') menuRemote(it, ctx.wlChange, anchor);
@@ -466,10 +506,27 @@ function soon(fn) {
   return () => { if (!t) t = setTimeout(() => { t = 0; fn(); }, 150); };
 }
 
+// Trailers called just "Season 5": the show's name first, the season under it.
+function nameTrailers(items, alive, onFound) {
+  mapLimit(items.filter(it => it.type === 'clip' && isSeasonName(it.title)), 4, it => {
+    if (!alive()) return Promise.resolve();
+    return clipShowTitle(it.trailer).then(show => {
+      if (!show) { log('explore: no show named for trailer', it.title, Object.keys(it.trailer).join(',')); return; }
+      it.sub = it.title + '  ·  Trailer';
+      it.title = show;
+      if (alive()) onFound();
+    }, () => {});
+  });
+}
+
 // Asks the primary library and any connected secondary servers, title by title
 // (a few at a time), which of the Discover titles they have, marking inLibrary
 // and sharedServer. onFound runs as each answer lands.
 function markLibrary(items, alive, onFound) {
+  nameTrailers(items, alive, onFound);
+  mapLimit(items.filter(it => it.type === 'clip'), 4, it => (alive()
+    ? findClipTitle(it).then(m => m && Promise.all([findLocal(m), findShared(m)]))
+    : Promise.resolve()));
   const byGuid = new Map();
   for (const it of items) {
     if (!it.guid || (it.type !== 'movie' && it.type !== 'show' && it.type !== 'clip')) continue;

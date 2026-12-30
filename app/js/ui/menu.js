@@ -1,7 +1,7 @@
 // A list of actions over the current screen (the item menu: hold OK on a tile).
 import { h, toggleClass, setTransform } from '../util/dom.js';
 import * as router from '../router.js';
-import { loopText } from './focusfx.js';
+import { loopText, stopLoop } from './focusfx.js';
 import * as icons from './icons.js';
 
 // items: [{ label, icon?, end?, run, on?, stay?, adjust?, className?, font? }]; a null entry draws a separator.
@@ -55,10 +55,7 @@ export function showMenu({ title, subtitle, items, onClose, start = 0, focus = n
   const render = () => {
     rows.forEach((r, i) => {
       toggleClass(r.el, 'focus', i === index);
-      if (oneLine && i !== index && r.it.labelEl && r.it.labelEl.classList.contains('mq-loop')) {
-        r.it.labelEl.classList.remove('mq-loop');
-        r.it.labelEl.textContent = r.it.label;
-      }
+      if (oneLine && i !== index && r.it.labelEl) stopLoop(r.it.labelEl, r.it.label);
     });
     if (oneLine && rows[index] && rows[index].it.labelEl) loopText(rows[index].it.labelEl);
     const focused = rows[index] && rows[index].el;

@@ -13,6 +13,7 @@ import { clock, episodeLabel, timeOfDay, uuid } from '../util/format.js';
 import { CONVERT, streamLimit, connectionKind, rungsFor, originalLabel, convertCap } from '../util/quality.js';
 import * as icons from '../ui/icons.js';
 import { showLogo } from '../ui/logo.js';
+import { applySleeve, SLEEVES } from '../ui/sleeve.js';
 import { clearLogo } from './home.js';
 import * as router from '../router.js';
 import { log, warn, error } from '../util/log.js';
@@ -29,7 +30,7 @@ import { lastKeyAt } from '../ui/screensaver.js';
 import { PersonScreen } from './person.js';
 import { showMenu, relabel } from '../ui/menu.js';
 import { introDbMarkers } from '../plex/introdb.js';
-import { applyTrackChoice, recordChoice, sameLang, isForced } from '../player/tracks.js';
+import { applyTrackChoice, recordChoice, resolveTracks, sameLang, showTracks, isForced } from '../player/tracks.js';
 import { cachedTrackSettings } from '../plex/tracklangs.js';
 import { PictureSubs, embeddedSource, sidecarSource } from '../player/picturesubs.js';
 import { TextSubs, openTextTrack } from '../player/mkvtext.js';
@@ -195,6 +196,8 @@ function subtitleLabel(s) {
 export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 0, preroll = null, afterTrailers = false, watchlistId = null } = {}) {
   const el = h('div', 'screen player');
   const stage = h('div', 'player-stage', el);
+  const sleeve = h('div', 'sleeve', el);
+  applySleeve(sleeve, pref('sleeves') ? pref('sleeve') : 'off');
   const subs = h('div', 'subs', el);
   const subsText = h('span', 'subs-text', subs);
   // Lines the file places itself (ASS \an / \pos, an SRT {\an8}, WebVTT line/position).
@@ -343,6 +346,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // streams plays without waiting for it; fullRec is what it found when it lands.
   let fullDone = true;      // nothing pending (set false when the record is asked for)
   let fullRec = null;
+  let introDbPending = false; // IntroDB asked for marks Plex hasn't got
   let fullSettled = null;
   let mode = 'direct';
   let triedFallback = false;
@@ -398,6 +402,9 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     onEnd() { partEnded(); },
     onError(msg) { failed(msg); },
     onSubtitle(text, ms) {
+      // AVPlay can go on reporting the file's own text after a seek, with
+      // subtitles off or while J-FLIX draws them itself.
+      if (!isEmbeddedText(subStream) || isFileText(subStream, media)) return;
       clearTimeout(subTimer);
       // The TV's own text may still carry ASS tags ({\an8}…): those place the line.
       const tags = assTags(text);
@@ -424,12 +431,28 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       lastText = now;
       setText(tNow, clock(ms, long()));
       setText(tLeft, '−' + clock(duration - ms, long()));
-      setText(tInfo, 'Ends at ' + timeOfDay(new Date(now + (duration - ms))));
+      setText(tInfo, endsText(ms));
     }
+  }
+
+  // When the final credits start (Settings → Playback → End time), or the end
+  // of the file when there's no mark for them or they've begun. Nothing until
+  // the marks are in, rather than one time that then jumps to the other.
+  function endsText(ms) {
+    const at = t => timeOfDay(new Date(Date.now() + (t - ms)));
+    if (pref('endsAt') === 'credits') {
+      const own = (fullRec && fullRec.ratingKey === item.ratingKey ? fullRec : item).Marker || [];
+      const credits = markers.concat(own).filter(m => m.type === 'credits' && m.endTimeOffset >= duration - 60000);
+      const next = credits.find(m => m.startTimeOffset > ms);
+      if (next) return 'Credits roll at ' + at(next.startTimeOffset);
+      if (!credits.length && (!fullDone || introDbPending)) return '';
+    }
+    return 'Ends at ' + at(duration);
   }
 
   function showOsd(sticky) {
     toggleClass(el, 'osd-on', true);
+    toggleClass(document.documentElement, 'osd-up', true); // menus over it don't dim the picture again
     setText(osdClock, timeOfDay(new Date()));
     renderControls();
     renderTags();
@@ -437,11 +460,16 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     if (!sticky && !paused) osdTimer = setTimeout(hideOsd, OSD_HIDE_MS);
   }
   setText(osdClock, timeOfDay(new Date()));
-  clockTimer = setInterval(() => setText(osdClock, timeOfDay(new Date())), 5000);
+  // Paused, no time updates come: the end time moves on with the clock.
+  clockTimer = setInterval(() => {
+    setText(osdClock, timeOfDay(new Date()));
+    if (started && seekTarget == null) setText(tInfo, endsText(position));
+  }, 5000);
 
   function hideOsd() {
     clearTimeout(osdTimer);
     toggleClass(el, 'osd-on', false);
+    toggleClass(document.documentElement, 'osd-up', false);
     ctlIndex = -1;
     renderControls();
   }
@@ -1242,7 +1270,8 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const now = Date.now();
     seekCount = now - lastSeekAt < 700 ? seekCount + 1 : 0;
     lastSeekAt = now;
-    const step = seekCount < 3 ? 10000 : seekCount < 8 ? 30000 : seekCount < 16 ? 60000 : 180000;
+    // Held, the remote repeats about ten times a second: the steps grow slowly.
+    const step = seekCount < 12 ? 10000 : seekCount < 28 ? 20000 : seekCount < 50 ? 30000 : 60000;
     const from = seekTarget == null ? position : seekTarget;
     seekTarget = Math.max(0, Math.min(duration - 3000, from + dir * step));
     previewAt(seekTarget);
@@ -1288,11 +1317,15 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // the preferred one) until the video is back where it was, as in Apple's
   // player: a text file beside the video, or a text track inside a file
   // playing directly (a converted stream would have to restart for it).
+  // Not when they're off by a choice: turned off for this title, or wanted
+  // only when the audio is in another language, which this isn't.
   let rewind = null; // { until }
   let userDisabledSubs = false;
   function rewindSubs(until) {
     if (rewind) { rewind.until = Math.max(rewind.until, until); return; }
     if (!pref('rewindSubs') || subStream || userDisabledSubs || !part) return;
+    const acct = cachedTrackSettings();
+    if (!acct || acct.autoSelectSubtitle === 1 || showTracks(item).subtitle === 'off' || resolveTracks(item, part, acct).picked) return;
     const audio = playedAudio() || audioStream;
     const lang = (audio && audio.languageCode) || pref('preferredLanguage');
     const subs = streamsOf(part, 3).filter(s => sameLang(s.languageCode, lang) && !isForced(s));
@@ -1328,6 +1361,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
         toggleClass(spinner, 'on', true);
         await player.seek(target - partStart);
         toggleClass(spinner, 'on', false);
+        if (mode === 'direct') applyTracks(); // a seek can bring the file's own text back
         if (paused) togglePause();
       } else {
         await open(target);
@@ -1479,8 +1513,9 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       }
     } catch (e) { upcoming = []; }
     if (!alive) return;
-    CONTROLS[QUEUE_CTL].hidden = !upcoming.length;
-    toggleClass(ctlEls[QUEUE_CTL], 'hidden', !upcoming.length);
+    // Never for episodes: Up next covers those, and the row is full enough.
+    CONTROLS[QUEUE_CTL].hidden = !upcoming.length || item.type === 'episode';
+    toggleClass(ctlEls[QUEUE_CTL], 'hidden', CONTROLS[QUEUE_CTL].hidden);
   }
 
   function openQueue() {
@@ -1580,7 +1615,9 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     const want = type => markerMode(type) !== 'off';
     const missing = ['intro', 'recap', 'credits'].filter(t => want(t) && !markers.some(m => m.type === t));
     if (!missing.length) return;
+    introDbPending = true;
     introDbMarkers(it).then(list => {
+      introDbPending = false;
       if (!alive || item.ratingKey !== it.ratingKey) return;
       const add = list.filter(m => missing.indexOf(m.type) !== -1);
       if (!add.length) return;
@@ -1742,6 +1779,13 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // Label on the left, value on the right; ◀ ▶ change it either way and OK
   // steps forward (Sync: ◀ earlier, ▶ later, OK resets). Headings split
   // playback from the subtitle look.
+  // A look laid over the picture (ui/sleeve.js); kept for the next video too.
+  function stepSleeve(dir) {
+    const keys = Object.keys(SLEEVES);
+    setPref('sleeve', keys[(Math.max(0, keys.indexOf(pref('sleeve'))) + dir + keys.length) % keys.length]);
+    applySleeve(sleeve, pref('sleeve'));
+  }
+
   function optionRows() {
     const look = (key, list) => dir => {
       subStyle[key] = (subStyle[key] + dir + list.length) % list.length;
@@ -1752,6 +1796,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     return [
       { heading: 'Playback' },
       { label: 'Quality', value: limitNow().label, pick: pickQuality },
+      ...(pref('sleeves') ? [{ label: 'Sleeves', value: SLEEVES[pref('sleeve')] || SLEEVES.off, step: stepSleeve }] : []),
       { label: 'File info', value: '', pick: () => showFileInfo(item) },
       { label: 'Playback info', value: store.get('playbackInfo', false) ? 'On' : 'Off', step: () => setInfo(!store.get('playbackInfo', false)) },
       // Original / 5.1 / Stereo: reopens at the same spot (saved as the default too).
@@ -1815,9 +1860,10 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
   // most every 5 s while the controls show.
   const VCODECS = { hevc: 'HEVC', h264: 'H.264', av1: 'AV1', vp9: 'VP9', mpeg2video: 'MPEG-2', mpeg4: 'MPEG-4', vc1: 'VC-1' };
   const ACODECS = { eac3: 'Dolby Digital+', ac3: 'Dolby Digital', truehd: 'TrueHD', dca: 'DTS', dts: 'DTS', aac: 'AAC', flac: 'FLAC', opus: 'Opus', mp3: 'MP3', pcm: 'PCM', vorbis: 'Vorbis' };
-  const resName = h => (!h ? '' : h >= 1600 ? '4K' : h >= 900 ? '1080p' : h >= 650 ? '720p' : 'SD');
+  // By width too: a widescreen film's black bars are cut off (1920×800 is 1080p).
+  const resName = (h, w = 0) => (!h && !w ? '' : h >= 1600 || w >= 3000 ? '4K' : h >= 900 || w >= 1800 ? '1080p' : h >= 650 || w >= 1200 ? '720p' : 'SD');
   const chName = n => ({ 1: 'Mono', 2: 'Stereo', 6: '5.1', 7: '6.1', 8: '7.1' }[n] || (n ? n + ' ch' : ''));
-  const vName = (codec, height, extra) => [resName(height), VCODECS[codec] || String(codec || '').toUpperCase(), extra].filter(Boolean).join(' · ');
+  const vName = (codec, height, width, extra) => [resName(height, width), VCODECS[codec] || String(codec || '').toUpperCase(), extra].filter(Boolean).join(' · ');
   const aName = a => {
     if (!a) return '';
     const codec = a.codec === 'dca' && /ma|hd/i.test(a.profile || '') ? 'DTS-HD MA' : ACODECS[a.codec] || String(a.codec || '').toUpperCase();
@@ -1833,7 +1879,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     if (!on) return;
     const v = streamsOf(part, 1)[0] || {};
     const hdr = v.DOVIPresent ? 'Dolby Vision' : /pq|hlg|smpte2084/i.test(v.colorTrc || '') ? 'HDR' : '';
-    const fileVideo = vName(v.codec || media.videoCodec, v.height || media.height, hdr);
+    const fileVideo = vName(v.codec || media.videoCodec, v.height || media.height, v.width || media.width, hdr);
     let video = { text: fileVideo };
     let audio = { text: aName(mode === 'direct' ? playedAudio() : audioStream) };
     if (mode === 'hls') {
@@ -1847,7 +1893,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
       // The session may not say the new size: the quality it was asked for, no bigger than the file.
       const asked = +String(limitNow().resolution || '').split('x')[1] || 0;
       const height = t && (+t.height || Math.min(asked || Infinity, v.height || media.height || Infinity));
-      if (t && t.videoDecision === 'transcode') video = { text: vName(t.videoCodec, isFinite(height) ? height : 0, ''), conv: fileVideo };
+      if (t && t.videoDecision === 'transcode') video = { text: vName(t.videoCodec, isFinite(height) ? height : 0, +t.width || 0, ''), conv: fileVideo };
       if (t && t.audioDecision === 'transcode') {
         audio = { text: aName({ codec: t.audioCodec, channels: t.audioChannels }), conv: aName(audioStream) };
       }
@@ -2368,6 +2414,7 @@ export function PlayerScreen(initial, { offset = null, queue = [], mediaIndex = 
     clearInterval(cueTimer);
     clearInterval(pictureTimer);
     pictureSubs.destroy();
+    toggleClass(document.documentElement, 'osd-up', false);
     clearInterval(textTimer);
     textSubs.stop();
     stopSubStream();

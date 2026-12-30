@@ -4,6 +4,8 @@
 // otherwise ignored. The logo can also be the DVD one, tinted whole like the
 // original: img/saver-dvd.png.
 import { h } from '../util/dom.js';
+import * as store from '../util/store.js';
+import { warn } from '../util/log.js';
 import { pref } from '../util/prefs.js';
 import { W as SW, H as SH } from '../util/screen.js';
 import { session } from '../session.js';
@@ -155,9 +157,6 @@ const CAPTION_DELAY_MS = 3000;
 const COLLAGE_MS = 6000;
 const COLLAGE_COUNT = 12;
 let bd = null;
-let slides = [];
-let slidesKey = ''; // style + server id (+ photo library) the slides came from
-let slideIndex = 0;
 let slideTimer = 0;
 let capTimer = 0;
 let saverGen = 0;
@@ -186,6 +185,7 @@ function buildBackdrops() {
   bd.clock = h('div', 'saver-bd-clock', bd);
 }
 
+// Style + server id (+ photo library): what a deck was made from.
 function sourceKey(style, server) {
   return style + ':' + server.id + ':' + (style === 'photos' ? String(pref('screensaverPhotoLibrary') || '') : '');
 }
@@ -248,27 +248,88 @@ async function fetchSectionPhotos(server, sectionKey) {
   return found;
 }
 
+// The deck: every photo, poster or backdrop in the libraries, in an order drawn
+// at random, each shown once before any comes round again. Only the count is
+// asked for; a picture's record is fetched when its turn comes. The order comes
+// from a seed, kept with the place in it, so a restart goes on from there.
+// Titles added since slot in, as libraries are read oldest addition first.
+let deck = null; // { key, seed, cards: [{ path, params, at, rank, item }], pos }
+const SKIPS_MAX = 40; // titles without the picture passed over in one go
+
+function rankOf(seed, text) {
+  let n = seed >>> 0;
+  for (let i = 0; i < text.length; i++) n = Math.imul(n ^ text.charCodeAt(i), 16777619);
+  n = Math.imul(n ^ (n >>> 16), 2246822507);
+  n = Math.imul(n ^ (n >>> 13), 3266489909);
+  return (n ^ (n >>> 16)) >>> 0;
+}
+
+function shuffleDeck(d, seed) {
+  d.seed = seed;
+  d.cards.forEach(c => { c.rank = rankOf(seed, c.id); });
+  d.cards.sort((a, b) => a.rank - b.rank);
+  d.pos = 0;
+}
+
+const newSeed = () => Math.floor(Math.random() * 4294967295);
+
 async function loadSlides(style) {
   const server = session.server;
   const key = sourceKey(style, server);
-  let lists;
+  let sections;
   if (style === 'photos') {
     const all = await server.photoSections();
     const chosen = String(pref('screensaverPhotoLibrary') || '');
     const picked = chosen ? all.filter(s => String(s.key) === chosen) : all;
-    const sections = picked.length ? picked : all;
-    lists = await Promise.all(sections.map(s => fetchSectionPhotos(server, s.key)));
+    sections = picked.length ? picked : all;
   } else {
-    const sections = (await server.sections()).filter(s => s.type === 'movie' || s.type === 'show');
-    lists = await Promise.all(sections.map(s => server.get('/library/sections/' + s.key + '/all', {
-      type: s.type === 'movie' ? 1 : 2, sort: 'random', 'X-Plex-Container-Size': 40, excludeFields: 'summary',
-    }).then(mc => mc.Metadata || []).catch(() => [])));
+    sections = (await server.sections()).filter(s => s.type === 'movie' || s.type === 'show');
   }
-  const list = [].concat.apply([], lists).filter(m => style === 'photos' ? !!photoPath(m) : style === 'posters' ? !!m.thumb : !!m.art);
-  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = list[i]; list[i] = list[j]; list[j] = t; }
-  slides = list;
-  slidesKey = key;
-  slideIndex = 0;
+  const cards = [];
+  await Promise.all(sections.map(async s => {
+    const path = '/library/sections/' + s.key + '/all';
+    const params = { type: style === 'photos' ? 13 : s.type === 'movie' ? 1 : 2, sort: 'addedAt:asc' };
+    const mc = await server.get(path, Object.assign({ 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 0 }, params)).catch(() => null);
+    const total = mc ? mc.totalSize || 0 : 0;
+    for (let i = 0; i < total; i++) cards.push({ id: s.key + ':' + i, path, params, at: i });
+    // A photo library that won't list its photos in one go: a sample from its folders.
+    if (!total && style === 'photos') {
+      (await fetchSectionPhotos(server, s.key)).forEach(m => cards.push({ id: 'p' + m.ratingKey, item: m }));
+    }
+  }));
+  const saved = store.get('saverDeck:' + style);
+  const d = { key, cards, pos: 0 };
+  const isSame = saved && saved.key === key;
+  shuffleDeck(d, isSame ? saved.seed : newSeed());
+  if (isSame) {
+    const at = d.cards.findIndex(c => c.rank > saved.rank);
+    if (at < 0) shuffleDeck(d, newSeed()); else d.pos = at;
+  }
+  deck = d;
+}
+
+// The next picture to show, or null when there's none to be had.
+async function nextSlide(style) {
+  const server = session.server;
+  const d = deck;
+  if (!d || !server || d.key !== sourceKey(style, server)) return null;
+  for (let n = 0; n < Math.min(SKIPS_MAX, d.cards.length); n++) {
+    if (d.pos >= d.cards.length) shuffleDeck(d, newSeed());
+    const card = d.cards[d.pos++];
+    store.set('saverDeck:' + style, { key: d.key, seed: d.seed, rank: card.rank });
+    let it = card.item;
+    if (!it) {
+      try {
+        const mc = await server.get(card.path, Object.assign({ 'X-Plex-Container-Start': card.at, 'X-Plex-Container-Size': 1, excludeFields: 'summary' }, card.params));
+        it = (mc.Metadata || [])[0];
+      } catch (e) {
+        warn('screensaver picture failed', e.message);
+        return null;
+      }
+    }
+    if (it && (style === 'photos' ? isPhoto(it) && photoPath(it) : style === 'posters' ? it.thumb : it.art)) return it;
+  }
+  return null;
 }
 
 function setCaption(next, cap) {
@@ -289,10 +350,10 @@ function scheduleCaption(next, cap, gen) {
   }, CAPTION_DELAY_MS);
 }
 
-function showSlide(style, gen) {
+async function showSlide(style, gen) {
   const server = session.server;
-  if (!running || gen !== saverGen || !slides.length || !server || slidesKey !== sourceKey(style, server)) return;
-  const it = slides[slideIndex++ % slides.length];
+  const it = await nextSlide(style);
+  if (!it || !running || gen !== saverGen) return;
   const next = 1 - bd.front;
   const back = bd.layers[next];
   const cap = slideCaption(it, style);
@@ -331,10 +392,10 @@ function showSlide(style, gen) {
   fg.src = fgSrc;
 }
 
-function showTile(tileIdx, style, gen) {
+async function showTile(tileIdx, style, gen) {
   const server = session.server;
-  if (!running || gen !== saverGen || !slides.length || !server || slidesKey !== sourceKey(style, server)) return;
-  const it = slides[slideIndex++ % slides.length];
+  const it = await nextSlide(style);
+  if (!it || !running || gen !== saverGen) return;
   const tile = bd.tiles[tileIdx];
   const next = 1 - tile.front;
   const img = tile.layers[next];
@@ -390,8 +451,9 @@ async function startBackdrops(style) {
   el.classList.remove('hidden');
   tickClock();
   const server = session.server;
-  if (server && (!slides.length || slidesKey !== sourceKey(style, server))) {
-    try { await loadSlides(style); } catch (e) { /* stays black */ }
+  if (server) {
+    // Counted afresh each time, so new titles are in it.
+    try { await loadSlides(style); } catch (e) { warn('screensaver pictures failed', e.message); }
   }
   if (!running || gen !== saverGen) return;
   clearInterval(slideTimer);
@@ -455,13 +517,14 @@ export function lastKeyAt() {
   return lastActivity;
 }
 
-// Called for every key: true when it only woke the screensaver.
-export function wake() {
+// Called for every key: true when it only woke the screensaver. Play over a
+// paused video goes on to the player, so it plays again at once.
+export function wake(action) {
   lastActivity = Date.now();
   if (!running) return false;
   if (Date.now() < ignoreKeysUntil) return true;
   stop();
-  return true;
+  return !((action === 'play' || action === 'playpause') && document.querySelector('.screen.player.paused'));
 }
 
 // For testing: show it now.

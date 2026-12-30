@@ -138,6 +138,31 @@ export function arrangeHubs(hubs, { keepHidden = false } = {}) {
   return shown.slice().sort((a, b) => rank.get(a) - rank.get(b));
 }
 
+// Explore's rows: per-user order and hidden list (keyed by each hub's key).
+export function exploreRows() {
+  const r = store.get(key('exploreRows'));
+  return { order: (r && r.order) || [], hidden: (r && r.hidden) || [] };
+}
+
+export function setExploreRows(rows) {
+  version++;
+  store.set(key('exploreRows'), rows.order.length || rows.hidden.length ? rows : undefined);
+}
+
+export function arrangeExploreHubs(hubs, { keepHidden = false } = {}) {
+  const { order, hidden } = exploreRows();
+  const shown = keepHidden ? hubs : hubs.filter(hb => hidden.indexOf(hb.key) === -1);
+  if (!order.length) return shown;
+  const rank = new Map();
+  let last = -1;
+  shown.forEach((hb, i) => {
+    const at = order.indexOf(hb.key);
+    if (at >= 0) last = at;
+    rank.set(hb, at >= 0 ? at : last + (i + 1) / 1000);
+  });
+  return shown.slice().sort((a, b) => rank.get(a) - rank.get(b));
+}
+
 // A hub with only the fields Home renders (Home's cache, J-FLIX rows' cache).
 export function slimHub(hub) {
   // Keep the cache small: only fields the home screen renders.

@@ -312,7 +312,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
     onKey(action) {
       if (inBar) {
         if (topBar.onKey(action)) return true;
-        if (topBar.isSide && action === 'right') { inBar = false; render(); return true; }
+        if (topBar.isSide && (action === 'right' || action === 'back')) { inBar = false; render(); return true; }
         if (topBar.isSide && action === 'up') { inBar = false; inTabs = !!libTabs; inTools = !libTabs && !!tools.length; render(); return true; }
         if (topBar.isSide && action === 'down') { inBar = false; inTabs = false; inTools = false; render(); return true; }
         if (!topBar.isSide && action === 'down') { inBar = false; if (libTabs) inTabs = true; render(); return true; }
@@ -328,6 +328,7 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
         switch (action) {
           case 'left':
             if (toolIndex === 0 && topBar && topBar.isSide) { inTools = false; inBar = true; render(); return true; }
+            if (toolIndex === 0) return false; // unused: the app's own left bar takes it
             toolIndex = Math.max(0, toolIndex - 1); render(); return true;
           case 'right': toolIndex = Math.min(tools.length - 1, toolIndex + 1); render(); return true;
           case 'enter': tools[toolIndex].run({ refresh, show, refreshTools, el: toolEls[toolIndex] }); return true;
@@ -365,7 +366,14 @@ export function RowsScreen(title, load, { tabs: tabSection = null, tab = null, h
             if (withHero && rows[rowIndex]) { clearTimeout(heroTimer); showHero(rows[rowIndex].current()); }
           }
           return true;
-        case 'left': along = true; { const moved = row.move(-1); along = false; if (!moved && topBar && topBar.isSide) { inBar = true; render(); } } return true;
+        case 'left': {
+          along = true;
+          const moved = row.move(-1);
+          along = false;
+          if (moved) return true;
+          if (!topBar || !topBar.isSide) return false; // unused: the app's own left bar takes it
+          inBar = true; render(); return true;
+        }
         case 'right': along = true; row.move(1); along = false; return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': if (row.current()) row.onPlay(row.current()); return true;

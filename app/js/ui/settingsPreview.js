@@ -3,7 +3,8 @@ import { h, setText, toggleClass } from '../util/dom.js';
 import { pref, originalTitleMode } from '../util/prefs.js';
 import { hudEnabled } from './hud.js';
 import * as store from '../util/store.js';
-import { timeOfDay, clockMode, duration, clock } from '../util/format.js';
+import { timeOfDay, clockMode, duration, clock, releaseDate } from '../util/format.js';
+import { applySleeve } from './sleeve.js';
 import { session } from '../session.js';
 import { request } from '../plex/client.js';
 import { load } from './images.js';
@@ -255,13 +256,14 @@ const PREVIEW_KEYS = {
   castShape: 1, showActivity: 1,
   libraryView: 1, libraryDensity: 1, gridSpacing: 1,
   hideWatched: 1, showWatched: 1, showUnwatchedCount: 1,
-  homeLogo: 1, shelvesInBar: 1, smartRows: 1, airingRows: 1,
+  homeLogo: 1, shelvesInBar: 1, topBarOnHome: 1, smartRows: 1, airingRows: 1,
   heroCarousel: 1, carouselAction: 1, previewTiles: 1,
+  sleeves: 1, endsAt: 1, episodeDate: 1,
   displayMode: 1, playbackInfo: 1, streamTags: 1,
   introSkip: 1, credits: 1, recapSkip: 1, adSkip: 1,
   osdSummary: 1, osdArt: 1, castOnPause: 1,
   screensaverLogo: 1, screensaverLayout: 1, screensaverText: 1, screensaverGradient: 1, screensaverScene: 1,
-  musicWaveform: 1, musicArtAccent: 1, musicTrackInfo: 1, musicAutoLyrics: 1,
+  musicWaveform: 1, musicArtAccent: 1, musicTrackInfo: 1, musicAutoLyrics: 1, musicLrclib: 1, musicBlend: 1, musicBlendTime: 1,
   hud: 1,
 };
 
@@ -414,7 +416,7 @@ export function createSettingPreview(parent) {
       return;
     }
 
-    if (key === 'musicWaveform' || key === 'musicArtAccent' || key === 'musicTrackInfo' || key === 'musicAutoLyrics') {
+    if (key === 'musicWaveform' || key === 'musicArtAccent' || key === 'musicTrackInfo' || key === 'musicAutoLyrics' || key === 'musicLrclib' || key === 'musicBlend' || key === 'musicBlendTime') {
       const waveOn = !!pref('musicWaveform');
       const rawMode = pref('musicArtAccent');
       const mode = rawMode === true ? 'all' : rawMode === false ? 'off' : (rawMode || 'all');
@@ -451,6 +453,11 @@ export function createSettingPreview(parent) {
       const lyric = h('div', 'sp-music-lyric', card);
       if (key === 'musicAutoLyrics' && !pref('musicAutoLyrics')) {
         h('div', 'sp-music-lyric-line', lyric).textContent = 'Lyrics closed until opened';
+      } else if (key === 'musicLrclib') {
+        h('div', 'sp-music-lyric-line' + (pref(key) ? ' active' : ''), lyric).textContent = pref(key) ? 'Lyrics found on lrclib.net' : 'No lyrics available for this track.';
+      } else if (key === 'musicBlend' || key === 'musicBlendTime') {
+        h('div', 'sp-music-lyric-line' + (pref('musicBlend') ? ' active' : ''), lyric).textContent = pref('musicBlend')
+          ? 'The next song fades in over the last ' + pref('musicBlendTime') + ' seconds' : 'The next song starts when this one ends';
       } else {
         const l0 = (m && m.lyrics && m.lyrics[0]) || '♪  Playing from your library…';
         const l1 = (m && m.lyrics && m.lyrics[1]) || (m && m.album) || '';
@@ -914,15 +921,23 @@ export function createSettingPreview(parent) {
       return;
     }
 
-    if (key === 'homeLogo' || key === 'shelvesInBar') {
+    if (key === 'homeLogo' || key === 'shelvesInBar' || key === 'topBarOnHome') {
       const card = h('div', 'sp-card', el);
       h('div', 'sp-card-eyebrow', card).textContent = 'Top bar';
-      const bar = h('div', 'sp-topbar', card);
+      if (key === 'topBarOnHome' && pref('topBarOnHome') === 'hide') {
+        const bar = h('div', 'sp-topbar', card);
+        bar.style.justifyContent = 'center';
+        const line = h('div', '', bar);
+        line.style.cssText = 'width:120px;height:6px;border-radius:0 0 6px 6px;background:var(--accent);box-shadow:0 0 18px var(--accent-glow);';
+        h('div', 'sp-muted', card).textContent = 'Tucked behind the top line until you press ▲';
+        return;
+      }
       if (pref('homeLogo')) {
-        const lg = h('img', 'sp-logo-img', bar);
+        const lg = h('img', 'sp-logo-img', h('div', 'sp-topbar', card));
         lg.src = 'img/jflix-logo.png';
         lg.alt = 'J-FLIX';
       }
+      const bar = h('div', 'sp-topbar-tab', card);
       ['Home', 'Movies', 'TV'].forEach((n, i) => h('span', 'sp-nav' + (i === 0 ? ' active' : ''), bar).textContent = n);
       if (pref('shelvesInBar') === 'list') {
         h('span', 'sp-nav sp-nav-pill', bar).textContent = 'Pinned ▾';
@@ -1045,6 +1060,28 @@ export function createSettingPreview(parent) {
       if (store.get('playbackInfo', false)) {
         const info = h('div', 'sp-pinfo', box);
         info.textContent = 'Direct Play\nHEVC  3840×2160  ·  24 fps\nEAC3 5.1  ·  18.4 Mbps';
+      }
+      return;
+    }
+
+    if (key === 'sleeves') {
+      const box = h('div', 'sp-player', el);
+      const img = h('img', 'tile-img', box);
+      if (frameArt) load(img, frameArt);
+      applySleeve(h('div', '', box), !pref('sleeves') ? 'off' : pref('sleeve') === 'off' ? 'projector' : pref('sleeve'));
+      h('div', 'sp-line-note', el).textContent = pref('sleeves') ? 'While a video plays: Options (the gear), then Sleeves.' : 'The picture as it is.';
+      return;
+    }
+
+    if (key === 'endsAt' || key === 'episodeDate') {
+      const card = h('div', 'sp-line-card', el);
+      if (key === 'endsAt') {
+        const mins = pref('endsAt') === 'credits' ? 90 : 97;
+        h('div', 'sp-line-main', card).textContent = (pref('endsAt') === 'credits' ? 'Credits roll at ' : 'Ends at ') + timeOfDay(new Date(Date.now() + mins * 60000));
+        h('div', 'sp-line-sub', card).textContent = pref('endsAt') === 'credits' ? 'Leaves out 7 minutes of credits' : 'Counts 7 minutes of credits';
+      } else {
+        h('div', 'sp-line-main', card).textContent = (ep && ep.title) || 'The First Episode';
+        h('div', 'sp-line-sub', card).textContent = 'S1 · E1 · ' + releaseDate('2024-03-12') + ' · 52m';
       }
       return;
     }

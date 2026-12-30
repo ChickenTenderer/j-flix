@@ -5,7 +5,7 @@ import { load } from './images.js';
 import { serverOf, isShared } from '../session.js';
 import { serverColour, PEOPLE } from '../plex/shared.js';
 import { airLabel } from '../plex/airing.js';
-import { progress, episodeLabel, metaLine } from '../util/format.js';
+import { progress, episodeLabel, metaLine, releaseDate } from '../util/format.js';
 import { check, dots, bookmarkFilled, stack as stackIcon, collection as collectionIcon, personPlaceholder, film as filmIcon, tv as tvIcon, music as musicIcon } from './icons.js';
 import { pref, prefsVersion } from '../util/prefs.js';
 import { W } from '../util/screen.js';
@@ -115,8 +115,7 @@ function subFor(item, kind) {
 
 // "Aired 12 Mar 2024" for an episode that isn't in the library.
 export function airDate(iso) {
-  const t = Date.parse(iso + 'T12:00:00');
-  return t ? 'Aired ' + new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  return iso ? 'Aired ' + releaseDate(iso) : '';
 }
 
 // Settings → Title pages → Hide spoilers: an episode not yet watched to
@@ -306,10 +305,13 @@ export function fillTile(tile, item) {
     const phSvg = personPlaceholder(item);
     if (tile.ph._svg !== phSvg) { tile.ph._svg = phSvg; tile.ph.innerHTML = phSvg; }
   } else {
-    const phSvg = item.type === 'show' || item.type === 'season' || item.type === 'episode' ? tvIcon
-      : item.type === 'artist' || item.type === 'album' || item.type === 'track' ? musicIcon : filmIcon;
+    const phSvg = item.icon || (item.type === 'show' || item.type === 'season' || item.type === 'episode' ? tvIcon
+      : item.type === 'artist' || item.type === 'album' || item.type === 'track' ? musicIcon : filmIcon);
     if (tile.phIcon && tile.phIcon._svg !== phSvg) { tile.phIcon._svg = phSvg; tile.phIcon.innerHTML = phSvg; }
-    setText(tile.ph, titleFor(item, kind));
+    // An award's own icon fills the picture; its name is in the caption below.
+    const emblem = !!item.icon && !!tile.cap;
+    toggleClass(tile.el, 'tile-emblem', emblem);
+    setText(tile.ph, emblem ? '' : titleFor(item, kind));
   }
   mosaic(tile, item, server);
 

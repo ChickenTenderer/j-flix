@@ -29,8 +29,9 @@ const DEFAULTS = {
   themeMusicVolume: 35,  // theme tune volume on show pages (5–100%)
   singleSeasonPoster: true, // TV shows with one season: show season poster (false = episodes directly)
   startupAnimation: true, // J-FLIX logo animation while the app starts
-  homeLogo: true,        // J-FLIX logo at the left of the home top bar
-  menuBar: 'top',        // where the main menu lives: 'top' (horizontal bar) or 'left' (floating left rail + drawer)
+  homeLogo: true,        // J-FLIX logo at the top left of Home
+  menuBar: 'top',        // where the main menu lives: 'top' (horizontal bar) or 'left' (a line on the left edge that opens into a menu)
+  topBarOnHome: 'show',  // top menu bar on Home: 'show' (always visible) or 'hide' (tucked behind the top line until you press ▲)
   stillWatching: 3,      // hours of autoplay with no key press before asking "Still watching?"; 0 = never
   stillWatchingEpisodes: 3, // or after this many episodes autoplayed in a row with no key press; 0 = no limit
   libsInBar: 'fit',      // libraries in Home's top bar: 'fit' (as many as fit, rest in More), 'list' (all in Libraries) or 'scroll' (all in the bar)
@@ -105,6 +106,9 @@ const DEFAULTS = {
   musicWaveform: true,   // music player progress bar: loudness waveform coloured from album art (off: straight bar)
   musicArtAccent: 'all', // music player album art colour: 'all', 'text', 'waveform' or 'off' (use J-FLIX accent)
   musicTrackInfo: true,  // music player: show file type, bitrate (kbps) and year
+  musicLrclib: false,    // music player: lyrics from lrclib.net when Plex has none (sends the song's name, artist, album and length there)
+  musicBlend: false,     // music player: a song's end fades out as the next fades in
+  musicBlendTime: 15,    // ...over at most this many seconds
   musicAutoLyrics: false, // music player: open the lyrics pane automatically when a song has lyrics
   pickUserAtStart: false, // Plex Home: "Who's watching?" when the app starts (off: the last user)
   buttonLabels: 'always', // title pages' buttons: 'always' icon and words, 'focused' (icons, words on the focused one) or 'never' (icons only)
@@ -120,6 +124,12 @@ const DEFAULTS = {
   osdArt: 'logo',         // ...and beside it the poster ('poster'), or the title's logo in place of its name ('logo')
   streamTags: true,     // the player's controls tag what plays (4K · HEVC · Dolby Vision, EAC3 5.1), and what Plex converts
   castOnPause: true,     // ...and while paused, who's starring (▲ focuses a face, OK opens their page)
+  sleeves: false,        // looks to lay over the video, picked in the player's Options
+  sleeve: 'off',         // ...the one picked (ui/sleeve.js SLEEVES)
+  endsAt: 'credits',     // the player's end time: when the 'credits' roll, or the end of the 'file'
+  episodeDate: 'full',   // an episode's release date: 'full', 'month' (and year) or 'year'
+  checkSpecials: false,  // the library check counts missing specials too
+  checkSkip: [],         // libraries (keys) the library check leaves out
   displayMode: 'fit',    // video: 'fit' (whole picture, black bars) or 'stretch' (fills the screen)
   fileSubStyle: true,    // subtitles: use the style built into an MKV file (placement, colours) or J-FLIX's style
   recapButton: false,    // YouTube recaps (plex/recap.js): Recap… in a show's menu, Recap of the season before in a season's

@@ -24,11 +24,13 @@ import { showMenu } from '../ui/menu.js';
 import * as store from '../util/store.js';
 import { pref, hidesWatched, isWatched, originalTitleMode } from '../util/prefs.js';
 import { latinTitle, cachedLatin } from '../plex/latin.js';
-import { H } from '../util/screen.js';
+import { W, H } from '../util/screen.js';
 import { recordChoice, showTracks, setShowTracks, showLanguages, languageName, resolveTracks, availableSubtitleLabel, isForced } from '../player/tracks.js';
 import { trackSettings, cachedTrackSettings, tagName } from '../plex/tracklangs.js';
 import { onTitleChange } from '../plex/events.js';
 import { fixStills } from '../plex/stills.js';
+import { RatingGrid } from '../ui/ratinggrid.js';
+import { titlePlays, withFeed } from '../plex/serverplays.js';
 
 const SHIFT = 400; // how far the body slides up to reveal seasons/episodes
 
@@ -267,8 +269,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   function loadActivity() {
     if (!pref('showActivity') || (item.type !== 'movie' && item.type !== 'show') || actsFor === item.ratingKey) return;
     const key = item.ratingKey;
-    activityOf(item).then(async a => {
+    // On your own server, everyone who played it too, whatever they share.
+    Promise.all([activityOf(item).catch(() => []), item.remote || item.missing ? [] : titlePlays(serverOf(item), item)]).then(async ([feed, plays]) => {
       if (!alive || item.ratingKey !== key) return;
+      const a = withFeed(plays, feed);
       // Preload & decode the up-to-3 avatars before showing the button so
       // initials never flash before the profile pictures appear.
       const seen = {};
@@ -295,8 +299,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     setText(moreTitle, 'Activity');
     moreText.innerHTML = '';
     const t = item.title || '';
-    acts.forEach(a => sideEntry(moreText, a.name, a.avatar, (me(a.name) ? 'You' : a.name) + (a.watched ? ' watched' : ' added to Watchlist'),
-      ago(a.date), t));
+    acts.forEach(a => sideEntry(moreText, a.name, a.avatar, (me(a.name) ? 'You' : a.name) + (a.now ? (me(a.name) ? ' are' : ' is') + ' watching' + (a.episode ? ' ' + a.episode : '') : a.watched ? ' watched' + (a.episode ? ' ' + a.episode : '') : ' added to Watchlist'),
+      a.now ? 'now' : ago(a.date), t));
     moreText.scrollTop = 0;
     more.classList.remove('hidden');
   }
@@ -387,6 +391,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (item.type === 'show') {
       add('shuffle', icons.shuffle, 'Shuffle', () => playEpisodes(item, { random: true }));
     }
+    const hasRatings = item.type === 'show' && !item.remote && !!episodes && episodes.items.some(e => !e.missing);
+    if (hasRatings) add('ratings', icons.columns, store.get('showRatings', false) ? 'Hide ratings' : 'Ratings', () => { store.set('showRatings', !store.get('showRatings', false)); renderButtons(); });
     if (!hidden() && summary.scrollHeight > summary.clientHeight + 2) add('synopsis', icons.info, 'Synopsis', openMore);
     if (item.type === 'episode' && seasonInfo && seasonInfo.summary) add('seasonSynopsis', icons.info, 'Season synopsis', openSeasonSynopsis);
     const trailer = item.type === 'movie' && item.Extras && (item.Extras.Metadata || []).find(x => x.subtype === 'trailer');
@@ -468,6 +474,28 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     buttonIndex = Math.max(0, Math.min(buttonIndex, buttons.length - 1));
     renderFocus();
     if (needMeasure.length) measureButtons(needMeasure);
+    renderRatingGrid(hasRatings, hasRatings && store.get('showRatings', false));
+  }
+
+  // Ratings on: every episode's score, at the right of the buttons' row and up
+  // from there. Preloaded as soon as the show's episodes are in, so opening it
+  // never flashes a loading state. Stays on for the next show too.
+  let ratingGrid = null;
+  function renderRatingGrid(available, on) {
+    if (available && !ratingGrid) ratingGrid = RatingGrid(el, item);
+    if (!available && ratingGrid) { ratingGrid.destroy(); ratingGrid = null; }
+    const wasOn = el.classList.contains('has-ratings');
+    if (on !== wasOn) {
+      toggleClass(el, 'has-ratings', on);
+      if (title.style.display !== 'none') fitTitle(title, 70, 42);
+    }
+    if (!ratingGrid) return;
+    const top = body.offsetTop + actionsEl.offsetTop;
+    // Round buttons open out to show their label: room for that as well. A
+    // shared show's owner is at the right of the row, so above it then.
+    const grows = document.documentElement.classList.contains('btn-icons') ? 200 : 40;
+    ratingGrid.fit({ row: top + actionsEl.offsetHeight, above: top - 24, clear: flagsEl.children.length ? W : body.offsetLeft + buttonsEl.offsetWidth + grows });
+    ratingGrid.setOpen(on);
   }
 
   let btnAnimTimer = 0;
@@ -1178,6 +1206,6 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       return false;
     },
     onHide() { visible = false; leaveTheme(); },
-    destroy() { alive = false; pageClock.stop(); unwatchTitles(); },
+    destroy() { alive = false; if (ratingGrid) ratingGrid.destroy(); pageClock.stop(); unwatchTitles(); },
   };
 }

@@ -15,6 +15,7 @@ export const CAROUSEL_SOURCES = {
   toprated: 'Top rated', theme: 'Theme of the day', surprise: 'Surprise me',
 };
 const SIZE = 6;
+const THEME_POOL = 80; // titles looked at per library for the day's genre
 const SURPRISES = ['continue', 'recent', 'movies', 'shows', 'episodes', 'toprated', 'theme'];
 let surprise = SURPRISES[Math.floor(Math.random() * SURPRISES.length)]; // once per app start
 const picked = new Map(); // source + server → Promise<{ items, label }>
@@ -119,6 +120,10 @@ async function random(server, sections, kind, { sort = 'random', size = SIZE, qu
   return [].concat.apply([], lists);
 }
 
+// A title's genres come main one first. The theme goes by that one: a comedy
+// with some crime in it isn't for a Crime night.
+const isMainGenre = (m, name) => !!(m.Genre && m.Genre[0] && String(m.Genre[0].tag).toLowerCase() === name.toLowerCase());
+
 async function genreTheme(server, sections) {
   // Genres by name across movie and show libraries.
   const byName = new Map();
@@ -134,12 +139,12 @@ async function genreTheme(server, sections) {
   const names = Array.from(byName.keys()).sort();
   if (!names.length) return { items: [], label: '' };
   const day = Math.floor(Date.now() / 86400000);
-  // Today's genre, or the next ones if it has too few unwatched titles.
-  for (let t = 0; t < Math.min(6, names.length); t++) {
+  // Today's genre, or the next ones if it's the main one of too few unwatched titles.
+  for (let t = 0; t < Math.min(12, names.length); t++) {
     const name = names[(day * 7 + t) % names.length];
     const lists = await Promise.all(byName.get(name).map(g =>
-      server.items(g.section.key, 0, SIZE + 4, { sort: 'random', type: g.section.type === 'show' ? 2 : 1, unwatched: true, query: Object.assign(serverQuery(), { genre: g.key }), summary: true })
-        .then(r => r.items.filter(isMedia), () => [])));
+      server.items(g.section.key, 0, THEME_POOL, { sort: 'random', type: g.section.type === 'show' ? 2 : 1, unwatched: true, query: Object.assign(serverQuery(), { genre: g.key }), summary: true })
+        .then(r => r.items.filter(m => isMedia(m) && isMainGenre(m, name)), () => [])));
     const items = shuffle([].concat.apply([], lists)).slice(0, SIZE);
     if (items.length >= 3) return { items, label: name + ' night' };
   }

@@ -125,6 +125,8 @@ export class Row {
   setActive(on) {
     this.active = on;
     toggleClass(this.el, 'active', on);
+    const tile = this.pool[this.index % this.poolSize];
+    if (tile && tile.index === this.index) magnify(tile, 0, on); // its title scrolls only now
     if (on) setActiveItem(this.current());
   }
 
@@ -178,7 +180,7 @@ export class Row {
       }
       fillTile(tile, this.items[i]);
       const d = Math.abs(i - this.index);
-      magnify(tile, d <= this.spread ? d : -1);
+      magnify(tile, d <= this.spread ? d : -1, this.active);
     }
     // Slots not covering any item this frame.
     for (const tile of this.pool) {

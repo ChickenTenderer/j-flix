@@ -5,6 +5,7 @@ import { session, onUserChange } from '../session.js';
 import { pref } from '../util/prefs.js';
 import * as store from '../util/store.js';
 import { isFast } from '../input.js';
+import { arrangeExploreHubs } from '../util/shelves.js';
 
 const DISCOVER = 'https://discover.provider.plex.tv';
 let warmed = false;
@@ -270,17 +271,22 @@ function entriesOf(mc) {
 // progress(hubs): called first with all hub titles and items: null (so the
 // page can lay out its wireframe), then top-down as each row fills the
 // visible width (FIRST items), then a second top-down pass for the rest.
-const EXPLORE_FIRST = 8;
-export async function exploreHubs(count = 20, progress = null, alive = null) {
+// Just the Explore hub list (key + title), for Settings → Home → Rows in Explore.
+export async function exploreHubList() {
   const pages = await Promise.all(EXPLORE_PAGES.map(path => request(DISCOVER + path, { token: session.token, params: { includeMeta: 1 } })
     .then(json => (json.MediaContainer || {}).Hub || [], () => [])));
   const seen = new Set();
-  const hubs = [].concat(...pages).filter(hb => {
+  return [].concat(...pages).filter(hb => {
     if (!hb.key || SKIP_HUB.test(hb.key) || SKIP_HUB_TITLE.test(hb.title || '') || seen.has(hb.key)) return false;
     seen.add(hb.key);
     return true;
-  });
-  const out = hubs.map(hb => ({ title: hb.title, items: null }));
+  }).map(hb => ({ key: hb.key, title: hb.title }));
+}
+
+const EXPLORE_FIRST = 8;
+export async function exploreHubs(count = 20, progress = null, alive = null) {
+  const hubs = arrangeExploreHubs(await exploreHubList());
+  const out = hubs.map(hb => ({ key: hb.key, title: hb.title, items: null }));
   if (progress) progress(out.slice());
   const first = Math.min(count, EXPLORE_FIRST);
   // Pass 1: fill the visible posters top-down, one row at a time.
@@ -289,7 +295,7 @@ export async function exploreHubs(count = 20, progress = null, alive = null) {
     const hb = hubs[i];
     const items = await request(DISCOVER + hb.key, { token: session.token, params: { count: first, includeMeta: 1 } })
       .then(j => entriesOf(j.MediaContainer || {}), () => []);
-    out[i] = { title: hb.title, items };
+    out[i] = { key: hb.key, title: hb.title, items };
     if (progress) progress(out.slice());
   }
   // Pass 2: fill in the rest of each row off to the right.
@@ -301,7 +307,7 @@ export async function exploreHubs(count = 20, progress = null, alive = null) {
       const items = await request(DISCOVER + hb.key, { token: session.token, params: { count, includeMeta: 1 } })
         .then(j => entriesOf(j.MediaContainer || {}), () => out[i].items);
       if (items.length > out[i].items.length) {
-        out[i] = { title: hb.title, items };
+        out[i] = { key: hb.key, title: hb.title, items };
         if (progress) progress(out.slice());
       }
     }
@@ -614,14 +620,20 @@ export function reviewComments(review) {
 // You and your friends with a title: who watched it or put it on their
 // Watchlist, newest first (Settings → Title pages → Activity from you and
 // friends): [{ name, avatar, date, watched }].
+// "S2 · E3" for an episode in the feed, else ''.
+const watchedEpisode = m => (m && m.type === 'EPISODE' && m.index ? 'S' + ((m.parent && m.parent.index) || 0) + ' · E' + m.index : '');
+
 export function activity(item) {
   const id = item.type === 'movie' || item.type === 'show' ? discoverId(item) : null;
   if (!id) return Promise.resolve([]);
   if (!activityCache.has(id)) {
-    activityCache.set(id, community('query($id: ID!) { activityFeed(first: 20, metadataID: $id) { nodes { __typename date userV2 { username displayName avatar } } } }', { id })
+    // A show's episodes count too; without them if plex.tv won't have it.
+    const ask = more => community('query($id: ID!) { activityFeed(first: ' + (more ? '40, includeDescendants: true' : '20') + ', metadataID: $id) { nodes { __typename date userV2 { username displayName avatar }'
+      + (more ? ' ... on ActivityWatchHistory { metadataItem { type index parent { index } } }' : '') + ' } } }', { id });
+    activityCache.set(id, ask(item.type === 'show').then(d => (d.activityFeed || item.type !== 'show' ? d : ask(false)))
       .then(d => ((d.activityFeed || {}).nodes || [])
         .filter(a => a && (a.__typename === 'ActivityWatchHistory' || a.__typename === 'ActivityWatchlist'))
-        .map(a => ({ name: userName(a.userV2), avatar: a.userV2 && a.userV2.avatar, date: a.date, watched: a.__typename === 'ActivityWatchHistory' })),
+        .map(a => ({ name: userName(a.userV2), avatar: a.userV2 && a.userV2.avatar, date: a.date, watched: a.__typename === 'ActivityWatchHistory', episode: watchedEpisode(a.metadataItem) })),
       () => { activityCache.delete(id); return []; }));
   }
   return activityCache.get(id);
@@ -643,6 +655,29 @@ export async function watchlistActivity(n = 40) {
         item: { id: m.id, type, title: m.title, year: m.year, thumb: (m.images && m.images.coverPoster) || '', guid: 'plex://' + type + '/' + m.id },
       };
     });
+}
+
+// What you and your Plex friends watched lately, newest first, in the same
+// shape; an episode as its show, with `episode` ("S2 · E3"). Each person's
+// latest per title. Friends who keep their watch history private aren't in it.
+export async function watchActivity(n = 100) {
+  const fields = 'nodes { __typename date userV2 { username displayName avatar } ... on ActivityWatchHistory { metadataItem { id type title year index images { coverPoster } parent { index } grandparent { key title images { coverPoster } } } } }';
+  const d = await community('query($n: PaginationInt!) { activityFeed(first: $n, types: [WATCH_HISTORY]) { ' + fields + ' } }', { n });
+  const seen = {};
+  return ((d.activityFeed || {}).nodes || []).filter(a => a && a.__typename === 'ActivityWatchHistory' && a.metadataItem).map(a => {
+    const m = a.metadataItem;
+    const show = m.type === 'EPISODE' ? m.grandparent : null;
+    const id = show ? String(show.key || '').split('/').pop() : m.id;
+    const type = m.type === 'MOVIE' ? 'movie' : show || m.type === 'SHOW' ? 'show' : '';
+    const of = show || m;
+    return {
+      name: userName(a.userV2), avatar: a.userV2 && a.userV2.avatar, date: a.date, episode: watchedEpisode(m),
+      item: { id, type, title: of.title, year: show ? undefined : m.year, thumb: (of.images && of.images.coverPoster) || '', guid: 'plex://' + type + '/' + id },
+    };
+  }).filter(a => {
+    const k = a.name + '|' + a.item.id;
+    return a.item.id && a.item.type && a.item.title && !seen[k] && (seen[k] = true);
+  });
 }
 
 // --- Missing seasons and episodes (Settings → Appearance → Missing seasons
@@ -681,6 +716,12 @@ export async function listed(parent) {
   return all;
 }
 
+// Drops a parent's list: the library check goes through every show, too many
+// to keep.
+export function forgetListed(guid) {
+  childCache.delete(plexId(guid));
+}
+
 function today() {
   const d = new Date();
   const two = n => (n < 10 ? '0' : '') + n;
@@ -691,8 +732,10 @@ function today() {
 // `have` doesn't, marked missing: true. Had when the guid or the number
 // matches (a library matched by an older agent has other guids for the same
 // seasons). A missing season gives all its aired episodes.
-export async function missing(parent, have) {
-  if (!parent || (!pref('showMissing') && !parent.missing)) return [];
+// always: whatever Settings says (the library check). specials: a missing
+// Specials season counts too.
+export async function missing(parent, have, { always = false, specials = false } = {}) {
+  if (!parent || (!always && !pref('showMissing') && !parent.missing)) return [];
   const all = await listed(parent);
   const owned = {};
   const numbers = {};
@@ -703,7 +746,7 @@ export async function missing(parent, have) {
     if (!it.guid || owned[it.guid] || numbers[it.index]) return false;
     if (it.type === 'episode') return (it.originallyAvailableAt || '9999') <= day;
     // Seasons have no date, only a year. A missing Specials season isn't a gap.
-    return it.type === 'season' && it.index > 0 && (it.year || 9999) <= year && it.leafCount !== 0;
+    return it.type === 'season' && (it.index > 0 || (specials && it.index === 0)) && (it.year || 9999) <= year && it.leafCount !== 0;
   }).map(it => {
     const m = {
       missing: true, ratingKey: 'missing:' + it.ratingKey, guid: it.guid, type: it.type, title: it.title,
@@ -787,6 +830,36 @@ export function clipParentId(w) {
     if (m) return m[1];
   }
   return null;
+}
+
+// A season's trailer is often just called "Season 5".
+export const isSeasonName = t => /^(season|series)\s+\d+\b/i.test(t || '');
+
+// The show a season's trailer is for: named on the clip, or else on the record
+// of the season or show it belongs to. '': not known.
+const clipRecords = new Map(); // path → its record, asked for once
+export async function clipShowTitle(w) {
+  const named = m => [m.grandparentTitle, m.parentTitle, m.type === 'show' ? m.title : ''].find(t => t && !isSeasonName(t)) || '';
+  const parents = m => [m.grandparentGuid, m.parentGuid, m.grandparentKey, m.parentKey, m.grandparentRatingKey, m.parentRatingKey]
+    .map(k => (/[0-9a-f]{24}/.exec(String(k || '')) || [])[0]).filter(Boolean);
+  const read = path => {
+    if (!clipRecords.has(path)) {
+      clipRecords.set(path, request(DISCOVER + path, { token: session.token })
+        .then(json => (((json || {}).MediaContainer || {}).Metadata || [])[0] || {}, () => { clipRecords.delete(path); return {}; }));
+    }
+    return clipRecords.get(path);
+  };
+  const fromParents = async m => {
+    for (const id of new Set(parents(m))) {
+      const name = named(await read('/library/metadata/' + id));
+      if (name) return name;
+    }
+    return '';
+  };
+  const known = named(w) || await fromParents(w);
+  if (known || !w.ratingKey) return known;
+  const full = await read('/library/metadata/' + w.ratingKey);
+  return named(full) || fromParents(full);
 }
 
 // Same as clipParentId, falling back to the clip's full Discover metadata or

@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import { pref } from './prefs.js';
 
 export function duration(ms) {
   if (!ms) return '';
@@ -66,6 +67,15 @@ export function edition(item, media) {
 // Plex's rating with its country: "au/MA 15+" or "au/MA15+" is shown as "MA 15+".
 export const ratingLabel = cr => String(cr).replace(/^[a-z]{2}\//i, '').replace(/^(MA|R|X)(15|18)\+$/i, '$1 $2+');
 
+// An episode's release date (Settings → Title pages → Episode dates):
+// "12 Mar 2024", "Mar 2024" or "2024".
+export function releaseDate(iso) {
+  const mode = pref('episodeDate');
+  const t = mode === 'year' ? 0 : Date.parse(iso + 'T12:00:00');
+  if (!t) return String(iso).slice(0, 4);
+  return new Date(t).toLocaleDateString(undefined, mode === 'month' ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 // The line under a title: "2019 · PG-13 · 2h 4m" style. Pass score: false
 // where ratings() is drawn next to it, edition: false where it's a chip,
 // year: false / seasons: false where they are left off (the library's focus line).
@@ -73,7 +83,7 @@ export function metaLine(item, { score = true, edition: withEdition = true, year
   const parts = [];
   if (item.type === 'episode') {
     parts.push(episodeLabel(item));
-    if (withYear && item.originallyAvailableAt) parts.push(item.originallyAvailableAt.slice(0, 4));
+    if (withYear && item.originallyAvailableAt) parts.push(releaseDate(item.originallyAvailableAt));
   } else if (withYear && item.year) {
     parts.push(item.year);
   }

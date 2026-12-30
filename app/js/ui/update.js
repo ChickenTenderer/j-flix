@@ -14,7 +14,8 @@ const TV_STORE = 'A2STVStore.Store';
 const EVERY = 12 * 3600 * 1000; // between automatic looks
 
 const RELEASE_NOTES = [
-  { version: '1.1.7', date: '2026-12-16', notes: 'New video splash with earlier Home loading, smoother row scrolling, multi-source carousel with Theme of the day header, faster playback with local TV rewatch tracking, background music playback with mini player widget, Tizen 6 painted backdrop edges, and new focus styles.' },
+  { version: '1.1.8', date: '2026-12-30', notes: '- Library check for missing artwork, metadata and episodes\n- Episode ratings grid on TV show pages\n- Song blending and lrclib.net lyrics fallback in the music player\n- Video player sleeves and credits end-time option\n- Hideable Home top bar, customisable Explore rows and server-wide watch activity\n- True shuffle-deck screensavers and tile marquee polish' },
+  { version: '1.1.7', date: '2026-12-16', notes: '- New video splash with earlier Home loading and smoother row scrolling\n- Multi-source carousel with Theme of the day header\n- Faster playback with local TV rewatch tracking\n- Background music playback with mini player widget\n- Tizen 6 painted backdrop edges and new focus styles' },
   { version: '1.1.6', date: '2026-12-14', notes: '- Global left navigation rail\n- Faster Explore, Watchlist and Insights loading\n- Richer Music pages with similar artists and popular tracks\n- Trailer and library polish' },
   { version: '1.1.5', date: '2026-12-13', notes: '- Account-based audio and subtitle track selection\n- Smoother detail page reveal with multi-server resume memory\n- Seek-bar chapter marks\n- UI polish' },
   { version: '1.1.4', date: '2026-12-12', notes: '- Home poster size option\n- Music player track info\n- Instant artwork and metadata refresh\n- Faster Watchlist preloading\n- Reliable Plex account language and auth handling' },

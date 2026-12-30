@@ -1052,7 +1052,7 @@ export function LibraryScreen(section, { collection = null, collections = false,
     onKey(action) {
       if (zone === 'bar') {
         if (topBar.onKey(action)) return true;
-        if (topBar.isSide && action === 'right') { zone = grid.total ? 'grid' : 'tabs'; renderZone(); return true; }
+        if (topBar.isSide && (action === 'right' || action === 'back')) { zone = grid.total ? 'grid' : 'tabs'; renderZone(); return true; }
         if (topBar.isSide && action === 'up') { zone = libTabs ? 'tabs' : tools.length ? 'tools' : 'grid'; renderZone(); return true; }
         if (topBar.isSide && action === 'down') { zone = grid.total ? 'grid' : libTabs ? 'tabs' : 'tools'; renderZone(); return true; }
         if (!topBar.isSide && action === 'down') { zone = 'tabs'; renderZone(); return true; }

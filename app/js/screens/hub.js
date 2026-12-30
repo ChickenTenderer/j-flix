@@ -154,7 +154,7 @@ export function HubScreen(hub, { select, menu, play, tools = [], tabs: tabSectio
     onKey(action) {
       if (inBar) {
         if (topBar.onKey(action)) return true;
-        if (topBar.isSide && action === 'right') { inBar = false; renderTools(); return true; }
+        if (topBar.isSide && (action === 'right' || action === 'back')) { inBar = false; renderTools(); return true; }
         if (topBar.isSide && action === 'up') { inBar = false; inTabs = !!libTabs; inTools = !libTabs && !!tools.length; renderTools(); return true; }
         if (topBar.isSide && action === 'down') { inBar = false; inTabs = false; inTools = false; renderTools(); return true; }
         if (!topBar.isSide && action === 'down') { inBar = false; inTabs = true; renderTools(); return true; }
@@ -171,6 +171,7 @@ export function HubScreen(hub, { select, menu, play, tools = [], tabs: tabSectio
           case 'left':
             if (toolIndex === 0 && libTabs) { inTools = false; inTabs = true; renderTools(true); return true; }
             if (toolIndex === 0 && topBar && topBar.isSide) { inTools = false; inBar = true; renderTools(); return true; }
+            if (toolIndex === 0) return false; // unused: the app's own left bar takes it
             toolIndex = Math.max(0, toolIndex - 1); renderTools(); return true;
           case 'right': toolIndex = Math.min(tools.length - 1, toolIndex + 1); renderTools(); return true;
           case 'down': case 'back': inTools = false; renderTools(); return true;
@@ -183,7 +184,10 @@ export function HubScreen(hub, { select, menu, play, tools = [], tabs: tabSectio
       }
       const item = grid.current();
       switch (action) {
-        case 'left': if (!grid.move(-1, 0) && topBar && topBar.isSide) { inBar = true; renderTools(); } return true;
+        case 'left':
+          if (grid.move(-1, 0)) return true;
+          if (!topBar || !topBar.isSide) return false; // unused: the app's own left bar takes it
+          inBar = true; renderTools(); return true;
         case 'right': grid.move(1, 0); return true;
         case 'up':
           if (grid.index < grid.cols && (tools.length || libTabs)) {
